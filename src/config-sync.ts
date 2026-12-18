@@ -17,6 +17,20 @@ export interface KnownAccount {
   kind: string;
 }
 
+export type PercentMode = "follow" | "remaining" | "used";
+export type PositionPreset = "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left";
+export type AlertMode = "off" | "follow" | "warn" | "critical";
+
+export const POSITION_PRESETS: readonly PositionPreset[] = [
+  "free",
+  "top-right",
+  "top-left",
+  "bottom-right",
+  "bottom-left",
+];
+export const ALERT_MODES: readonly AlertMode[] = ["off", "follow", "warn", "critical"];
+export const PERCENT_MODES: readonly PercentMode[] = ["follow", "remaining", "used"];
+
 export interface PluginOptions {
   style?: "glass" | "numbers";
   opacity?: number;
@@ -25,6 +39,15 @@ export interface PluginOptions {
   port?: number;
   hiddenAccounts?: string[];
   accountOrder?: string[];
+  percentMode?: PercentMode;
+  showHeader?: boolean;
+  showResetCountdown?: boolean;
+  showPlanBadge?: boolean;
+  alwaysOnTop?: boolean;
+  startHidden?: boolean;
+  positionPreset?: PositionPreset;
+  alertMode?: AlertMode;
+  accountsFollow?: boolean;
   knownAccounts?: KnownAccount[];
   updatedAt?: number;
   [key: string]: unknown;
@@ -38,6 +61,15 @@ export interface HelperConfig {
   port: number;
   hiddenAccounts: string[];
   accountOrder: string[];
+  percentMode: PercentMode;
+  showHeader: boolean;
+  showResetCountdown: boolean;
+  showPlanBadge: boolean;
+  alwaysOnTop: boolean;
+  startHidden: boolean;
+  positionPreset: PositionPreset;
+  alertMode: AlertMode;
+  accountsFollow: boolean;
   updatedAt: number;
 }
 
@@ -156,8 +188,11 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
   opacity = Math.max(0.3, Math.min(1.0, Math.round(opacity * 100) / 100));
 
   let refreshIntervalSec = Number(options.refreshIntervalSec);
-  if (!Number.isFinite(refreshIntervalSec) || refreshIntervalSec <= 0) refreshIntervalSec = 45;
-  refreshIntervalSec = Math.max(10, Math.min(300, Math.round(refreshIntervalSec)));
+  if (!Number.isFinite(refreshIntervalSec) || refreshIntervalSec <= 0) {
+    refreshIntervalSec = 0; // 0 = follow Magpie's trayUsageEvery
+  } else {
+    refreshIntervalSec = Math.max(10, Math.min(300, Math.round(refreshIntervalSec)));
+  }
 
   let warnThresholdPct = Number(options.warnThresholdPct);
   if (!Number.isFinite(warnThresholdPct) || warnThresholdPct <= 0) warnThresholdPct = 80;
@@ -179,6 +214,22 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
       ? Math.floor(options.updatedAt)
       : fallbackUpdatedAt;
 
+  const percentMode: PercentMode = PERCENT_MODES.includes(options.percentMode as PercentMode)
+    ? (options.percentMode as PercentMode)
+    : "follow";
+  const showHeader = options.showHeader !== false;
+  const showResetCountdown = options.showResetCountdown !== false;
+  const showPlanBadge = options.showPlanBadge !== false;
+  const alwaysOnTop = options.alwaysOnTop !== false;
+  const startHidden = options.startHidden === true;
+  const positionPreset: PositionPreset = POSITION_PRESETS.includes(options.positionPreset as PositionPreset)
+    ? (options.positionPreset as PositionPreset)
+    : "free";
+  const alertMode: AlertMode = ALERT_MODES.includes(options.alertMode as AlertMode)
+    ? (options.alertMode as AlertMode)
+    : "follow";
+  const accountsFollow = options.accountsFollow === true;
+
   return {
     style,
     opacity,
@@ -187,6 +238,15 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     port,
     hiddenAccounts,
     accountOrder,
+    percentMode,
+    showHeader,
+    showResetCountdown,
+    showPlanBadge,
+    alwaysOnTop,
+    startHidden,
+    positionPreset,
+    alertMode,
+    accountsFollow,
     updatedAt,
   };
 }

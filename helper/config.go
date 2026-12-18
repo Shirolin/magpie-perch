@@ -13,11 +13,20 @@ import (
 type Config struct {
 	Style              string   `json:"style"`              // "glass" | "numbers"
 	Opacity            float64  `json:"opacity"`            // 0.30..1.00 (controls glass tint/veil)
-	RefreshIntervalSec int      `json:"refreshIntervalSec"` // 10..300, default 45
+	RefreshIntervalSec int      `json:"refreshIntervalSec"` // 0 = follow Magpie trayUsageEvery; else 10..300
 	WarnThresholdPct   int      `json:"warnThresholdPct"`   // 50..99, default 80
 	Port               int      `json:"port"`               // 0 = auto from Magpie settings.json
 	HiddenAccounts     []string `json:"hiddenAccounts"`     // list of StableKey / pin
 	AccountOrder       []string `json:"accountOrder"`       // optional ordered pins
+	PercentMode        string   `json:"percentMode"`        // "follow" | "remaining" | "used"
+	ShowHeader         bool     `json:"showHeader"`
+	ShowResetCountdown bool     `json:"showResetCountdown"`
+	ShowPlanBadge      bool     `json:"showPlanBadge"`
+	AlwaysOnTop        bool     `json:"alwaysOnTop"`
+	StartHidden        bool     `json:"startHidden"`
+	PositionPreset     string   `json:"positionPreset"` // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
+	AlertMode          string   `json:"alertMode"`      // "off" | "follow" | "warn" | "critical"
+	AccountsFollow     bool     `json:"accountsFollow"` // use Magpie panelUsageHidden / usageOrder
 	UpdatedAt          int64    `json:"updatedAt,omitempty"`
 }
 
@@ -25,9 +34,17 @@ func DefaultConfig() Config {
 	return Config{
 		Style:              "glass",
 		Opacity:            0.85,
-		RefreshIntervalSec: 45,
+		RefreshIntervalSec: 0,
 		WarnThresholdPct:   80,
 		Port:               0,
+		PercentMode:        "follow",
+		ShowHeader:         true,
+		ShowResetCountdown: true,
+		ShowPlanBadge:      true,
+		AlwaysOnTop:        true,
+		StartHidden:        false,
+		PositionPreset:     "free",
+		AlertMode:          "follow",
 	}
 }
 
@@ -47,9 +64,9 @@ func (c *Config) Normalize() {
 			c.Opacity = 1.0
 		}
 	}
-	if c.RefreshIntervalSec <= 0 {
-		c.RefreshIntervalSec = 45
-	} else if c.RefreshIntervalSec < 10 {
+	if c.RefreshIntervalSec < 0 {
+		c.RefreshIntervalSec = 0
+	} else if c.RefreshIntervalSec > 0 && c.RefreshIntervalSec < 10 {
 		c.RefreshIntervalSec = 10
 	} else if c.RefreshIntervalSec > 300 {
 		c.RefreshIntervalSec = 300
@@ -64,6 +81,54 @@ func (c *Config) Normalize() {
 	if c.Port < 0 || c.Port >= 65536 {
 		c.Port = 0
 	}
+	switch strings.ToLower(strings.TrimSpace(c.PercentMode)) {
+	case "used":
+		c.PercentMode = "used"
+	case "remaining":
+		c.PercentMode = "remaining"
+	default:
+		c.PercentMode = "follow"
+	}
+	switch strings.ToLower(strings.TrimSpace(c.PositionPreset)) {
+	case "top-right", "top-left", "bottom-right", "bottom-left":
+		c.PositionPreset = strings.ToLower(strings.TrimSpace(c.PositionPreset))
+	default:
+		c.PositionPreset = "free"
+	}
+	switch strings.ToLower(strings.TrimSpace(c.AlertMode)) {
+	case "off", "warn", "critical", "follow":
+		c.AlertMode = strings.ToLower(strings.TrimSpace(c.AlertMode))
+	default:
+		c.AlertMode = "follow"
+	}
+}
+
+// PresetWindowPosition computes the top-left corner for a named screen corner preset
+// inside area (a display WorkArea), keeping the same 16px margin as the default position.
+func PresetWindowPosition(preset string, winW, winH int, area Rect2D) (int, int, bool) {
+	const margin = 16
+	left := area.X + margin
+	right := area.X + area.Width - winW - margin
+	if right < left {
+		right = left
+	}
+	top := area.Y + margin
+	bottom := area.Y + area.Height - winH - margin
+	if bottom < top {
+		bottom = top
+	}
+	switch preset {
+	case "top-left":
+		return left, top, true
+	case "top-right":
+		return right, top, true
+	case "bottom-left":
+		return left, bottom, true
+	case "bottom-right":
+		return right, bottom, true
+	default:
+		return 0, 0, false
+	}
 }
 
 // WindowState holds helper-owned runtime state (window placement, lock, hide, local quick-overrides).
@@ -73,6 +138,7 @@ type WindowState struct {
 	Y               int      `json:"y"`
 	Locked          bool     `json:"locked"`
 	Hidden          bool     `json:"hidden"`
+	AppliedPreset   string   `json:"appliedPreset,omitempty"`
 	StyleOverride   string   `json:"styleOverride,omitempty"`
 	OpacityOverride *float64 `json:"opacityOverride,omitempty"`
 	OverrideAt      int64    `json:"overrideAt,omitempty"`

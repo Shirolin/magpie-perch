@@ -21,6 +21,7 @@ var (
 	procCloseHandle         = kernel32DLL.NewProc("CloseHandle")
 	procGetWindowLongPtrW   = user32DLL.NewProc("GetWindowLongPtrW")
 	procGetForegroundWindow = user32DLL.NewProc("GetForegroundWindow")
+	procGetUserLocaleName   = kernel32DLL.NewProc("GetUserDefaultLocaleName")
 	procDefWindowProcW      = user32DLL.NewProc("DefWindowProcW")
 	procDwmGetWindowAttr    = dwmapiDLL.NewProc("DwmGetWindowAttribute")
 	procSetWindowSubclass   = comctl32DLL.NewProc("SetWindowSubclass")
@@ -182,4 +183,14 @@ func probeWindow(hwnd uintptr) Win32Probe {
 		ExtFrameRight:       rect.Right,
 		ExtFrameBottom:      rect.Bottom,
 	}
+}
+
+// systemLocale returns the Windows user default UI locale (e.g. "zh-CN") for resolving Magpie's lang=system.
+func systemLocale() string {
+	buf := make([]uint16, 85)
+	n, _, _ := procGetUserLocaleName.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return systemLocaleFallback()
+	}
+	return syscall.UTF16ToString(buf[:n-1])
 }

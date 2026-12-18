@@ -46,10 +46,13 @@
 | Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
 | System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style and quit. |
 | Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), lock position, hide to tray, quit. |
-| Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, opacity, warn threshold, poll interval, gateway port, account visibility (show all / hide all) and two-step reset to defaults. |
+| Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, opacity, warn threshold, remaining/used percent mode, header/countdown toggles, always-on-top and start-hidden, corner placement, quota alert notifications, poll interval, gateway port, account visibility & ordering, and two-step reset to defaults; UI copy follows Magpie’s interface language (EN/ZH). |
+| Personal display | Switch between remaining/used percentages and progress-bar fill; hide the header, reset countdowns or plan badges for a cleaner look. |
+| Window & alerts | Turn off always-on-top, start hidden in the tray, or snap the HUD to any primary-screen corner; get a Windows notification when a visible account first crosses the warn threshold or is exhausted (no repeats). |
+| Account ordering | Reorder accounts with ↑ ↓ in the settings page; applies live together with visibility toggles. |
 | Offline & reconnect | Shows a dedicated “Magpie is not running” card and retries with gentle backoff; recovers automatically when Magpie returns. |
 | Multi-monitor safe | Saved position is clamped back into the current work area after display, resolution or DPI changes. |
-| Light & dark | Full palette follows the Windows theme, with separately tuned contrast for light mode. |
+| Follows Magpie preferences | Reads Magpie `settings.json`: percent mode follows “show remaining” (`quotaLeft`, overridable); poll interval can follow the tray usage refresh interval (`trayUsageEvery`); quota alerts can be delegated to Magpie’s own `usageAlert` notifications (the HUD stays silent); account visibility/order can follow the tray panel hidden list and Usage page order (`panelUsageHidden` / `usageOrder`). HUD language, theme (`system / light / dark`) and accent (border + status dot) follow Magpie too. Light-mode contrast is tuned separately. |
 | Clean lifecycle | On plugin disable/uninstall or Magpie exit, the helper sees `stdin EOF` and exits gracefully within tens of milliseconds; a per-state-dir named mutex prevents duplicates. |
 
 ## Installation
@@ -127,9 +130,17 @@ Update the plugin with `magpie plugin update`.
 | Style | Glass (default) / Numbers | Radio cards with live miniature previews |
 | Background opacity | 30%–100%, default 85% | Applies to the background veil in real time |
 | Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |
-| Cache poll interval | 15 / 30 / 45 (default) / 60 / 120 s | Only requests the `?kept=1` cached endpoint |
-| Magpie gateway port | Blank / 0 = auto | Reads `port` from `~/.config/magpie/settings.json` (default 3425) |
-| Account visibility | Checkbox per account | New accounts are visible by default; supports show all / hide all |
+| Percent mode | Follow Magpie (default) / Remaining / Used | “Follow Magpie” tracks Magpie’s “show remaining” switch (`quotaLeft`) live; pick Remaining or Used to override |
+| Show header | On (default) / Off | Hides the title and refresh clock, leaving only account content |
+| Show reset countdown | On (default) / Off | Right-side “↻ 2h15m” in Glass style; the bar grows wider when off |
+| Show plan badge | On (default) / Off | Plan pill (Plus, Pro, …) next to account names in Glass style |
+| Always on top | On (default) / Off | Keeps the HUD above other windows |
+| Start hidden in tray | Off (default) / On | Starts the next session hidden; reveal via tray “Show window” |
+| Initial position | Remember (default) / Top-right / Top-left / Bottom-right / Bottom-left | Snaps the HUD to that corner of the primary screen immediately; still draggable afterwards |
+| Cache poll interval | Follow Magpie (default) / 15 / 30 / 45 / 60 / 120 s | Only requests the `?kept=1` cached endpoint; Follow Magpie reads `trayUsageEvery` (1–30 minutes, converted to seconds) |
+| Magpie gateway port | Blank / 0 = auto | Reads `addr` from `~/.config/magpie/gateway.json`, then `port` from `settings.json` (default 3425) |
+| Quota alerts | Follow Magpie (default) / Off / At threshold / On exhaustion | Windows notification when a visible account first crosses the warn threshold or hits 100%; no repeats. Follow Magpie delegates entirely to Magpie’s own `usageAlert` notifications; the HUD adds none |
+| Account visibility & order | Checkbox + ↑ ↓; optional “Follow Magpie tray panel” | New accounts are visible by default; supports show all / hide all and custom ordering. Following hides providers in `panelUsageHidden` and sorts by `usageOrder`, disabling the controls below |
 | Reset to defaults | Two-step confirm | First click arms “click again to confirm”, auto-cancels after 3.5 s |
 
 > `magpie.options.set()` accepts one call per second; the settings page coalesces slider changes with a 1.1 s throttle.
@@ -137,7 +148,7 @@ Update the plugin with `magpie plugin update`.
 ## Data & privacy
 
 - **Loopback only**: talks only to the local Magpie gateway on `127.0.0.1`; no outbound requests, no telemetry, no account uploads.
-- **Never rewrites Magpie config**: `~/.config/magpie/settings.json` is only read for the `port` field.
+- **Never rewrites Magpie config**: `~/.config/magpie/settings.json` is only read for `lang` / `theme` / `accent` / `quotaLeft` / `port` / `trayUsageEvery` / `usageOrder` / `panelUsageHidden`, and `gateway.json` only for `addr`.
 - **Cache vs live strictly separated**: background polling is 100% `GET /v1/magpie/quotas?kept=1`; only manual refresh calls `GET /v1/magpie/quotas`. Every request is recorded in `requests.jsonl` inside the state directory for audit.
 - **No credentials**: never reads or stores emails, API keys or tokens; the `accounts-index.json` / `knownAccounts` synced to the settings page contains display summaries only.
 - **Local state directory**: `%LOCALAPPDATA%\magpie-perch` by default (override with `MAGPIE_PERCH_STATE_DIR`):

@@ -256,8 +256,19 @@ export class HelperSupervisor {
       }
       if (this.stopped) return;
 
-      // Exit code 0 means user chose Quit or single-instance lock yielded cleanly.
+      // Exit code 0 means the user chose Quit in the tray/context menu.
       if (code === 0) {
+        return;
+      }
+      // Exit code 3 means another helper still owns the state-dir mutex (e.g. during a plugin host reload);
+      // retry shortly without counting it against the crash budget.
+      if (code === 3) {
+        this.logFn("another helper instance is already running; retrying shortly.");
+        this.restartTimer = setTimeout(() => {
+          this.restartTimer = null;
+          if (!this.stopped) this.launchHelper();
+        }, 1200);
+        this.restartTimer.unref?.();
         return;
       }
 

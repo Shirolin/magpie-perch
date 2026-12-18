@@ -1,0 +1,131 @@
+// English source strings, localized from magpie.theme.lang.
+// No page-local language preference or storage.
+(function () {
+  "use strict";
+
+  const ZH = {
+    "Magpie Perch · Quota HUD": "栖木 · 额度悬浮窗",
+    "Native Windows Acrylic floating HUD; changes apply live": "Windows 原生毛玻璃桌面悬浮窗，配置修改后自动热生效",
+    "Reading settings…": "正在读取设置…",
+    "Perch": "栖木",
+
+    "Appearance": "外观样式",
+    "Right-click the HUD or tray to switch anytime": "右键悬浮窗或系统托盘也可随时切换",
+    "HUD style": "悬浮窗样式",
+    "Glass": "玻璃样式",
+    "Windows 11 Acrylic cards, progress bars and reset countdowns": "Win11 Acrylic 毛玻璃卡片、进度条与重置倒计时",
+    "Numbers": "极简数值",
+    "Ultra-compact single-row list with account names and high-contrast remaining percentages": "超紧凑单行列表，仅保留账号名与高对比剩余百分比",
+    "Background opacity": "背景不透明度",
+    "Adjusts the frosted tint depth while keeping live system blur": "调节磨砂着色层深度，保留系统级实时模糊",
+    "Warn threshold": "接近上限警戒阈值",
+    "Turns bars and numbers amber at this level (red at 100%)": "用量达到该比例时进度条与数字转为琥珀色（100% 变红）",
+    "Percent mode": "百分比显示口径",
+    "Follows Magpie's \"quota left\" setting; choose Remaining or Used to override": "跟随 Magpie 的「剩余优先」开关；也可手动指定按剩余或已用显示",
+    "Percent display mode": "百分比显示口径",
+    "Follow Magpie": "跟随 Magpie",
+    "Remaining": "剩余",
+    "Used": "已用",
+    "Show header": "显示顶部标题栏",
+    "Hides the Perch title and refresh clock, leaving only accounts": "关闭后不显示「栖木」标题与刷新时刻，只保留账号内容",
+    "Show reset countdown": "显示额度重置倒计时",
+    "The \"↻ 2h15m\" column in Glass style; the bar widens when off": "玻璃样式每行右侧的「↻ 2h15m」；关闭后进度条更宽",
+    "Show plan badge": "显示套餐徽章",
+    "Plan pill next to account names in Glass style (e.g. Plus, Pro)": "玻璃样式账号名旁的套餐标签（如 Plus、Pro）",
+
+    "Window behavior": "窗口行为",
+    "Changes take effect immediately": "修改后悬浮窗即时响应",
+    "Always on top": "悬浮窗置顶显示",
+    "Stays above other windows; when off, clicks can cover it": "始终浮在其他窗口之上；关闭后普通点击可能把它盖住",
+    "Start hidden in tray": "启动时隐藏到托盘",
+    "Starts the next session hidden; reveal via tray \"Show window\"": "下次启动插件时不弹出悬浮窗，点托盘图标「显示悬浮窗」即可唤出",
+    "Initial position": "初始位置",
+    "Picking a corner moves the HUD there on the primary screen right away; it stays draggable": "选择角落会立即把悬浮窗移到主屏对应位置；之后仍可自由拖动",
+    "Initial HUD position": "悬浮窗初始位置",
+    "Remember position": "记住位置",
+    "Top right": "右上",
+    "Top left": "左上",
+    "Bottom right": "右下",
+    "Bottom left": "左下",
+
+    "Polling & gateway": "轮询与网关",
+    "Background polling only hits the cached ?kept=1 endpoint": "后台轮询仅访问 ?kept=1 缓存接口，不触发厂商实时查询",
+    "Cache poll interval": "缓存轮询间隔",
+    "30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only \"Refresh now\" hits the live endpoint": "建议 30–60 秒；选择「跟随 Magpie」则采用其托盘用量刷新间隔（trayUsageEvery）；仅「立即刷新」触发实时接口",
+    "30–60 s recommended; only \"Refresh now\" hits the live endpoint": "建议 30–60 秒；右键「立即刷新」才触发实时接口",
+    "Poll interval": "轮询间隔",
+    "Magpie gateway port": "Magpie 网关端口",
+    "Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)": "留空或 0 表示自动读取 Magpie 的 gateway.json / settings.json（默认 3425）",
+    "Auto (3425)": "自动 (3425)",
+    "Quota alert notifications": "额度提醒通知",
+    "Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications": "用量首次越过警戒阈值或耗尽时弹出 Windows 系统通知，不会重复打扰；仅对已显示的账号生效。选择「跟随 Magpie」则完全由 Magpie 按自己的 usageAlert 规则提醒，悬浮窗不再重复弹通知",
+    "Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats": "用量首次越过警戒阈值或耗尽时弹出 Windows 系统通知，不会重复打扰；仅对已显示的账号生效",
+    "Quota alerts": "额度提醒通知",
+    "Off": "关闭",
+    "At threshold": "达阈值",
+    "On exhaustion": "用尽时",
+
+    "Account visibility & order": "账号显隐与排序",
+    "Follow Magpie tray panel": "跟随 Magpie 托盘面板",
+    "Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); turn off to use the checkboxes and arrows below": "按 Magpie 托盘面板「额度」页的隐藏列表（panelUsageHidden）与 Usage 页卡片顺序（usageOrder）展示；关闭后使用下方勾选与排序",
+    "Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow)": "勾选需要在悬浮窗展示的账号；用 ↑ ↓ 调整显示顺序（未排序账号排在后面）",
+    "Show all": "全部显示",
+    "Hide all": "全部隐藏",
+    "Waiting for the HUD to sync accounts…": "正在等待悬浮窗同步账号清单…",
+    "Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.": "拖动悬浮窗自动记住位置；托盘悬停显示最紧张的额度窗口。",
+    "Reset to defaults": "恢复默认设置",
+    "Click again to confirm reset": "再次点击确认恢复",
+
+    "Preview mode (Magpie not connected)": "预览模式（未连接 Magpie）",
+    "Saving…": "正在保存…",
+    "Saved and synced": "已保存并同步",
+    "Save failed, retrying later": "保存失败，稍后重试",
+    "Offline preview mode": "离线预览模式",
+    "Ready": "已就绪",
+    "Failed to read settings": "读取设置失败",
+    "Balance": "余额",
+    "Plan": "套餐",
+    "Subscription": "订阅",
+    "No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle.": "暂未同步到账号列表。请确保 Magpie 与悬浮窗正在运行，重新打开本页即可看到全部账号开关。",
+    "Move up ": "上移 ",
+    "Move down ": "下移 ",
+  };
+
+  function normalize(value) {
+    const lower = String(value || "").toLowerCase();
+    return lower === "zh" || lower === "zh-cn" || lower === "zh-hans" || lower === "zh-tw" || lower === "zh-hant" ? "zh" : "en";
+  }
+
+  function languageTag(value) {
+    const lower = String(value || "").toLowerCase();
+    if (lower === "zh-tw" || lower === "zh-hant") return "zh-TW";
+    return lang === "zh" ? "zh-CN" : "en";
+  }
+
+  let lang = "en";
+  const listeners = [];
+
+  function applyTheme(theme) {
+    lang = normalize(theme && theme.lang);
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = languageTag(theme && theme.lang);
+      document.title = lang === "zh" ? "栖木 · 额度悬浮窗" : "Magpie Perch · Quota HUD";
+    }
+    listeners.forEach(function (listener) { listener(lang); });
+  }
+
+  globalThis.PerchI18n = {
+    get lang() { return lang; },
+    t: function (text) { return lang === "zh" ? ZH[text] || text : text; },
+    onChange: function (listener) {
+      if (typeof listener === "function") listeners.push(listener);
+    },
+  };
+
+  const host = globalThis.magpie;
+  applyTheme(host && host.theme);
+  if (host) {
+    if (host.ready && typeof host.ready.then === "function") host.ready.then(applyTheme).catch(function () {});
+    if (typeof host.onTheme === "function") host.onTheme(applyTheme);
+  }
+})();

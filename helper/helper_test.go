@@ -52,6 +52,109 @@ func TestDiscoverMagpiePortPriority(t *testing.T) {
 	if got := DiscoverMagpiePort(0, envEmpty, func() (string, error) { return filepath.Join(tmp, "missing"), nil }); got != 3425 {
 		t.Fatalf("default port: want 3425, got %d", got)
 	}
+	// 5. gateway.json addr beats settings.json port, but explicit config port still wins
+	_ = os.WriteFile(filepath.Join(home, ".config", "magpie", "gateway.json"), []byte(`{"addr":"127.0.0.1:4499"}`), 0o644)
+	if got := DiscoverMagpiePort(0, envEmpty, homeFn); got != 4499 {
+		t.Fatalf("gateway addr port: want 4499, got %d", got)
+	}
+	if got := DiscoverMagpiePort(5555, envEmpty, homeFn); got != 5555 {
+		t.Fatalf("explicit port must beat gateway addr: want 5555, got %d", got)
+	}
+}
+
+func TestLoadMagpiePrefsAndResolvedModes(t *testing.T) {
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	dir := filepath.Join(home, ".config", "magpie")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	envEmpty := func(string) string { return "" }
+	homeFn := func() (string, error) { return home, nil }
+
+	// No settings.json yet -> defaults (system theme/lang, no accent, quotaLeft false)
+	def := LoadMagpiePrefs(envEmpty, func() (string, error) { return filepath.Join(tmp, "missing"), nil })
+	if !def.sameAs(defaultMagpiePrefs()) {
+		t.Fatalf("missing settings should yield defaults, got %+v", def)
+	}
+
+	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"quotaLeft":true,"theme":"dark","lang":"zh","accent":"#0D9488","trayUsageEvery":5,"usageAlert":85,"usageOrder":["codex","cursor"],"panelUsageHidden":["openrouter"]}`), 0o644)
+	prefs := LoadMagpiePrefs(envEmpty, homeFn)
+	if !prefs.QuotaLeft || prefs.Theme != "dark" || prefs.Lang != "zh" || prefs.Accent != "#0d9488" {
+		t.Fatalf("unexpected loaded prefs: %+v", prefs)
+	}
+	if prefs.TrayUsageEvery != 5 || len(prefs.UsageOrder) != 2 || len(prefs.PanelUsageHidden) != 1 || prefs.PanelUsageHidden[0] != "openrouter" {
+		t.Fatalf("unexpected follow prefs: %+v", prefs)
+	}
+
+	// Invalid theme/accent fall back safely
+	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"quotaLeft":false,"theme":"neon","lang":"fr","accent":"red"}`), 0o644)
+	bad := LoadMagpiePrefs(envEmpty, homeFn)
+	if bad.QuotaLeft || bad.Theme != "system" || bad.Lang != "system" || bad.Accent != "" || bad.TrayUsageEvery != 3 {
+		t.Fatalf("invalid prefs should normalize: %+v", bad)
+	}
+
+	// Follow rules for poll interval and quota alerts
+	if got := ResolveRefreshInterval(0, MagpiePrefs{TrayUsageEvery: 3}); got != 180 {
+		t.Fatalf("follow interval 3m want 180s, got %d", got)
+	}
+	if got := ResolveRefreshInterval(0, MagpiePrefs{TrayUsageEvery: 30}); got != 1800 {
+		t.Fatalf("follow interval 30m want 1800s, got %d", got)
+	}
+	if got := ResolveRefreshInterval(45, MagpiePrefs{TrayUsageEvery: 3}); got != 45 {
+		t.Fatalf("explicit interval must win, got %d", got)
+	}
+	// Follow delegates to Magpie's own notifications; the helper must stay silent
+	if got := OwnAlertMode("follow"); got != "off" {
+		t.Fatalf("follow alerts must not use the helper engine, got %s", got)
+	}
+	if got := OwnAlertMode("warn"); got != "warn" {
+		t.Fatalf("warn alerts should use the helper engine, got %s", got)
+	}
+	if got := OwnAlertMode("critical"); got != "critical" {
+		t.Fatalf("critical alerts should use the helper engine, got %s", got)
+	}
+
+	// Provider-level visibility/order follows Magpie tray panel + Usage page order
+	accounts := []AccountQuota{
+		{Provider: "openrouter", Name: "OpenRouter"},
+		{Provider: "cursor", Name: "Cursor"},
+		{Provider: "codex", Name: "Codex A", Pin: "codex/a"},
+		{Provider: "codex", Name: "Codex B", Pin: "codex/b"},
+		{Provider: "workbuddy", Name: "WorkBuddy"},
+	}
+	filtered := FilterAndSortAccountsByProvider(accounts, []string{"openrouter", "workbuddy"}, []string{"codex", "cursor"})
+	if len(filtered) != 3 || filtered[0].Pin != "codex/a" || filtered[1].Pin != "codex/b" || filtered[2].Name != "Cursor" {
+		t.Fatalf("provider follow filter/order mismatch: %+v", filtered)
+	}
+
+	// percentMode follow reads quotaLeft; explicit overrides win
+	if got := ResolvePercentMode("follow", MagpiePrefs{QuotaLeft: true}); got != "remaining" {
+		t.Fatalf("follow+quotaLeft=true want remaining, got %s", got)
+	}
+	if got := ResolvePercentMode("follow", MagpiePrefs{QuotaLeft: false}); got != "used" {
+		t.Fatalf("follow+quotaLeft=false want used, got %s", got)
+	}
+	if got := ResolvePercentMode("used", MagpiePrefs{QuotaLeft: true}); got != "used" {
+		t.Fatalf("explicit used must win, got %s", got)
+	}
+	if got := ResolvePercentMode("remaining", MagpiePrefs{QuotaLeft: false}); got != "remaining" {
+		t.Fatalf("explicit remaining must win, got %s", got)
+	}
+
+	// lang=system resolves through the OS locale; explicit prefs override it
+	if got := resolveLangWithLocale("system", "zh-CN"); got != "zh" {
+		t.Fatalf("system+zh-CN want zh, got %s", got)
+	}
+	if got := resolveLangWithLocale("system", "en-US"); got != "en" {
+		t.Fatalf("system+en-US want en, got %s", got)
+	}
+	if got := resolveLangWithLocale("en", "zh-CN"); got != "en" {
+		t.Fatalf("explicit en must win, got %s", got)
+	}
+	if got := resolveLangWithLocale("zh-TW", "en-US"); got != "zh" {
+		t.Fatalf("zh-TW should map to zh, got %s", got)
+	}
 }
 
 func TestQuotasClientStrictKeptVsLiveAndLogging(t *testing.T) {
@@ -158,12 +261,15 @@ func TestRealFixtureParsingAndEdgeSemantics(t *testing.T) {
 	}
 
 	// Tightest window & tray tooltip
-	tip := BuildTrayTooltip(true, filtered, time.Date(2026, 12, 18, 11, 10, 0, 0, time.FixedZone("CST", 8*3600)))
+	tip := BuildTrayTooltip(true, filtered, time.Date(2026, 12, 18, 11, 10, 0, 0, time.FixedZone("CST", 8*3600)), "zh")
 	if !strings.Contains(tip, "Qoder") || !strings.Contains(tip, "剩 0%") {
 		t.Fatalf("expected tightest window Qoder 0%% in tooltip, got %q", tip)
 	}
-	if offTip := BuildTrayTooltip(false, filtered, time.Now()); !strings.Contains(offTip, "Magpie 未运行") {
+	if offTip := BuildTrayTooltip(false, filtered, time.Now(), "zh"); !strings.Contains(offTip, "Magpie 未运行") {
 		t.Fatalf("offline tooltip mismatch: %q", offTip)
+	}
+	if enTip := BuildTrayTooltip(true, filtered, time.Date(2026, 12, 18, 11, 10, 0, 0, time.FixedZone("CST", 8*3600)), "en"); !strings.Contains(enTip, "left") {
+		t.Fatalf("english tooltip mismatch: %q", enTip)
 	}
 
 	// Verify unlimited & error & stale semantics
@@ -214,9 +320,53 @@ func TestClampWindowPositionMultiMonitor(t *testing.T) {
 
 func TestConfigAndOverridePrecedence(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Style = "glass"
-	cfg.Opacity = 0.80
-	cfg.UpdatedAt = 1000
+	if cfg.PercentMode != "follow" || cfg.RefreshIntervalSec != 0 || !cfg.ShowHeader || !cfg.ShowResetCountdown || !cfg.ShowPlanBadge || !cfg.AlwaysOnTop || cfg.StartHidden || cfg.PositionPreset != "free" || cfg.AlertMode != "follow" || cfg.AccountsFollow {
+		t.Fatalf("unexpected default config: %+v", cfg)
+	}
+
+	cfg.Normalize()
+	if cfg.PercentMode != "follow" || cfg.RefreshIntervalSec != 0 || cfg.PositionPreset != "free" || cfg.AlertMode != "follow" {
+		t.Fatalf("normalize should coerce empty choices to defaults: %+v", cfg)
+	}
+
+	cfg.PercentMode = "USED"
+	cfg.PositionPreset = "Bottom-Right"
+	cfg.AlertMode = "CRITICAL"
+	cfg.Normalize()
+	if cfg.PercentMode != "used" || cfg.PositionPreset != "bottom-right" || cfg.AlertMode != "critical" {
+		t.Fatalf("normalize should accept valid choices: %+v", cfg)
+	}
+
+	cfg.PercentMode = "FOLLOW"
+	cfg.Normalize()
+	if cfg.PercentMode != "follow" {
+		t.Fatalf("normalize should accept follow: %+v", cfg)
+	}
+
+	cfg.PercentMode = "weird"
+	cfg.PositionPreset = "center"
+	cfg.AlertMode = "always"
+	cfg.RefreshIntervalSec = -5
+	cfg.Normalize()
+	if cfg.PercentMode != "follow" || cfg.PositionPreset != "free" || cfg.AlertMode != "follow" || cfg.RefreshIntervalSec != 0 {
+		t.Fatalf("normalize should drop invalid choices: %+v", cfg)
+	}
+
+	area := Rect2D{X: 0, Y: 0, Width: 1920, Height: 1040}
+	if x, y, ok := PresetWindowPosition("top-right", 312, 300, area); !ok || x != 1920-312-16 || y != 16 {
+		t.Fatalf("top-right preset mismatch: (%d, %d, %v)", x, y, ok)
+	}
+	if x, y, ok := PresetWindowPosition("bottom-left", 312, 300, area); !ok || x != 16 || y != 1040-300-16 {
+		t.Fatalf("bottom-left preset mismatch: (%d, %d, %v)", x, y, ok)
+	}
+	if _, _, ok := PresetWindowPosition("free", 312, 300, area); ok {
+		t.Fatalf("free preset must not reposition")
+	}
+
+	cfg2 := DefaultConfig()
+	cfg2.Style = "glass"
+	cfg2.Opacity = 0.80
+	cfg2.UpdatedAt = 1000
 
 	op := 0.55
 	st := WindowState{
@@ -224,12 +374,130 @@ func TestConfigAndOverridePrecedence(t *testing.T) {
 		OpacityOverride: &op,
 		OverrideAt:      2000, // newer than config
 	}
-	if EffectiveStyle(cfg, st) != "numbers" || EffectiveOpacity(cfg, st) != 0.55 {
+	if EffectiveStyle(cfg2, st) != "numbers" || EffectiveOpacity(cfg2, st) != 0.55 {
 		t.Fatalf("newer local override should win")
 	}
 
-	cfg.UpdatedAt = 3000 // settings page saved afterwards
-	if EffectiveStyle(cfg, st) != "glass" || EffectiveOpacity(cfg, st) != 0.80 {
+	cfg2.UpdatedAt = 3000 // settings page saved afterwards
+	if EffectiveStyle(cfg2, st) != "glass" || EffectiveOpacity(cfg2, st) != 0.80 {
 		t.Fatalf("newer config should win over older local override")
+	}
+}
+
+func TestEvaluateQuotaAlerts(t *testing.T) {
+	cloneAccounts := func(src []AccountQuota) []AccountQuota {
+		out := make([]AccountQuota, len(src))
+		for i, a := range src {
+			out[i] = a
+			out[i].Windows = append([]QuotaWindow(nil), a.Windows...)
+		}
+		return out
+	}
+	accounts := []AccountQuota{
+		{
+			Provider: "codex", Name: "ChatGPT", Kind: "subscription", Pin: "codex/a1",
+			Windows: []QuotaWindow{{Name: "5 hours", Used: 60, Remaining: 40}},
+		},
+		{
+			Provider: "cursor", Name: "Cursor", Kind: "subscription", Pin: "cursor/b2",
+			Windows: []QuotaWindow{{Name: "7 days", Used: 20, Remaining: 80}},
+		},
+	}
+
+	// Off mode clears state entirely
+	if next, alerts := EvaluateQuotaAlerts(nil, accounts, nil, 80, "off", "zh"); next != nil || len(alerts) != 0 {
+		t.Fatalf("off mode should return nil state and no alerts")
+	}
+
+	// First call seeds silently, even when a window is already over threshold
+	seedOver := cloneAccounts(accounts)
+	seedOver[0].Windows[0].Used = 90
+	seedOver[0].Windows[0].Remaining = 10
+	seeded, seedAlerts := EvaluateQuotaAlerts(nil, seedOver, nil, 80, "warn", "zh")
+	if len(seedAlerts) != 0 {
+		t.Fatalf("seed call must not alert, got %d", len(seedAlerts))
+	}
+	if !seeded["codex/a1|5 hours"] {
+		t.Fatalf("seed should record over-threshold state: %#v", seeded)
+	}
+
+	// Seed under-threshold accounts, then cross the threshold -> exactly one alert
+	state, alerts := EvaluateQuotaAlerts(nil, accounts, nil, 80, "warn", "zh")
+	if len(alerts) != 0 || state["codex/a1|5 hours"] {
+		t.Fatalf("under-threshold seed mismatch: %#v %#v", state, alerts)
+	}
+	over := cloneAccounts(accounts)
+	over[0].Windows[0].Used = 90
+	over[0].Windows[0].Remaining = 10
+	state, alerts = EvaluateQuotaAlerts(state, over, nil, 80, "warn", "zh")
+	if len(alerts) != 1 || !strings.Contains(alerts[0].Body, "ChatGPT") {
+		t.Fatalf("expected one crossing alert for ChatGPT, got %#v", alerts)
+	}
+	if !state["codex/a1|5 hours"] {
+		t.Fatalf("state should record over threshold: %#v", state)
+	}
+
+	// Repeated poll while over does not repeat the notification; second account crossing alerts once
+	over2 := cloneAccounts(accounts)
+	over2[0].Windows[0].Used = 92
+	over2[0].Windows[0].Remaining = 8
+	over2[1].Windows[0].Used = 85
+	over2[1].Windows[0].Remaining = 15
+	state, alerts = EvaluateQuotaAlerts(state, over2, nil, 80, "warn", "zh")
+	if len(alerts) != 1 || !strings.Contains(alerts[0].Body, "Cursor") {
+		t.Fatalf("expected crossing alert for Cursor, got %#v", alerts)
+	}
+	state, alerts = EvaluateQuotaAlerts(state, over2, nil, 80, "warn", "zh")
+	if len(alerts) != 0 {
+		t.Fatalf("repeat poll must not re-alert, got %#v", alerts)
+	}
+
+	// Dropping back under threshold resets state so the next crossing alerts again
+	over[0].Windows[0].Used = 50
+	over[0].Windows[0].Remaining = 50
+	over[1].Windows[0].Used = 50
+	over[1].Windows[0].Remaining = 50
+	state, _ = EvaluateQuotaAlerts(state, over, nil, 80, "warn", "zh")
+	state, alerts = EvaluateQuotaAlerts(state, over2, nil, 80, "warn", "zh")
+	if len(alerts) != 2 {
+		t.Fatalf("re-crossing both accounts should alert again, got %#v", alerts)
+	}
+
+	// Critical mode only alerts at 100%
+	crit := []AccountQuota{{
+		Provider: "claude", Name: "Claude", Kind: "subscription", Pin: "claude/c3",
+		Windows: []QuotaWindow{{Name: "5 hours", Used: 85, Remaining: 15}},
+	}}
+	state, alerts = EvaluateQuotaAlerts(nil, crit, nil, 80, "critical", "zh")
+	if len(alerts) != 0 || state["claude/c3|5 hours"] {
+		t.Fatalf("critical seed below 100 should be quiet: %#v %#v", state, alerts)
+	}
+	crit[0].Windows[0].Used = 100
+	crit[0].Windows[0].Remaining = 0
+	state, alerts = EvaluateQuotaAlerts(state, crit, nil, 80, "critical", "zh")
+	if len(alerts) != 1 || !alerts[0].Critical || !strings.Contains(alerts[0].Title, "用尽") {
+		t.Fatalf("expected critical alert at 100%%, got %#v", alerts)
+	}
+	state, alerts = EvaluateQuotaAlerts(nil, crit, nil, 80, "critical", "en")
+	crit[0].Windows[0].Used = 90
+	crit[0].Windows[0].Remaining = 10
+	state, _ = EvaluateQuotaAlerts(state, crit, nil, 80, "critical", "en")
+	crit[0].Windows[0].Used = 100
+	crit[0].Windows[0].Remaining = 0
+	state, alerts = EvaluateQuotaAlerts(state, crit, nil, 80, "critical", "en")
+	if len(alerts) != 1 || !strings.Contains(alerts[0].Title, "exhausted") || !strings.Contains(alerts[0].Body, "left") {
+		t.Fatalf("expected english critical alert, got %#v", alerts)
+	}
+
+	// Hidden accounts never alert
+	hidden := []AccountQuota{{
+		Provider: "qoder", Name: "Qoder", Kind: "subscription", Pin: "qoder/d4",
+		Windows: []QuotaWindow{{Name: "5 hours", Used: 10, Remaining: 90}},
+	}}
+	state, _ = EvaluateQuotaAlerts(nil, hidden, nil, 80, "warn", "zh")
+	hidden[0].Windows[0].Used = 95
+	hidden[0].Windows[0].Remaining = 5
+	if _, alerts = EvaluateQuotaAlerts(state, hidden, []string{"qoder/d4"}, 80, "warn", "zh"); len(alerts) != 0 {
+		t.Fatalf("hidden account must not alert: %#v", alerts)
 	}
 }

@@ -34,22 +34,29 @@ describe("Magpie plugin contract", () => {
   test("sandboxed settings page obeys Magpie CSP (no inline scripts, no fetch, no web storage)", () => {
     const html = readFileSync(join(PLUGIN_ROOT, "page/index.html"), "utf8");
     const js = readFileSync(join(PLUGIN_ROOT, "page/app.js"), "utf8");
+    const i18nJs = readFileSync(join(PLUGIN_ROOT, "page/i18n.js"), "utf8");
 
     expect(html).toContain('<script src="_magpie/bridge.js"></script>');
+    expect(html).toContain('<script src="i18n.js"></script>');
     expect(html).toContain('<script src="app.js" defer></script>');
     // Every <script> tag must have src="..." and empty inline body
     const scriptTags = html.match(/<script[\s\S]*?<\/script>/gi) ?? [];
-    expect(scriptTags.length).toBe(2);
+    expect(scriptTags.length).toBe(3);
     for (const tag of scriptTags) {
       expect(tag).toMatch(/^<script\s+[^>]*src="[^"]+"[^>]*><\/script>$/i);
     }
 
-    expect(js).not.toMatch(/\bfetch\s*\(/);
-    expect(js).not.toMatch(/\bWebSocket\b/);
-    expect(js).not.toMatch(/\bsessionStorage\b/);
-    expect(js).not.toMatch(/\blocalStorage\b/);
+    for (const source of [js, i18nJs]) {
+      expect(source).not.toMatch(/\bfetch\s*\(/);
+      expect(source).not.toMatch(/\bWebSocket\b/);
+      expect(source).not.toMatch(/\bsessionStorage\b/);
+      expect(source).not.toMatch(/\blocalStorage\b/);
+    }
     expect(js).toContain("options.get");
     expect(js).toContain("options.set");
+    // Localization follows magpie.theme.lang rather than page-local storage
+    expect(i18nJs).toContain("magpie.theme.lang");
+    expect(i18nJs).toContain("onTheme");
   });
 });
 
@@ -115,8 +122,55 @@ describe("config-sync & plugins.json lifecycle", () => {
       port: 0,
       hiddenAccounts: ["codex/demo-1"],
       accountOrder: [],
+      percentMode: "follow",
+      showHeader: true,
+      showResetCountdown: true,
+      showPlanBadge: true,
+      alwaysOnTop: true,
+      startHidden: false,
+      positionPreset: "free",
+      alertMode: "follow",
+      accountsFollow: false,
       updatedAt: 12345,
     });
+
+    const custom = normalizeHelperConfig({
+      percentMode: "used",
+      showHeader: false,
+      showResetCountdown: false,
+      showPlanBadge: false,
+      alwaysOnTop: false,
+      startHidden: true,
+      positionPreset: "bottom-left",
+      alertMode: "warn",
+      accountsFollow: true,
+    });
+    expect(custom.percentMode).toBe("used");
+    expect(custom.showHeader).toBe(false);
+    expect(custom.showResetCountdown).toBe(false);
+    expect(custom.showPlanBadge).toBe(false);
+    expect(custom.alwaysOnTop).toBe(false);
+    expect(custom.startHidden).toBe(true);
+    expect(custom.positionPreset).toBe("bottom-left");
+    expect(custom.alertMode).toBe("warn");
+    expect(custom.accountsFollow).toBe(true);
+
+    const bogus = normalizeHelperConfig({
+      percentMode: "elapsed" as never,
+      positionPreset: "center" as never,
+      alertMode: "always" as never,
+    });
+    expect(bogus.percentMode).toBe("follow");
+    expect(normalizeHelperConfig({ percentMode: "follow" }).percentMode).toBe("follow");
+    const defaults = normalizeHelperConfig({});
+    expect(defaults.percentMode).toBe("follow");
+    expect(defaults.refreshIntervalSec).toBe(0);
+    expect(defaults.alertMode).toBe("follow");
+    expect(defaults.accountsFollow).toBe(false);
+    expect(bogus.positionPreset).toBe("free");
+    expect(bogus.alertMode).toBe("follow");
+    expect(bogus.showHeader).toBe(true);
+    expect(bogus.alwaysOnTop).toBe(true);
   });
 
   test("syncKnownAccountsToPluginsJson updates only when changed and preserves other plugins", () => {

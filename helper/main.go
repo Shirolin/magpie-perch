@@ -39,15 +39,20 @@ type perchApp struct {
 	activePort     int
 	client         *QuotasClient
 	lastConnLogged *bool
+	alertStates    map[string]bool
+	magpiePrefs    MagpiePrefs
 
-	modelSig   *ui.Signal[RenderModel]
-	win        *mygo.Window
-	tray       *mygo.Tray
-	trayToggle *mygo.MenuItem
-	suppressMv atomic.Bool
-	quitting   atomic.Bool
-	moveTimer  *time.Timer
-	moveMu     sync.Mutex
+	modelSig    *ui.Signal[RenderModel]
+	win         *mygo.Window
+	tray        *mygo.Tray
+	trayToggle  *mygo.MenuItem
+	trayRefresh *mygo.MenuItem
+	trayStyle   *mygo.MenuItem
+	trayQuit    *mygo.MenuItem
+	suppressMv  atomic.Bool
+	quitting    atomic.Bool
+	moveTimer   *time.Timer
+	moveMu      sync.Mutex
 
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -78,6 +83,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 
 	port := resolvePort(portFlag, cfg.Port)
 	logger := NewRequestLogger(logPath)
+	prefs := LoadMagpiePrefs(os.Getenv, os.UserHomeDir)
 
 	a := &perchApp{
 		stateDir:       stateDir,
@@ -90,6 +96,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		logger:         logger,
 		cfg:            cfg,
 		cfgDigest:      digest,
+		magpiePrefs:    prefs,
 		winState:       st,
 		activePort:     port,
 		client:         NewQuotasClient(port, logger),
@@ -112,19 +119,34 @@ func resolvePort(flagPort, cfgPort int) int {
 	return DiscoverMagpiePort(cfgPort, os.Getenv, os.UserHomeDir)
 }
 
+// visibleAccountsLocked filters/sorts rawAccounts using either the plugin's own account
+// preferences or, when accountsFollow is on, Magpie's tray panel hidden list and usage order.
+func (a *perchApp) visibleAccountsLocked() []AccountQuota {
+	if a.cfg.AccountsFollow {
+		return FilterAndSortAccountsByProvider(a.rawAccounts, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
+	}
+	return FilterAndSortAccounts(a.rawAccounts, a.cfg.HiddenAccounts, a.cfg.AccountOrder)
+}
+
 func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
-	visible := FilterAndSortAccounts(a.rawAccounts, a.cfg.HiddenAccounts, a.cfg.AccountOrder)
+	visible := a.visibleAccountsLocked()
 	return RenderModel{
-		Style:            EffectiveStyle(a.cfg, a.winState),
-		Opacity:          EffectiveOpacity(a.cfg, a.winState),
-		WarnThresholdPct: a.cfg.WarnThresholdPct,
-		Locked:           a.winState.Locked,
-		Connected:        a.connected,
-		Refreshing:       a.refreshing,
-		GatewayPort:      a.activePort,
-		UpdatedAt:        a.updatedAt,
-		Now:              now,
-		Accounts:         visible,
+		Style:              EffectiveStyle(a.cfg, a.winState),
+		Opacity:            EffectiveOpacity(a.cfg, a.winState),
+		WarnThresholdPct:   a.cfg.WarnThresholdPct,
+		PercentMode:        ResolvePercentMode(a.cfg.PercentMode, a.magpiePrefs),
+		Lang:               resolvedPrefsLang(a.magpiePrefs),
+		Accent:             a.magpiePrefs.Accent,
+		ShowHeader:         a.cfg.ShowHeader,
+		ShowResetCountdown: a.cfg.ShowResetCountdown,
+		ShowPlanBadge:      a.cfg.ShowPlanBadge,
+		Locked:             a.winState.Locked,
+		Connected:          a.connected,
+		Refreshing:         a.refreshing,
+		GatewayPort:        a.activePort,
+		UpdatedAt:          a.updatedAt,
+		Now:                now,
+		Accounts:           visible,
 	}
 }
 
@@ -136,7 +158,7 @@ func (a *perchApp) pushModel(resize bool) {
 	mygo.RunOnMain(func() {
 		a.modelSig.Set(m)
 		if a.tray != nil {
-			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now))
+			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now, m.Lang))
 		}
 		if resize && a.win != nil && !a.win.IsDestroyed() {
 			w, h := ComputeWindowSize(m)
@@ -171,6 +193,15 @@ func (a *perchApp) clampOnCurrentDisplays(hasSaved bool, x, y, w, h int) (int, i
 	return ClampWindowPosition(hasSaved, x, y, w, h, areas, primary)
 }
 
+// presetPosition computes a corner preset position on the primary display work area (main thread only).
+func (a *perchApp) presetPosition(preset string, w, h int) (int, int, bool) {
+	pd := mygo.Screen.PrimaryDisplay()
+	return PresetWindowPosition(preset, w, h, Rect2D{
+		X: pd.WorkArea.X, Y: pd.WorkArea.Y,
+		Width: pd.WorkArea.Width, Height: pd.WorkArea.Height,
+	})
+}
+
 func (a *perchApp) persistStateLocked() {
 	st := a.winState
 	path := a.statePath
@@ -201,12 +232,33 @@ func (a *perchApp) createWindow() {
 	m := a.snapshotModelLocked(time.Now())
 	hasPos := a.winState.HasPosition
 	savedX, savedY := a.winState.X, a.winState.Y
-	hidden := a.winState.Hidden
+	hidden := a.winState.Hidden || a.cfg.StartHidden
 	locked := a.winState.Locked
+	alwaysOnTop := a.cfg.AlwaysOnTop
+	preset := a.cfg.PositionPreset
+	appliedPreset := a.winState.AppliedPreset
+	lang := resolvedPrefsLang(a.magpiePrefs)
+	if preset == "free" && appliedPreset != "" {
+		a.winState.AppliedPreset = ""
+		a.persistStateLocked()
+		appliedPreset = ""
+	}
 	a.mu.Unlock()
 
 	w, h := ComputeWindowSize(m)
 	px, py := a.clampOnCurrentDisplays(hasPos, savedX, savedY, w, h)
+	if preset != "free" && preset != appliedPreset {
+		if x, y, ok := a.presetPosition(preset, w, h); ok {
+			px, py = x, y
+			a.mu.Lock()
+			a.winState.HasPosition = true
+			a.winState.X = x
+			a.winState.Y = y
+			a.winState.AppliedPreset = preset
+			a.persistStateLocked()
+			a.mu.Unlock()
+		}
+	}
 
 	cb := uiCallbacks{
 		OnRefresh:     a.triggerManualRefresh,
@@ -218,14 +270,14 @@ func (a *perchApp) createWindow() {
 	}
 
 	opts := mygo.WindowOptions{
-		Title:         "栖木 · Magpie Perch",
+		Title:         tr(lang, "栖木 · Magpie Perch", "Perch · Magpie Perch"),
 		Width:         w,
 		Height:        h,
 		Position:      &mygo.Point{X: px, Y: py},
 		Hidden:        hidden,
 		Frameless:     true,
 		Transparent:   true,
-		AlwaysOnTop:   true,
+		AlwaysOnTop:   alwaysOnTop,
 		SkipTaskbar:   true,
 		Panel:         true,
 		DisableFocus:  true,
@@ -263,14 +315,40 @@ func (a *perchApp) createWindow() {
 	a.updateTrayToggleLabel(!hidden)
 }
 
+func (a *perchApp) currentLang() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return resolvedPrefsLang(a.magpiePrefs)
+}
+
 func (a *perchApp) updateTrayToggleLabel(visible bool) {
 	if a.trayToggle == nil {
 		return
 	}
+	lang := a.currentLang()
 	if visible {
-		a.trayToggle.SetLabel("隐藏悬浮窗")
+		a.trayToggle.SetLabel(tr(lang, "隐藏悬浮窗", "Hide HUD"))
 	} else {
-		a.trayToggle.SetLabel("显示悬浮窗")
+		a.trayToggle.SetLabel(tr(lang, "显示悬浮窗", "Show HUD"))
+	}
+}
+
+// updateTrayLabels refreshes tray menu text after Magpie's language preference changes.
+func (a *perchApp) updateTrayLabels() {
+	if a.trayToggle == nil {
+		return
+	}
+	lang := a.currentLang()
+	visible := a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible()
+	a.updateTrayToggleLabel(visible)
+	if a.trayRefresh != nil {
+		a.trayRefresh.SetLabel(tr(lang, "立即刷新", "Refresh now"))
+	}
+	if a.trayStyle != nil {
+		a.trayStyle.SetLabel(tr(lang, "切换样式 (玻璃 / 数值)", "Switch style (Glass / Numbers)"))
+	}
+	if a.trayQuit != nil {
+		a.trayQuit.SetLabel(tr(lang, "退出", "Quit"))
 	}
 }
 
@@ -448,6 +526,41 @@ func (a *perchApp) doFetch(live bool) {
 
 	_ = WriteJSONAtomic(a.indexPath, BuildSanitizedIndex(data, now))
 	a.pushModel(wasOffline || prevCount != len(data))
+	a.evaluateAlerts(data)
+}
+
+// evaluateAlerts compares the latest quotas against tracked threshold state and shows
+// Windows desktop notifications for newly crossed windows.
+func (a *perchApp) evaluateAlerts(accounts []AccountQuota) {
+	a.mu.Lock()
+	mode := OwnAlertMode(a.cfg.AlertMode)
+	warnPct := a.cfg.WarnThresholdPct
+	hidden := a.cfg.HiddenAccounts
+	accountsForAlerts := accounts
+	if a.cfg.AccountsFollow {
+		accountsForAlerts = FilterAndSortAccountsByProvider(accounts, a.magpiePrefs.PanelUsageHidden, nil)
+		hidden = nil
+	}
+	prev := a.alertStates
+	lang := resolvedPrefsLang(a.magpiePrefs)
+	next, alerts := EvaluateQuotaAlerts(prev, accountsForAlerts, hidden, warnPct, mode, lang)
+	a.alertStates = next
+	a.mu.Unlock()
+
+	for _, al := range alerts {
+		alert := al
+		go func() {
+			n := mygo.NewNotification(mygo.NotificationOptions{
+				ID:    alert.Key,
+				Title: alert.Title,
+				Body:  alert.Body,
+				Level: mygo.NotificationActive,
+			})
+			if err := n.Show(); err != nil {
+				fmt.Fprintf(os.Stderr, "[magpie-perch] notification failed: %v\n", err)
+			}
+		}()
+	}
 }
 
 func (a *perchApp) reloadConfigIfChanged() {
@@ -463,6 +576,7 @@ func (a *perchApp) reloadConfigIfChanged() {
 	if a.styleFlag == "glass" || a.styleFlag == "numbers" {
 		cfg.Style = a.styleFlag
 	}
+	oldCfg := a.cfg
 	oldPort := a.activePort
 	a.cfg = cfg
 	a.cfgDigest = digest
@@ -474,10 +588,95 @@ func (a *perchApp) reloadConfigIfChanged() {
 	}
 	a.mu.Unlock()
 
+	a.applyWindowConfig(oldCfg, cfg)
 	a.pushModel(true)
 	if portChanged {
 		a.triggerKeptRefresh()
 	}
+}
+
+// reloadMagpiePrefsIfChanged re-reads Magpie's settings.json and applies language/theme/accent changes live.
+func (a *perchApp) reloadMagpiePrefsIfChanged() {
+	prefs := LoadMagpiePrefs(os.Getenv, os.UserHomeDir)
+	a.mu.Lock()
+	if prefs.sameAs(a.magpiePrefs) {
+		a.mu.Unlock()
+		return
+	}
+	oldTheme := a.magpiePrefs.Theme
+	oldLang := resolvedPrefsLang(a.magpiePrefs)
+	a.magpiePrefs = prefs
+	newLang := resolvedPrefsLang(prefs)
+	a.mu.Unlock()
+
+	if prefs.Theme != oldTheme {
+		mygo.Theme.SetSource(themeSourceFor(prefs.Theme))
+	}
+	if newLang != oldLang {
+		mygo.RunOnMain(a.updateTrayLabels)
+	}
+	a.pushModel(true)
+}
+
+func themeSourceFor(theme string) mygo.ThemeSource {
+	switch theme {
+	case "light":
+		return mygo.ThemeLight
+	case "dark":
+		return mygo.ThemeDark
+	default:
+		return mygo.ThemeSystem
+	}
+}
+
+// applyWindowConfig applies imperative window options (always-on-top, corner preset) after a hot reload.
+func (a *perchApp) applyWindowConfig(oldCfg, newCfg Config) {
+	if oldCfg.AlwaysOnTop != newCfg.AlwaysOnTop {
+		top := newCfg.AlwaysOnTop
+		mygo.RunOnMain(func() {
+			if a.win != nil && !a.win.IsDestroyed() {
+				a.win.SetAlwaysOnTop(top)
+			}
+		})
+	}
+
+	a.mu.Lock()
+	preset := newCfg.PositionPreset
+	curApplied := a.winState.AppliedPreset
+	if preset == "free" {
+		if curApplied != "" {
+			a.winState.AppliedPreset = ""
+			a.persistStateLocked()
+		}
+		a.mu.Unlock()
+		return
+	}
+	if preset == curApplied {
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
+
+	mygo.RunOnMain(func() {
+		if a.win == nil || a.win.IsDestroyed() {
+			return
+		}
+		b := a.win.Bounds()
+		x, y, ok := a.presetPosition(preset, b.Width, b.Height)
+		if !ok {
+			return
+		}
+		a.suppressMv.Store(true)
+		a.win.SetPosition(x, y)
+		a.suppressMv.Store(false)
+		a.mu.Lock()
+		a.winState.HasPosition = true
+		a.winState.X = x
+		a.winState.Y = y
+		a.winState.AppliedPreset = preset
+		a.persistStateLocked()
+		a.mu.Unlock()
+	})
 }
 
 func (a *perchApp) runBackgroundLoop() {
@@ -513,8 +712,9 @@ func (a *perchApp) runBackgroundLoop() {
 			a.pushModel(false)
 
 		case <-heartbeat.C:
-			// 1. Hot-reload declarative config.json if updated by plugin shell/settings page.
+			// 1. Hot-reload declarative config.json and Magpie's own settings.json preferences.
 			a.reloadConfigIfChanged()
+			a.reloadMagpiePrefsIfChanged()
 
 			// 2. Sleep/resume detection: wall-clock jump > 5s beyond monotonic elapsed.
 			nowMono := time.Now()
@@ -541,11 +741,12 @@ func (a *perchApp) nextPollDelay(offlineBackoff *time.Duration) time.Duration {
 	a.mu.Lock()
 	connected := a.connected
 	intervalSec := a.cfg.RefreshIntervalSec
+	prefs := a.magpiePrefs
 	a.mu.Unlock()
 
 	if connected {
 		*offlineBackoff = 3 * time.Second
-		return time.Duration(intervalSec) * time.Second
+		return time.Duration(ResolveRefreshInterval(intervalSec, prefs)) * time.Second
 	}
 	d := *offlineBackoff
 	next := d + 2*time.Second
@@ -570,6 +771,8 @@ func (a *perchApp) shutdown() {
 	})
 }
 
+const exitAnotherInstance = 3
+
 func main() {
 	stateDir := flag.String("state-dir", "", "persistent state directory (default %LOCALAPPDATA%/magpie-perch)")
 	configPath := flag.String("config", "", "path to declarative config.json")
@@ -590,7 +793,9 @@ func main() {
 
 	lock, ok := acquireSingleInstance(resolvedStateDir)
 	if !ok {
-		os.Exit(0)
+		// Distinct non-zero code: another instance owns this state dir, so the supervisor retries later
+		// instead of mistaking this for a user-requested Quit (which exits 0).
+		os.Exit(exitAnotherInstance)
 	}
 	defer lock.Release()
 
@@ -603,6 +808,8 @@ func main() {
 		strings.ToLower(strings.TrimSpace(*styleFlag)),
 	)
 
+	mygo.Theme.SetSource(themeSourceFor(app.magpiePrefs.Theme))
+
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		app.quitting.Store(true)
@@ -610,22 +817,35 @@ func main() {
 	})
 
 	mygo.App.WhenReady(func() {
+		lang := app.currentLang()
 		app.trayToggle = &mygo.MenuItem{
-			Label: "隐藏悬浮窗",
+			Label: tr(lang, "隐藏悬浮窗", "Hide HUD"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleVisible() },
+		}
+		app.trayRefresh = &mygo.MenuItem{
+			Label: tr(lang, "立即刷新", "Refresh now"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { app.triggerManualRefresh() },
+		}
+		app.trayStyle = &mygo.MenuItem{
+			Label: tr(lang, "切换样式 (玻璃 / 数值)", "Switch style (Glass / Numbers)"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleStyle() },
+		}
+		app.trayQuit = &mygo.MenuItem{
+			Label: tr(lang, "退出", "Quit"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { app.shutdown() },
 		}
 		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 			app.trayToggle,
-			{Label: "立即刷新", Click: func(*mygo.MenuItem, *mygo.Window) { app.triggerManualRefresh() }},
-			{Label: "切换样式 (玻璃 / 数值)", Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleStyle() }},
+			app.trayRefresh,
+			app.trayStyle,
 			mygo.Separator(),
-			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { app.shutdown() }},
+			app.trayQuit,
 		})
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			ID:             "magpie-perch",
 			Icon:           makeTrayIconPNG(),
 			IconIsTemplate: true,
-			ToolTip:        "栖木 · 正在连接 Magpie…",
+			ToolTip:        tr(lang, "栖木 · 正在连接 Magpie…", "Perch · Connecting to Magpie…"),
 			Menu:           trayMenu,
 		})
 		if err == nil {
