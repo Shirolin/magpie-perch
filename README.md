@@ -237,6 +237,13 @@ magpie-perch/
 - [biedongbin/magpie-quota-hud](https://github.com/biedongbin/magpie-quota-hud) — 高完成度 Magpie 额度 HUD，文档与交互参考。
 - [hongmaple0820/magpie-plugin-pack](https://github.com/hongmaple0820/magpie-plugin-pack) — Magpie 插件壳与桌面 HUD 实践参考。
 
+## 赞助与支持
+
+如果栖木让你的日常额度查看更顺手，欢迎支持开发者的持续维护：
+
+- ❤️ **爱发电 (Afdian)**：[https://ifdian.net/a/shirolin](https://ifdian.net/a/shirolin)
+- ☕ **Ko-fi**：[https://ko-fi.com/shirolin](https://ko-fi.com/shirolin)
+
 ## 许可证
 
 [MIT](LICENSE) © Magpie Perch Contributors

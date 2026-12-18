@@ -235,6 +235,13 @@ magpie-perch/
 - [biedongbin/magpie-quota-hud](https://github.com/biedongbin/magpie-quota-hud) — polished Magpie quota HUD, documentation and interaction reference.
 - [hongmaple0820/magpie-plugin-pack](https://github.com/hongmaple0820/magpie-plugin-pack) — Magpie plugin shell and desktop HUD practice reference.
 
+## Sponsorship & Support
+
+If Magpie Perch makes checking your quotas a little easier, consider supporting the developer's continued maintenance:
+
+- ❤️ **Afdian (爱发电)**: <https://ifdian.net/a/shirolin>
+- ☕ **Ko-fi**: <https://ko-fi.com/shirolin>
+
 ## License
 
 [MIT](LICENSE) © Magpie Perch Contributors
