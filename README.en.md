@@ -11,6 +11,8 @@
   </p>
 
   <p>
+    <a href="https://www.npmjs.com/package/magpie-perch"><img src="https://img.shields.io/npm/v/magpie-perch?style=flat-square&label=version&color=blue" alt="npm version" /></a>
+    <a href="https://www.npmjs.com/package/magpie-perch"><img src="https://img.shields.io/npm/dm/magpie-perch?style=flat-square&label=downloads%2Fmonth" alt="npm downloads" /></a>
     <img src="https://img.shields.io/badge/Magpie-plugin-8b5cf6?style=flat-square" alt="Magpie plugin" />
     <img src="https://img.shields.io/badge/Platform-Windows%2011-0078d7?style=flat-square&logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27-00add8?style=flat-square&logo=go&logoColor=white" alt="Go" />
@@ -52,7 +54,15 @@
 
 ## Installation
 
-### From GitHub (recommended)
+### From npm (recommended)
+
+```powershell
+magpie plugin add magpie-perch
+```
+
+Package page: [npmjs.com/package/magpie-perch](https://www.npmjs.com/package/magpie-perch). Magpie's plugin market (Plugins → Discover) also finds it by name or keywords.
+
+### From GitHub
 
 ```powershell
 magpie plugin add github:Shirolin/magpie-perch

@@ -11,6 +11,8 @@
   </p>
 
   <p>
+    <a href="https://www.npmjs.com/package/magpie-perch"><img src="https://img.shields.io/npm/v/magpie-perch?style=flat-square&label=version&color=blue" alt="npm version" /></a>
+    <a href="https://www.npmjs.com/package/magpie-perch"><img src="https://img.shields.io/npm/dm/magpie-perch?style=flat-square&label=downloads%2Fmonth" alt="npm downloads" /></a>
     <img src="https://img.shields.io/badge/Magpie-plugin-8b5cf6?style=flat-square" alt="Magpie plugin" />
     <img src="https://img.shields.io/badge/Platform-Windows%2011-0078d7?style=flat-square&logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27-00add8?style=flat-square&logo=go&logoColor=white" alt="Go" />
@@ -52,9 +54,17 @@
 
 ## 安装方法
 
-### 方式一：从 GitHub 安装（推荐）
+### 方式一：从 npm 安装（推荐）
 
 在能访问 Magpie 的终端执行：
+
+```powershell
+magpie plugin add magpie-perch
+```
+
+包页面：[npmjs.com/package/magpie-perch](https://www.npmjs.com/package/magpie-perch)。插件市场（Plugins → Discover）也会按包名或关键词找到它。
+
+### 方式二：从 GitHub 安装
 
 ```powershell
 magpie plugin add github:Shirolin/magpie-perch
@@ -62,14 +72,14 @@ magpie plugin add github:Shirolin/magpie-perch
 
 也可以在 Magpie 的 **Plugins → Discover → Unofficial, on GitHub** 中找到（仓库带 `magpie-plugin` topic）。
 
-### 方式二：本地文件夹安装（开发 / 试用）
+### 方式三：本地文件夹安装（开发 / 试用）
 
 ```powershell
 git clone https://github.com/Shirolin/magpie-perch.git
 magpie plugin add ./magpie-perch
 ```
 
-### 方式三：使用独立 `HOME` 沙盒测试（不触碰真实 Magpie 配置）
+### 方式四：使用独立 `HOME` 沙盒测试（不触碰真实 Magpie 配置）
 
 ```powershell
 $sandbox = "D:\tmp\magpie-sandbox"
