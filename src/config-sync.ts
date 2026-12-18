@@ -54,7 +54,7 @@ export function sanitizeProviderLogos(raw: unknown): Record<string, ProviderLogo
     if (!key || !/^[a-z0-9._-]+$/.test(key)) continue;
     if (!value || typeof value !== "object") continue;
     const src = (value as { src?: unknown }).src;
-    if (typeof src !== "string" || !/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(src)) continue;
+    if (typeof src !== "string" || !/^data:image\/(svg\+xml|png|jpeg|gif|x-icon|vnd\.microsoft\.icon);base64,/.test(src)) continue;
     if (src.length > MAX_ICON_SRC_CHARS || used + src.length > MAX_LOGO_BYTES) continue;
     const logo: ProviderLogo = { src };
     if ((value as { mono?: unknown }).mono === true) logo.mono = true;
