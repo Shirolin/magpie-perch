@@ -1,0 +1,715 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+type perchApp struct {
+	stateDir    string
+	configPath  string
+	statePath   string
+	indexPath   string
+	fixturePath string
+	portFlag    int
+	styleFlag   string
+
+	logger *RequestLogger
+
+	mu             sync.Mutex
+	cfg            Config
+	cfgDigest      string
+	winState       WindowState
+	rawAccounts    []AccountQuota
+	connected      bool
+	refreshing     bool
+	updatedAt      time.Time
+	activePort     int
+	client         *QuotasClient
+	lastConnLogged *bool
+
+	modelSig   *ui.Signal[RenderModel]
+	win        *mygo.Window
+	tray       *mygo.Tray
+	trayToggle *mygo.MenuItem
+	suppressMv atomic.Bool
+	quitting   atomic.Bool
+	moveTimer  *time.Timer
+	moveMu     sync.Mutex
+
+	ctx            context.Context
+	cancel         context.CancelFunc
+	manualRefresh  chan struct{}
+	keptRefreshNow chan struct{}
+}
+
+func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int, styleFlag string) *perchApp {
+	ctx, cancel := context.WithCancel(context.Background())
+	if stateDir == "" {
+		stateDir = DefaultStateDir()
+	}
+	if configPath == "" {
+		configPath = filepath.Join(stateDir, "config.json")
+	}
+	if logPath == "" {
+		logPath = filepath.Join(stateDir, "requests.jsonl")
+	}
+
+	cfg, digest, _ := LoadConfig(configPath)
+	if styleFlag == "glass" || styleFlag == "numbers" {
+		cfg.Style = styleFlag
+	}
+	st := LoadWindowState(filepath.Join(stateDir, "state.json"))
+	if styleFlag == "glass" || styleFlag == "numbers" {
+		st.StyleOverride = ""
+	}
+
+	port := resolvePort(portFlag, cfg.Port)
+	logger := NewRequestLogger(logPath)
+
+	a := &perchApp{
+		stateDir:       stateDir,
+		configPath:     configPath,
+		statePath:      filepath.Join(stateDir, "state.json"),
+		indexPath:      filepath.Join(stateDir, "accounts-index.json"),
+		fixturePath:    fixturePath,
+		portFlag:       portFlag,
+		styleFlag:      styleFlag,
+		logger:         logger,
+		cfg:            cfg,
+		cfgDigest:      digest,
+		winState:       st,
+		activePort:     port,
+		client:         NewQuotasClient(port, logger),
+		ctx:            ctx,
+		cancel:         cancel,
+		manualRefresh:  make(chan struct{}, 1),
+		keptRefreshNow: make(chan struct{}, 1),
+	}
+
+	a.modelSig = ui.NewSignalFunc(a.snapshotModelLocked(time.Now()), func(RenderModel, RenderModel) bool {
+		return false
+	})
+	return a
+}
+
+func resolvePort(flagPort, cfgPort int) int {
+	if flagPort > 0 && flagPort < 65536 {
+		return flagPort
+	}
+	return DiscoverMagpiePort(cfgPort, os.Getenv, os.UserHomeDir)
+}
+
+func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
+	visible := FilterAndSortAccounts(a.rawAccounts, a.cfg.HiddenAccounts, a.cfg.AccountOrder)
+	return RenderModel{
+		Style:            EffectiveStyle(a.cfg, a.winState),
+		Opacity:          EffectiveOpacity(a.cfg, a.winState),
+		WarnThresholdPct: a.cfg.WarnThresholdPct,
+		Locked:           a.winState.Locked,
+		Connected:        a.connected,
+		Refreshing:       a.refreshing,
+		GatewayPort:      a.activePort,
+		UpdatedAt:        a.updatedAt,
+		Now:              now,
+		Accounts:         visible,
+	}
+}
+
+func (a *perchApp) pushModel(resize bool) {
+	a.mu.Lock()
+	m := a.snapshotModelLocked(time.Now())
+	a.mu.Unlock()
+
+	mygo.RunOnMain(func() {
+		a.modelSig.Set(m)
+		if a.tray != nil {
+			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now))
+		}
+		if resize && a.win != nil && !a.win.IsDestroyed() {
+			w, h := ComputeWindowSize(m)
+			cur := a.win.Bounds()
+			if cur.Width != w || cur.Height != h {
+				a.suppressMv.Store(true)
+				a.win.SetSize(w, h)
+				nx, ny := a.clampOnCurrentDisplays(true, cur.X, cur.Y, w, h)
+				if nx != cur.X || ny != cur.Y {
+					a.win.SetPosition(nx, ny)
+				}
+				a.suppressMv.Store(false)
+			}
+		}
+	})
+}
+
+func (a *perchApp) clampOnCurrentDisplays(hasSaved bool, x, y, w, h int) (int, int) {
+	displays := mygo.Screen.Displays()
+	areas := make([]Rect2D, 0, len(displays))
+	for _, d := range displays {
+		areas = append(areas, Rect2D{
+			X: d.WorkArea.X, Y: d.WorkArea.Y,
+			Width: d.WorkArea.Width, Height: d.WorkArea.Height,
+		})
+	}
+	pd := mygo.Screen.PrimaryDisplay()
+	primary := Rect2D{
+		X: pd.WorkArea.X, Y: pd.WorkArea.Y,
+		Width: pd.WorkArea.Width, Height: pd.WorkArea.Height,
+	}
+	return ClampWindowPosition(hasSaved, x, y, w, h, areas, primary)
+}
+
+func (a *perchApp) persistStateLocked() {
+	st := a.winState
+	path := a.statePath
+	go func() {
+		_ = WriteJSONAtomic(path, st)
+	}()
+}
+
+func (a *perchApp) schedulePositionSave(x, y int) {
+	a.moveMu.Lock()
+	defer a.moveMu.Unlock()
+	if a.moveTimer != nil {
+		a.moveTimer.Stop()
+	}
+	a.moveTimer = time.AfterFunc(350*time.Millisecond, func() {
+		a.mu.Lock()
+		a.winState.HasPosition = true
+		a.winState.X = x
+		a.winState.Y = y
+		st := a.winState
+		a.mu.Unlock()
+		_ = WriteJSONAtomic(a.statePath, st)
+	})
+}
+
+func (a *perchApp) createWindow() {
+	a.mu.Lock()
+	m := a.snapshotModelLocked(time.Now())
+	hasPos := a.winState.HasPosition
+	savedX, savedY := a.winState.X, a.winState.Y
+	hidden := a.winState.Hidden
+	locked := a.winState.Locked
+	a.mu.Unlock()
+
+	w, h := ComputeWindowSize(m)
+	px, py := a.clampOnCurrentDisplays(hasPos, savedX, savedY, w, h)
+
+	cb := uiCallbacks{
+		OnRefresh:     a.triggerManualRefresh,
+		OnToggleStyle: a.toggleStyle,
+		OnSetOpacity:  a.setLocalOpacity,
+		OnToggleLock:  a.toggleLock,
+		OnHide:        a.hideWindow,
+		OnQuit:        a.shutdown,
+	}
+
+	opts := mygo.WindowOptions{
+		Title:         "栖木 · Magpie Perch",
+		Width:         w,
+		Height:        h,
+		Position:      &mygo.Point{X: px, Y: py},
+		Hidden:        hidden,
+		Frameless:     true,
+		Transparent:   true,
+		AlwaysOnTop:   true,
+		SkipTaskbar:   true,
+		Panel:         true,
+		DisableFocus:  true,
+		DisableResize: true,
+		DisableMove:   locked,
+		DisableShadow: false,
+		Vibrancy:      mygo.VibrancyHUD,
+		CornerRadius:  winCornerRadius,
+		Opacity:       1.0, // Always 1.0 to preserve Windows 11 DWM Acrylic blur
+		Content: ui.View(func() {
+			renderHUDView(a.modelSig, cb)
+		}),
+	}
+
+	win := mygo.NewWindow(opts)
+	win.SetActiveAppearance(true)
+	installActiveBackdropSubclass(win.NativeHandle())
+
+	win.OnMove(func() {
+		if a.suppressMv.Load() || win.IsDestroyed() {
+			return
+		}
+		b := win.Bounds()
+		a.schedulePositionSave(b.X, b.Y)
+	})
+
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if !a.quitting.Load() {
+			e.PreventDefault()
+			a.hideWindow()
+		}
+	})
+
+	a.win = win
+	a.updateTrayToggleLabel(!hidden)
+}
+
+func (a *perchApp) updateTrayToggleLabel(visible bool) {
+	if a.trayToggle == nil {
+		return
+	}
+	if visible {
+		a.trayToggle.SetLabel("隐藏悬浮窗")
+	} else {
+		a.trayToggle.SetLabel("显示悬浮窗")
+	}
+}
+
+func (a *perchApp) hideWindow() {
+	if a.win != nil && !a.win.IsDestroyed() {
+		a.win.Hide()
+	}
+	a.mu.Lock()
+	a.winState.Hidden = true
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.updateTrayToggleLabel(false)
+}
+
+func (a *perchApp) showWindow() {
+	if a.win != nil && !a.win.IsDestroyed() {
+		b := a.win.Bounds()
+		nx, ny := a.clampOnCurrentDisplays(true, b.X, b.Y, b.Width, b.Height)
+		if nx != b.X || ny != b.Y {
+			a.suppressMv.Store(true)
+			a.win.SetPosition(nx, ny)
+			a.suppressMv.Store(false)
+		}
+		a.win.ShowInactive()
+	}
+	a.mu.Lock()
+	a.winState.Hidden = false
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.updateTrayToggleLabel(true)
+}
+
+func (a *perchApp) toggleVisible() {
+	if a.win == nil || a.win.IsDestroyed() {
+		return
+	}
+	if a.win.IsVisible() {
+		a.hideWindow()
+	} else {
+		a.showWindow()
+	}
+}
+
+func (a *perchApp) toggleStyle() {
+	a.mu.Lock()
+	cur := EffectiveStyle(a.cfg, a.winState)
+	next := "numbers"
+	if cur == "numbers" {
+		next = "glass"
+	}
+	a.winState.StyleOverride = next
+	a.winState.OverrideAt = time.Now().UnixMilli()
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(true)
+}
+
+func (a *perchApp) setLocalOpacity(v float64) {
+	if v < 0.30 {
+		v = 0.30
+	}
+	if v > 1.0 {
+		v = 1.0
+	}
+	a.mu.Lock()
+	val := v
+	a.winState.OpacityOverride = &val
+	a.winState.OverrideAt = time.Now().UnixMilli()
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(false)
+}
+
+func (a *perchApp) toggleLock() {
+	a.mu.Lock()
+	a.winState.Locked = !a.winState.Locked
+	locked := a.winState.Locked
+	a.persistStateLocked()
+	a.mu.Unlock()
+	if a.win != nil && !a.win.IsDestroyed() {
+		a.win.SetMovable(!locked)
+	}
+	a.pushModel(false)
+}
+
+func (a *perchApp) triggerManualRefresh() {
+	select {
+	case a.manualRefresh <- struct{}{}:
+	default:
+	}
+}
+
+func (a *perchApp) triggerKeptRefresh() {
+	select {
+	case a.keptRefreshNow <- struct{}{}:
+	default:
+	}
+}
+
+func (a *perchApp) doFetch(live bool) {
+	if a.fixturePath != "" {
+		raw, err := os.ReadFile(a.fixturePath)
+		if err == nil {
+			var env quotasEnvelope
+			if json.Unmarshal(raw, &env) == nil {
+				a.mu.Lock()
+				a.rawAccounts = env.Data
+				a.connected = true
+				a.refreshing = false
+				a.updatedAt = time.Now()
+				a.mu.Unlock()
+				_ = WriteJSONAtomic(a.indexPath, BuildSanitizedIndex(env.Data, time.Now()))
+				a.pushModel(true)
+				return
+			}
+		}
+		a.mu.Lock()
+		a.connected = false
+		a.refreshing = false
+		a.mu.Unlock()
+		a.pushModel(true)
+		return
+	}
+
+	a.mu.Lock()
+	if a.refreshing {
+		a.mu.Unlock()
+		return
+	}
+	a.refreshing = true
+	client := a.client
+	a.mu.Unlock()
+
+	if live {
+		a.pushModel(false)
+	}
+
+	var (
+		data []AccountQuota
+		err  error
+	)
+	if live {
+		data, err = client.FetchLive(a.ctx)
+	} else {
+		data, err = client.FetchKept(a.ctx)
+	}
+
+	now := time.Now()
+	a.mu.Lock()
+	a.refreshing = false
+	if err != nil {
+		wasConnected := a.connected
+		a.connected = false
+		if a.lastConnLogged == nil || *a.lastConnLogged {
+			v := false
+			a.lastConnLogged = &v
+			fmt.Fprintf(os.Stderr, "[magpie-perch] gateway unreachable on 127.0.0.1:%d, will auto-reconnect\n", a.activePort)
+		}
+		a.mu.Unlock()
+		a.pushModel(wasConnected)
+		return
+	}
+
+	wasOffline := !a.connected
+	prevCount := len(a.rawAccounts)
+	a.rawAccounts = data
+	a.connected = true
+	a.updatedAt = now
+	if a.lastConnLogged == nil || !*a.lastConnLogged {
+		v := true
+		a.lastConnLogged = &v
+		fmt.Fprintf(os.Stderr, "[magpie-perch] connected to Magpie on 127.0.0.1:%d (%d accounts)\n", a.activePort, len(data))
+	}
+	a.mu.Unlock()
+
+	_ = WriteJSONAtomic(a.indexPath, BuildSanitizedIndex(data, now))
+	a.pushModel(wasOffline || prevCount != len(data))
+}
+
+func (a *perchApp) reloadConfigIfChanged() {
+	cfg, digest, ok := LoadConfig(a.configPath)
+	if !ok || digest == "" {
+		return
+	}
+	a.mu.Lock()
+	if digest == a.cfgDigest {
+		a.mu.Unlock()
+		return
+	}
+	if a.styleFlag == "glass" || a.styleFlag == "numbers" {
+		cfg.Style = a.styleFlag
+	}
+	oldPort := a.activePort
+	a.cfg = cfg
+	a.cfgDigest = digest
+	newPort := resolvePort(a.portFlag, cfg.Port)
+	portChanged := newPort != oldPort
+	if portChanged {
+		a.activePort = newPort
+		a.client = NewQuotasClient(newPort, a.logger)
+	}
+	a.mu.Unlock()
+
+	a.pushModel(true)
+	if portChanged {
+		a.triggerKeptRefresh()
+	}
+}
+
+func (a *perchApp) runBackgroundLoop() {
+	// Immediate initial cached read
+	a.doFetch(false)
+
+	offlineBackoff := 3 * time.Second
+	nextPollAt := time.Now().Add(a.nextPollDelay(&offlineBackoff))
+
+	lastMono := time.Now()
+	lastWall := time.Now().Round(0) // strip monotonic reading for sleep skew detection
+
+	heartbeat := time.NewTicker(1500 * time.Millisecond)
+	clockTick := time.NewTicker(30 * time.Second)
+	defer heartbeat.Stop()
+	defer clockTick.Stop()
+
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+
+		case <-a.manualRefresh:
+			a.doFetch(true)
+			nextPollAt = time.Now().Add(a.nextPollDelay(&offlineBackoff))
+
+		case <-a.keptRefreshNow:
+			a.doFetch(false)
+			nextPollAt = time.Now().Add(a.nextPollDelay(&offlineBackoff))
+
+		case <-clockTick.C:
+			// Keep reset countdowns ("↻ 59m") and tray tooltip fresh even between API polls.
+			a.pushModel(false)
+
+		case <-heartbeat.C:
+			// 1. Hot-reload declarative config.json if updated by plugin shell/settings page.
+			a.reloadConfigIfChanged()
+
+			// 2. Sleep/resume detection: wall-clock jump > 5s beyond monotonic elapsed.
+			nowMono := time.Now()
+			nowWall := time.Now().Round(0)
+			monoDelta := nowMono.Sub(lastMono)
+			wallDelta := nowWall.Sub(lastWall)
+			lastMono, lastWall = nowMono, nowWall
+			if wallDelta-monoDelta > 5*time.Second {
+				a.doFetch(false)
+				nextPollAt = time.Now().Add(a.nextPollDelay(&offlineBackoff))
+				continue
+			}
+
+			// 3. Routine poll (ALWAYS ?kept=1) or gentle offline reconnect.
+			if nowMono.After(nextPollAt) {
+				a.doFetch(false)
+				nextPollAt = time.Now().Add(a.nextPollDelay(&offlineBackoff))
+			}
+		}
+	}
+}
+
+func (a *perchApp) nextPollDelay(offlineBackoff *time.Duration) time.Duration {
+	a.mu.Lock()
+	connected := a.connected
+	intervalSec := a.cfg.RefreshIntervalSec
+	a.mu.Unlock()
+
+	if connected {
+		*offlineBackoff = 3 * time.Second
+		return time.Duration(intervalSec) * time.Second
+	}
+	d := *offlineBackoff
+	next := d + 2*time.Second
+	if next > 10*time.Second {
+		next = 10 * time.Second
+	}
+	*offlineBackoff = next
+	return d
+}
+
+func (a *perchApp) shutdown() {
+	if !a.quitting.CompareAndSwap(false, true) {
+		return
+	}
+	a.cancel()
+	mygo.RunOnMain(func() {
+		if a.tray != nil {
+			a.tray.Destroy()
+			a.tray = nil
+		}
+		mygo.App.Quit()
+	})
+}
+
+func main() {
+	stateDir := flag.String("state-dir", "", "persistent state directory (default %LOCALAPPDATA%/magpie-perch)")
+	configPath := flag.String("config", "", "path to declarative config.json")
+	logPath := flag.String("log-requests", "", "path to JSONL HTTP request log")
+	fixturePath := flag.String("fixture", "", "offline quotas fixture JSON path")
+	portFlag := flag.Int("port", 0, "override Magpie gateway port")
+	styleFlag := flag.String("style", "", "override initial style: glass | numbers")
+	stdinEOFExit := flag.Bool("stdin-eof-exit", false, "exit gracefully when stdin closes (used by plugin shell)")
+	probeOut := flag.String("probe-out", "", "optional diagnostic Win32 probe output JSON path")
+	captureOut := flag.String("capture-out", "", "optional CapturePage PNG output path")
+	autoExitSec := flag.Float64("auto-exit", 0, "optional auto-exit timer in seconds for testing")
+	flag.Parse()
+
+	resolvedStateDir := strings.TrimSpace(*stateDir)
+	if resolvedStateDir == "" {
+		resolvedStateDir = DefaultStateDir()
+	}
+
+	lock, ok := acquireSingleInstance(resolvedStateDir)
+	if !ok {
+		os.Exit(0)
+	}
+	defer lock.Release()
+
+	app := newPerchApp(
+		resolvedStateDir,
+		strings.TrimSpace(*configPath),
+		strings.TrimSpace(*logPath),
+		strings.TrimSpace(*fixturePath),
+		*portFlag,
+		strings.ToLower(strings.TrimSpace(*styleFlag)),
+	)
+
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		app.quitting.Store(true)
+		app.cancel()
+	})
+
+	mygo.App.WhenReady(func() {
+		app.trayToggle = &mygo.MenuItem{
+			Label: "隐藏悬浮窗",
+			Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleVisible() },
+		}
+		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+			app.trayToggle,
+			{Label: "立即刷新", Click: func(*mygo.MenuItem, *mygo.Window) { app.triggerManualRefresh() }},
+			{Label: "切换样式 (玻璃 / 数值)", Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleStyle() }},
+			mygo.Separator(),
+			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { app.shutdown() }},
+		})
+		tray, err := mygo.NewTray(mygo.TrayOptions{
+			ID:             "magpie-perch",
+			Icon:           makeTrayIconPNG(),
+			IconIsTemplate: true,
+			ToolTip:        "栖木 · 正在连接 Magpie…",
+			Menu:           trayMenu,
+		})
+		if err == nil {
+			app.tray = tray
+		}
+
+		app.createWindow()
+
+		// Re-clamp window position whenever monitors are added/removed or DPI changes.
+		mygo.Screen.OnDisplaysChanged(func() {
+			if app.win == nil || app.win.IsDestroyed() {
+				return
+			}
+			b := app.win.Bounds()
+			nx, ny := app.clampOnCurrentDisplays(true, b.X, b.Y, b.Width, b.Height)
+			if nx != b.X || ny != b.Y {
+				app.suppressMv.Store(true)
+				app.win.SetPosition(nx, ny)
+				app.suppressMv.Store(false)
+				app.schedulePositionSave(nx, ny)
+			}
+		})
+
+		go app.runBackgroundLoop()
+
+		if *stdinEOFExit {
+			go func() {
+				sc := bufio.NewScanner(os.Stdin)
+				for sc.Scan() {
+					cmd := strings.TrimSpace(strings.ToLower(sc.Text()))
+					switch cmd {
+					case "refresh":
+						app.triggerManualRefresh()
+					case "quit", "exit":
+						app.shutdown()
+						return
+					}
+				}
+				app.shutdown()
+			}()
+		}
+
+		if *probeOut != "" || *captureOut != "" {
+			go func() {
+				time.Sleep(1400 * time.Millisecond)
+				mygo.RunOnMain(func() {
+					if app.win == nil || app.win.IsDestroyed() {
+						return
+					}
+					if *probeOut != "" {
+						p := probeWindow(app.win.NativeHandle())
+						app.mu.Lock()
+						m := app.snapshotModelLocked(time.Now())
+						app.mu.Unlock()
+						payload := map[string]any{
+							"win32":       p,
+							"bounds":      app.win.Bounds(),
+							"connected":   m.Connected,
+							"accounts":    len(m.Accounts),
+							"style":       m.Style,
+							"gatewayPort": m.GatewayPort,
+							"trayCreated": app.tray != nil,
+						}
+						_ = WriteJSONAtomic(*probeOut, payload)
+					}
+					if *captureOut != "" {
+						if pngBytes, err := app.win.CapturePage(); err == nil && len(pngBytes) > 0 {
+							_ = os.WriteFile(*captureOut, pngBytes, 0o644)
+						}
+					}
+				})
+			}()
+		}
+
+		if *autoExitSec > 0 {
+			go func() {
+				time.Sleep(time.Duration(*autoExitSec * float64(time.Second)))
+				app.shutdown()
+			}()
+		}
+	})
+
+	if err := mygo.App.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "[magpie-perch] fatal: %v\n", err)
+		os.Exit(1)
+	}
+}

@@ -1,0 +1,18 @@
+//go:build !windows
+
+package main
+
+// InstanceLock is a no-op stub on non-Windows platforms so macOS/Linux builds remain unblocked.
+type InstanceLock struct{}
+
+func (l *InstanceLock) Release() {}
+
+func acquireSingleInstance(_ string) (*InstanceLock, bool) {
+	return &InstanceLock{}, true
+}
+
+func installActiveBackdropSubclass(_ uintptr) {}
+
+type Win32Probe struct{}
+
+func probeWindow(_ uintptr) Win32Probe { return Win32Probe{} }

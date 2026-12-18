@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>栖木 · 额度悬浮窗</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="_magpie/bridge.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="hero-title">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>栖木 · 额度悬浮窗</h1>
+          <p class="subtitle">Windows 原生毛玻璃桌面悬浮窗，配置修改后自动热生效</p>
+        </div>
+      </div>
+      <div id="save-status" class="status-pill" aria-live="polite">正在读取设置…</div>
+    </header>
+
+    <section class="card" aria-labelledby="sec-style">
+      <div class="card-head">
+        <h2 id="sec-style">外观样式</h2>
+        <span class="hint">右键悬浮窗或系统托盘也可随时切换</span>
+      </div>
+      <div class="style-grid" role="radiogroup" aria-label="悬浮窗样式">
+        <label class="style-option" data-style="glass">
+          <input type="radio" name="style" value="glass" checked>
+          <div class="mini-preview mini-glass" aria-hidden="true">
+            <div class="mp-head"><span>栖木</span><span>11:30</span></div>
+            <div class="mp-card">
+              <div class="mp-row"><span>ChatGPT</span><span>52%</span></div>
+              <div class="mp-bar"><i class="fill-ok"></i></div>
+            </div>
+            <div class="mp-card">
+              <div class="mp-row"><span>Cursor</span><span>18%</span></div>
+              <div class="mp-bar"><i class="fill-warn"></i></div>
+            </div>
+          </div>
+          <div class="style-meta">
+            <strong>玻璃样式</strong>
+            <span>Win11 Acrylic 毛玻璃卡片、进度条与重置倒计时</span>
+          </div>
+        </label>
+
+        <label class="style-option" data-style="numbers">
+          <input type="radio" name="style" value="numbers">
+          <div class="mini-preview mini-numbers" aria-hidden="true">
+            <div class="mp-head"><span>栖木</span><span>11:30</span></div>
+            <div class="mp-num-row"><span>ChatGPT</span><strong class="c-ok">52% 90%</strong></div>
+            <div class="mp-num-row"><span>Cursor</span><strong class="c-warn">18% 79%</strong></div>
+            <div class="mp-num-row"><span>WorkBuddy</span><strong class="c-err">0%</strong></div>
+          </div>
+          <div class="style-meta">
+            <strong>极简数值</strong>
+            <span>超紧凑单行列表，仅保留账号名与高对比剩余百分比</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="opacity">背景不透明度</label>
+          <span class="hint">调节磨砂着色层深度，保留系统级实时模糊</span>
+        </div>
+        <div class="slider-wrap">
+          <input id="opacity" type="range" min="30" max="100" step="1" value="85">
+          <output id="opacity-val" for="opacity">85%</output>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="warn-threshold">接近上限警戒阈值</label>
+          <span class="hint">用量达到该比例时进度条与数字转为琥珀色（100% 变红）</span>
+        </div>
+        <div class="slider-wrap">
+          <input id="warn-threshold" type="range" min="50" max="95" step="5" value="80">
+          <output id="warn-threshold-val" for="warn-threshold">80%</output>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="sec-poll">
+      <div class="card-head">
+        <h2 id="sec-poll">轮询与网关</h2>
+        <span class="hint">后台轮询仅访问 ?kept=1 缓存接口，不触发厂商实时查询</span>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span>缓存轮询间隔</span>
+          <span class="hint">建议 30–60 秒；右键「立即刷新」才触发实时接口</span>
+        </div>
+        <div class="seg-group" id="interval-group" role="group" aria-label="轮询间隔">
+          <button type="button" class="seg-btn" data-sec="15">15s</button>
+          <button type="button" class="seg-btn" data-sec="30">30s</button>
+          <button type="button" class="seg-btn" data-sec="45">45s</button>
+          <button type="button" class="seg-btn" data-sec="60">60s</button>
+          <button type="button" class="seg-btn" data-sec="120">120s</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="port">Magpie 网关端口</label>
+          <span class="hint">留空或 0 表示自动读取 ~/.config/magpie/settings.json（默认 3425）</span>
+        </div>
+        <div class="port-wrap">
+          <input id="port" type="number" min="0" max="65535" placeholder="自动 (3425)">
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="sec-accounts">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-accounts">账号显隐</h2>
+          <p class="hint">勾选需要在悬浮窗展示的账号（新接入账号默认显示）</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" id="btn-show-all" class="ghost-btn">全部显示</button>
+          <button type="button" id="btn-hide-all" class="ghost-btn">全部隐藏</button>
+        </div>
+      </div>
+
+      <div id="accounts-list" class="accounts-list">
+        <div class="empty-accounts">正在等待悬浮窗同步账号清单…</div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span class="hint">拖动悬浮窗自动记住位置；托盘悬停显示最紧张的额度窗口。</span>
+      <button type="button" id="btn-reset" class="ghost-btn">恢复默认设置</button>
+    </footer>
+  </main>
+</body>
+</html>

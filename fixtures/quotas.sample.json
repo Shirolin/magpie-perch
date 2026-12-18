@@ -1,0 +1,320 @@
+{
+  "data": [
+    {
+      "provider": "cursor",
+      "name": "Cursor",
+      "kind": "subscription",
+      "plan": "Pro",
+      "user": "cursor-demo-1@example.com",
+      "windows": [
+        {
+          "name": "Cursor Models",
+          "used": 14.56,
+          "remaining": 85.44,
+          "resetsAt": "2026-12-25T03:38:26Z",
+          "holdsWhy": "none"
+        },
+        {
+          "name": "Other Models",
+          "used": 20.68888888888889,
+          "remaining": 79.3111111111111,
+          "resetsAt": "2026-12-25T03:38:26Z",
+          "holdsWhy": "none"
+        },
+        {
+          "name": "Grok Bot",
+          "used": 8.482744,
+          "remaining": 91.517256,
+          "resetsAt": "2026-12-24T02:31:23.909Z",
+          "aside": true
+        },
+        {
+          "name": "Free usage",
+          "used": 0,
+          "remaining": 100,
+          "resetsAt": "2026-12-25T03:38:26Z",
+          "display": "+$54.83 on us",
+          "text": true,
+          "aside": true
+        },
+        {
+          "name": "Total",
+          "used": 15.117171717171718,
+          "remaining": 84.88282828282829,
+          "resetsAt": "2026-12-25T03:38:26Z",
+          "aside": true
+        }
+      ],
+      "readAt": "2026-12-18T11:03:26.3785159+08:00",
+      "pin": "cursor/demo-1"
+    },
+    {
+      "provider": "codex",
+      "name": "ChatGPT",
+      "kind": "subscription",
+      "plan": "plus",
+      "user": "codex-demo-1@example.com",
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 48,
+          "remaining": 52,
+          "resetsAt": "2026-12-18T13:30:11+08:00",
+          "holds": {
+            "tokens": 1108783,
+            "cost": 17.292701354166656,
+            "priced": true,
+            "used": 48,
+            "routed": {
+              "calls": 106,
+              "tokens": 532216,
+              "cacheRead": 11420669,
+              "cost": 8.300496649999994
+            },
+            "since": "2026-12-18T08:30:11+08:00"
+          }
+        },
+        {
+          "name": "7 days",
+          "used": 10,
+          "remaining": 90,
+          "resetsAt": "2026-12-25T03:30:11+08:00",
+          "holds": {
+            "tokens": 7761920,
+            "cost": 105.96372249999996,
+            "priced": true,
+            "used": 10,
+            "routed": {
+              "calls": 114,
+              "tokens": 776192,
+              "cacheRead": 12154678,
+              "cost": 10.596372249999996
+            },
+            "since": "2026-12-18T03:30:11+08:00"
+          }
+        }
+      ],
+      "readAt": "2026-12-18T11:03:25.7016429+08:00",
+      "lastServedAt": "2026-12-18T01:52:01.181836Z",
+      "pin": "codex/demo-1"
+    },
+    {
+      "provider": "workbuddy",
+      "name": "WorkBuddy",
+      "kind": "subscription",
+      "plan": "Free plan",
+      "user": "workbuddy_demo-1",
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "remaining": 0,
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "display": "500 / 500",
+          "amount": 500,
+          "limit": 500,
+          "unit": "credits",
+          "aside": true
+        },
+        {
+          "name": "Extra credits",
+          "used": 100,
+          "remaining": 0,
+          "display": "3479 / 3479",
+          "amount": 3479,
+          "limit": 3479,
+          "unit": "credits",
+          "aside": true
+        },
+        {
+          "name": "Total credits",
+          "used": 100,
+          "remaining": 0,
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "display": "3979 / 3979",
+          "amount": 3979,
+          "limit": 3979,
+          "unit": "credits",
+          "holdsWhy": "credits"
+        }
+      ],
+      "readAt": "2026-12-18T11:03:26.2415359+08:00",
+      "lastServedAt": "2026-12-18T01:36:15.1739632Z",
+      "pin": "workbuddy/demo-1"
+    },
+    {
+      "provider": "workbuddy-ai",
+      "name": "WorkBuddy AI",
+      "kind": "subscription",
+      "plan": "Free plan",
+      "user": "workbuddy-ai-demo-1@example.com",
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "remaining": 0,
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "display": "100 / 100",
+          "amount": 100,
+          "limit": 100,
+          "unit": "credits",
+          "aside": true
+        },
+        {
+          "name": "Extra credits",
+          "used": 100,
+          "remaining": 0,
+          "display": "385 / 385",
+          "amount": 385,
+          "limit": 385,
+          "unit": "credits",
+          "aside": true
+        },
+        {
+          "name": "Total credits",
+          "used": 100,
+          "remaining": 0,
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "display": "485 / 485",
+          "amount": 485,
+          "limit": 485,
+          "unit": "credits",
+          "holdsWhy": "credits"
+        }
+      ],
+      "readAt": "2026-12-18T11:03:25.0556955+08:00",
+      "lastServedAt": "2026-12-17T02:33:09.6346157Z",
+      "pin": "workbuddy-ai/demo-1"
+    },
+    {
+      "provider": "qoder",
+      "name": "Qoder",
+      "kind": "subscription",
+      "plan": "Free",
+      "user": "qoder-demo-1@example.com",
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "remaining": 0,
+          "display": "0 credits left",
+          "holdsWhy": "clock",
+          "spendWhy": "few"
+        }
+      ],
+      "readAt": "2026-12-18T11:03:24.6509961+08:00",
+      "until": "9999-12-31T00:00:00Z",
+      "pin": "qoder/demo-1"
+    },
+    {
+      "provider": "opencode-zen-free",
+      "name": "OpenCode Zen Free",
+      "kind": "subscription",
+      "plan": "OpenCode Zen Free",
+      "user": "opencode-zen-free_demo-1",
+      "windows": [],
+      "lastServedAt": "2026-12-18T01:47:08.331299Z",
+      "pin": "opencode-zen-free/demo-1"
+    },
+    {
+      "provider": "trae-cn",
+      "name": "Trae CN",
+      "kind": "subscription",
+      "plan": "Credits",
+      "user": "trae-cn_demo-1",
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 0,
+          "remaining": 100,
+          "resetsAt": "2026-12-18T16:00:51Z",
+          "limit": 3350,
+          "unit": "credits",
+          "runsOutAt": "2026-12-18T16:00:51Z",
+          "runsOut": 100,
+          "free": true,
+          "holdsWhy": "low"
+        }
+      ],
+      "readAt": "2026-12-18T11:03:24.6717485+08:00",
+      "pin": "trae-cn/demo-1"
+    },
+    {
+      "provider": "opencode-go",
+      "name": "OpenCode Go",
+      "kind": "plan",
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 4,
+          "remaining": 96,
+          "resetsAt": "2026-12-18T04:42:51Z",
+          "spendWhy": "short"
+        },
+        {
+          "name": "7 days",
+          "used": 42,
+          "remaining": 58,
+          "resetsAt": "2026-12-21T00:00:00Z",
+          "spend": {
+            "cost": 32.56313948780488,
+            "perM": 0.2603017706986987,
+            "used": 41,
+            "readings": 84,
+            "calls": 9250,
+            "r2": 0.997,
+            "sure": "high",
+            "since": "2026-12-14T06:48:58Z"
+          }
+        },
+        {
+          "name": "Month",
+          "used": 39,
+          "remaining": 61,
+          "resetsAt": "2027-01-07T07:17:13Z",
+          "spend": {
+            "cost": 56.93891698421054,
+            "perM": 0.269433948867519,
+            "used": 38,
+            "readings": 79,
+            "calls": 16383,
+            "r2": 0.968,
+            "sure": "high",
+            "since": "2026-12-07T10:01:20Z"
+          }
+        }
+      ],
+      "readAt": "2026-12-18T11:03:24.4788268+08:00",
+      "lastServedAt": "2026-12-18T02:55:22.6152415Z",
+      "last": true,
+      "pin": "opencode-go/demo-1"
+    },
+    {
+      "provider": "openrouter",
+      "name": "OpenRouter",
+      "kind": "balance",
+      "windows": [
+        {
+          "name": "Free models",
+          "used": 0,
+          "remaining": 100,
+          "resetsAt": "2026-12-19T00:00:00Z",
+          "limit": 50,
+          "unit": "requests",
+          "aside": true
+        }
+      ],
+      "balance": "$0.00",
+      "balanceSplit": [
+        {
+          "label": "Grants not included",
+          "text": "",
+          "error": "OpenRouter's API doesn't report grants, so this is the credits purchased less what was used"
+        }
+      ],
+      "readAt": "2026-12-18T11:03:24.7706699+08:00",
+      "pin": "openrouter/demo-1"
+    }
+  ],
+  "object": "list"
+}

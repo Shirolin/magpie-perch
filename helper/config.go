@@ -1,0 +1,269 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Config holds declarative preferences written by the Magpie plugin shell/settings page.
+type Config struct {
+	Style              string   `json:"style"`              // "glass" | "numbers"
+	Opacity            float64  `json:"opacity"`            // 0.30..1.00 (controls glass tint/veil)
+	RefreshIntervalSec int      `json:"refreshIntervalSec"` // 10..300, default 45
+	WarnThresholdPct   int      `json:"warnThresholdPct"`   // 50..99, default 80
+	Port               int      `json:"port"`               // 0 = auto from Magpie settings.json
+	HiddenAccounts     []string `json:"hiddenAccounts"`     // list of StableKey / pin
+	AccountOrder       []string `json:"accountOrder"`       // optional ordered pins
+	UpdatedAt          int64    `json:"updatedAt,omitempty"`
+}
+
+func DefaultConfig() Config {
+	return Config{
+		Style:              "glass",
+		Opacity:            0.85,
+		RefreshIntervalSec: 45,
+		WarnThresholdPct:   80,
+		Port:               0,
+	}
+}
+
+func (c *Config) Normalize() {
+	switch strings.ToLower(strings.TrimSpace(c.Style)) {
+	case "numbers", "minimal":
+		c.Style = "numbers"
+	default:
+		c.Style = "glass"
+	}
+	if c.Opacity < 0.30 || c.Opacity > 1.0 {
+		if c.Opacity == 0 {
+			c.Opacity = 0.85
+		} else if c.Opacity < 0.30 {
+			c.Opacity = 0.30
+		} else {
+			c.Opacity = 1.0
+		}
+	}
+	if c.RefreshIntervalSec <= 0 {
+		c.RefreshIntervalSec = 45
+	} else if c.RefreshIntervalSec < 10 {
+		c.RefreshIntervalSec = 10
+	} else if c.RefreshIntervalSec > 300 {
+		c.RefreshIntervalSec = 300
+	}
+	if c.WarnThresholdPct <= 0 {
+		c.WarnThresholdPct = 80
+	} else if c.WarnThresholdPct < 50 {
+		c.WarnThresholdPct = 50
+	} else if c.WarnThresholdPct > 99 {
+		c.WarnThresholdPct = 99
+	}
+	if c.Port < 0 || c.Port >= 65536 {
+		c.Port = 0
+	}
+}
+
+// WindowState holds helper-owned runtime state (window placement, lock, hide, local quick-overrides).
+type WindowState struct {
+	HasPosition     bool     `json:"hasPosition"`
+	X               int      `json:"x"`
+	Y               int      `json:"y"`
+	Locked          bool     `json:"locked"`
+	Hidden          bool     `json:"hidden"`
+	StyleOverride   string   `json:"styleOverride,omitempty"`
+	OpacityOverride *float64 `json:"opacityOverride,omitempty"`
+	OverrideAt      int64    `json:"overrideAt,omitempty"`
+}
+
+// Rect2D is a lightweight platform-independent screen rectangle for multi-monitor clamping.
+type Rect2D struct {
+	X, Y, Width, Height int
+}
+
+// DefaultStateDir resolves the helper's persistent state directory outside the plugin package folder
+// so bun plugin updates never wipe user state.
+func DefaultStateDir() string {
+	if custom := strings.TrimSpace(os.Getenv("MAGPIE_PERCH_STATE_DIR")); custom != "" {
+		return custom
+	}
+	if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
+		return filepath.Join(localAppData, "magpie-perch")
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); xdg != "" {
+		return filepath.Join(xdg, "magpie-perch")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".config", "magpie-perch")
+	}
+	return filepath.Join(os.TempDir(), "magpie-perch")
+}
+
+// LoadConfig reads a JSON config file, returning defaults + digest when missing or unreadable.
+func LoadConfig(path string) (Config, string, bool) {
+	cfg := DefaultConfig()
+	if strings.TrimSpace(path) == "" {
+		return cfg, "", false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, "", false
+	}
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		def := DefaultConfig()
+		return def, digest, false
+	}
+	cfg.Normalize()
+	return cfg, digest, true
+}
+
+// LoadWindowState reads helper's private state.json.
+func LoadWindowState(path string) WindowState {
+	var st WindowState
+	if strings.TrimSpace(path) == "" {
+		return st
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return st
+	}
+	_ = json.Unmarshal(raw, &st)
+	return st
+}
+
+// WriteJSONAtomic writes JSON safely via temp file + rename to avoid half-written files.
+func WriteJSONAtomic(path string, v any) error {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		// On Windows, Rename fails if target exists in rare locked cases; fallback to direct write.
+		_ = os.Remove(tmp)
+		return os.WriteFile(path, data, 0o600)
+	}
+	return nil
+}
+
+// EffectiveStyle resolves style between declarative config and right-click local override (latest wins).
+func EffectiveStyle(cfg Config, st WindowState) string {
+	if st.StyleOverride != "" && st.OverrideAt >= cfg.UpdatedAt {
+		if st.StyleOverride == "numbers" {
+			return "numbers"
+		}
+		return "glass"
+	}
+	return cfg.Style
+}
+
+// EffectiveOpacity resolves opacity between declarative config and right-click local override (latest wins).
+func EffectiveOpacity(cfg Config, st WindowState) float64 {
+	if st.OpacityOverride != nil && st.OverrideAt >= cfg.UpdatedAt {
+		v := *st.OpacityOverride
+		if v >= 0.30 && v <= 1.0 {
+			return v
+		}
+	}
+	return cfg.Opacity
+}
+
+// ClampWindowPosition guarantees a window of (winW, winH) stays visible inside at least one
+// active display's WorkArea. If saved (x, y) is off-screen (e.g. disconnected monitor),
+// it clamps into the primary display (or first display) with a clean margin.
+func ClampWindowPosition(hasSaved bool, x, y, winW, winH int, workAreas []Rect2D, primary Rect2D) (int, int) {
+	if primary.Width <= 0 || primary.Height <= 0 {
+		if len(workAreas) > 0 {
+			primary = workAreas[0]
+		} else {
+			primary = Rect2D{X: 0, Y: 0, Width: 1920, Height: 1080}
+		}
+	}
+
+	const margin = 16
+	defaultPos := func(area Rect2D) (int, int) {
+		dx := area.X + area.Width - winW - margin
+		dy := area.Y + margin
+		if dx < area.X+margin {
+			dx = area.X + margin
+		}
+		return dx, dy
+	}
+
+	if !hasSaved {
+		return defaultPos(primary)
+	}
+
+	// Pick the display with the largest intersection area with the saved window rect.
+	bestArea := -1
+	bestIdx := -1
+	for i, wa := range workAreas {
+		inter := intersectionArea(Rect2D{X: x, Y: y, Width: winW, Height: winH}, wa)
+		if inter > bestArea {
+			bestArea = inter
+			bestIdx = i
+		}
+	}
+
+	// Require at least 25% of the window (or 48x48 px) to intersect a live display;
+	// otherwise the monitor was unplugged or DPI shifted severely -> move to primary.
+	minVisible := min(winW*winH/4, 48*48)
+	var target Rect2D
+	if bestIdx >= 0 && bestArea >= minVisible {
+		target = workAreas[bestIdx]
+	} else {
+		return defaultPos(primary)
+	}
+
+	cx := x
+	cy := y
+	maxX := target.X + target.Width - winW
+	maxY := target.Y + target.Height - winH
+	if maxX < target.X {
+		cx = target.X
+	} else {
+		if cx < target.X {
+			cx = target.X
+		}
+		if cx > maxX {
+			cx = maxX
+		}
+	}
+	if maxY < target.Y {
+		cy = target.Y
+	} else {
+		if cy < target.Y {
+			cy = target.Y
+		}
+		if cy > maxY {
+			cy = maxY
+		}
+	}
+	return cx, cy
+}
+
+func intersectionArea(a, b Rect2D) int {
+	left := max(a.X, b.X)
+	top := max(a.Y, b.Y)
+	right := min(a.X+a.Width, b.X+b.Width)
+	bottom := min(a.Y+a.Height, b.Y+b.Height)
+	if right <= left || bottom <= top {
+		return 0
+	}
+	return (right - left) * (bottom - top)
+}

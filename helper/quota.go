@@ -1,0 +1,544 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultMagpiePort = 3425
+	keptTimeout       = 5 * time.Second
+	liveTimeout       = 15 * time.Second
+)
+
+// QuotaWindow models one usage/rate-limit window returned by Magpie's /v1/magpie/quotas API.
+type QuotaWindow struct {
+	Name      string  `json:"name"`
+	Used      float64 `json:"used"`
+	Remaining float64 `json:"remaining"`
+	ResetsAt  string  `json:"resetsAt,omitempty"`
+	Unlimited bool    `json:"unlimited,omitempty"`
+	Credits   bool    `json:"credits,omitempty"`
+	Display   string  `json:"display,omitempty"`
+	Amount    float64 `json:"amount,omitempty"`
+	Limit     float64 `json:"limit,omitempty"`
+	Unit      string  `json:"unit,omitempty"`
+	Text      bool    `json:"text,omitempty"`
+	Aside     bool    `json:"aside,omitempty"`
+	Free      bool    `json:"free,omitempty"`
+}
+
+// BalanceSplitItem models optional breakdown notes on balance accounts (e.g. OpenRouter).
+type BalanceSplitItem struct {
+	Label string `json:"label,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// AccountQuota models one entry in data[] from /v1/magpie/quotas.
+type AccountQuota struct {
+	Provider     string             `json:"provider"`
+	Name         string             `json:"name"`
+	Kind         string             `json:"kind"`
+	Plan         string             `json:"plan,omitempty"`
+	User         string             `json:"user,omitempty"`
+	Pin          string             `json:"pin,omitempty"`
+	Balance      string             `json:"balance,omitempty"`
+	BalanceSplit []BalanceSplitItem `json:"balanceSplit,omitempty"`
+	Windows      []QuotaWindow      `json:"windows"`
+	Error        string             `json:"error,omitempty"`
+	ReadError    string             `json:"readError,omitempty"`
+	ReadAt       string             `json:"readAt,omitempty"`
+	AsOf         string             `json:"asOf,omitempty"`
+	LastServedAt string             `json:"lastServedAt,omitempty"`
+	Last         bool               `json:"last,omitempty"`
+}
+
+// StableKey returns the canonical stable key used for visibility/order config.
+func (a AccountQuota) StableKey() string {
+	if s := strings.TrimSpace(a.Pin); s != "" {
+		return s
+	}
+	prov := strings.ToLower(strings.TrimSpace(a.Provider))
+	if u := strings.TrimSpace(a.User); u != "" {
+		return prov + "/" + strings.ToLower(u)
+	}
+	if n := strings.TrimSpace(a.Name); n != "" {
+		return prov + "/" + strings.ToLower(n)
+	}
+	return prov
+}
+
+// DisplayTitle returns the friendly account title ("Name" or fallback "Provider").
+func (a AccountQuota) DisplayTitle() string {
+	if s := strings.TrimSpace(a.Name); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(a.Provider); s != "" {
+		return strings.ToUpper(s[:1]) + s[1:]
+	}
+	return "Unknown"
+}
+
+// HasPercentBar reports whether a window has a genuine 0..100 percentage bar.
+// Per brief: text/balance/unlimited windows must never synthesize a fake progress bar.
+func (w QuotaWindow) HasPercentBar() bool {
+	if w.Text || w.Unlimited {
+		return false
+	}
+	return true
+}
+
+// ClampedUsed returns used percentage clamped to [0, 100].
+func (w QuotaWindow) ClampedUsed() float64 {
+	return math.Max(0, math.Min(100, w.Used))
+}
+
+// ClampedRemaining returns remaining percentage clamped to [0, 100].
+func (w QuotaWindow) ClampedRemaining() float64 {
+	if w.Remaining == 0 && w.Used > 0 && w.Used < 100 {
+		return math.Max(0, math.Min(100, 100-w.Used))
+	}
+	return math.Max(0, math.Min(100, w.Remaining))
+}
+
+// StaleTimestamp returns the timestamp string indicating stale/cached reading when applicable.
+func (a AccountQuota) StaleTimestamp() string {
+	if strings.TrimSpace(a.AsOf) != "" {
+		return strings.TrimSpace(a.AsOf)
+	}
+	if strings.TrimSpace(a.ReadError) != "" && strings.TrimSpace(a.ReadAt) != "" {
+		return strings.TrimSpace(a.ReadAt)
+	}
+	return ""
+}
+
+// PrimaryWindows returns main display windows (non-aside first, falling back to first aside).
+func PrimaryWindows(a AccountQuota, maxCount int) []QuotaWindow {
+	if maxCount <= 0 {
+		maxCount = 3
+	}
+	var main []QuotaWindow
+	for _, w := range a.Windows {
+		if !w.Aside {
+			main = append(main, w)
+		}
+	}
+	if len(main) == 0 && len(a.Windows) > 0 {
+		// For balance accounts (e.g. OpenRouter), balance is already the headline;
+		// keep aside windows only when there is no balance string.
+		if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
+			return nil
+		}
+		main = append(main, a.Windows[0])
+	}
+	if len(main) > maxCount {
+		return main[:maxCount]
+	}
+	return main
+}
+
+// AccountIndexEntry is a sanitized, PII-free summary written for the settings page.
+type AccountIndexEntry struct {
+	Pin      string `json:"pin"`
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Plan     string `json:"plan,omitempty"`
+	Kind     string `json:"kind"`
+}
+
+// AccountIndexFile is persisted to accounts-index.json so the plugin settings page can
+// show an up-to-date account visibility list without violating iframe sandbox rules.
+type AccountIndexFile struct {
+	UpdatedAt string              `json:"updatedAt"`
+	Accounts  []AccountIndexEntry `json:"accounts"`
+}
+
+func BuildSanitizedIndex(accounts []AccountQuota, now time.Time) AccountIndexFile {
+	entries := make([]AccountIndexEntry, 0, len(accounts))
+	for _, a := range accounts {
+		entries = append(entries, AccountIndexEntry{
+			Pin:      a.StableKey(),
+			Provider: a.Provider,
+			Name:     a.DisplayTitle(),
+			Plan:     a.Plan,
+			Kind:     a.Kind,
+		})
+	}
+	return AccountIndexFile{
+		UpdatedAt: now.UTC().Format(time.RFC3339),
+		Accounts:  entries,
+	}
+}
+
+// FilterAndSortAccounts applies hiddenAccounts and accountOrder (by StableKey / pin).
+func FilterAndSortAccounts(accounts []AccountQuota, hidden []string, order []string) []AccountQuota {
+	hiddenSet := make(map[string]struct{}, len(hidden))
+	for _, k := range hidden {
+		if t := strings.TrimSpace(k); t != "" {
+			hiddenSet[t] = struct{}{}
+		}
+	}
+	out := make([]AccountQuota, 0, len(accounts))
+	for _, a := range accounts {
+		if _, skip := hiddenSet[a.StableKey()]; skip {
+			continue
+		}
+		out = append(out, a)
+	}
+	if len(order) > 0 && len(out) > 1 {
+		rank := make(map[string]int, len(order))
+		for i, k := range order {
+			rank[strings.TrimSpace(k)] = i
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			ri, oki := rank[out[i].StableKey()]
+			rj, okj := rank[out[j].StableKey()]
+			switch {
+			case oki && okj:
+				return ri < rj
+			case oki != okj:
+				return oki
+			default:
+				return false
+			}
+		})
+	}
+	return out
+}
+
+// TightestWindow describes the most constrained quota window for the tray tooltip.
+type TightestWindow struct {
+	AccountName string
+	WindowName  string
+	Used        float64
+	Remaining   float64
+	ResetsAt    string
+	HasWindow   bool
+}
+
+// FindTightestWindow picks the window with highest Used% across visible accounts.
+func FindTightestWindow(accounts []AccountQuota) TightestWindow {
+	var best TightestWindow
+	for _, a := range accounts {
+		if a.Error != "" {
+			continue
+		}
+		for _, w := range PrimaryWindows(a, 4) {
+			if !w.HasPercentBar() {
+				continue
+			}
+			used := w.ClampedUsed()
+			if !best.HasWindow || used > best.Used {
+				best = TightestWindow{
+					AccountName: a.DisplayTitle(),
+					WindowName:  ShortWindowLabel(w.Name),
+					Used:        used,
+					Remaining:   w.ClampedRemaining(),
+					ResetsAt:    w.ResetsAt,
+					HasWindow:   true,
+				}
+			}
+		}
+	}
+	return best
+}
+
+// BuildTrayTooltip formats the system tray hover tooltip.
+func BuildTrayTooltip(connected bool, accounts []AccountQuota, now time.Time) string {
+	if !connected {
+		return "栖木 · Magpie 未运行"
+	}
+	t := FindTightestWindow(accounts)
+	if !t.HasWindow {
+		return fmt.Sprintf("栖木 · %d 个账号在线", len(accounts))
+	}
+	tip := fmt.Sprintf("栖木 · %s %s 剩 %.0f%%", t.AccountName, t.WindowName, t.Remaining)
+	if rs := FormatResetCountdown(t.ResetsAt, now); rs != "" {
+		tip += " (" + rs + ")"
+	}
+	// Windows NOTIFYICONDATA.szTip limit is 127 UTF-16 chars; keep concise.
+	runes := []rune(tip)
+	if len(runes) > 120 {
+		return string(runes[:119]) + "…"
+	}
+	return tip
+}
+
+// ParseRFC3339 parses both RFC3339Nano and RFC3339 timestamps.
+func ParseRFC3339(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+// FormatResetCountdown formats resetsAt as concise countdown like "↻ 59m", "↻ 2h15m", "↻ 6d".
+func FormatResetCountdown(resetsAt string, now time.Time) string {
+	t, ok := ParseRFC3339(resetsAt)
+	if !ok {
+		return ""
+	}
+	d := t.Sub(now)
+	if d <= 0 {
+		return "↻ 即将重置"
+	}
+	if d >= 24*time.Hour {
+		days := int(math.Floor(d.Hours() / 24))
+		remHours := int(math.Floor(d.Hours())) % 24
+		if days < 7 && remHours > 0 {
+			return fmt.Sprintf("↻ %dd%dh", days, remHours)
+		}
+		return fmt.Sprintf("↻ %dd", days)
+	}
+	if d >= time.Hour {
+		h := int(d.Hours())
+		m := int(d.Minutes()) % 60
+		if m == 0 {
+			return fmt.Sprintf("↻ %dh", h)
+		}
+		return fmt.Sprintf("↻ %dh%dm", h, m)
+	}
+	mins := max(1, int(math.Ceil(d.Minutes())))
+	return fmt.Sprintf("↻ %dm", mins)
+}
+
+// FormatAgeShort formats elapsed time since a past timestamp (e.g. "刚刚", "3m前", "2h前").
+func FormatAgeShort(raw string, now time.Time) string {
+	t, ok := ParseRFC3339(raw)
+	if !ok {
+		return ""
+	}
+	d := now.Sub(t)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return "刚刚"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm前", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh前", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd前", int(d.Hours()/24))
+	}
+}
+
+// ShortWindowLabel compacts common window titles for clean aligned rows.
+func ShortWindowLabel(name string) string {
+	s := strings.TrimSpace(name)
+	low := strings.ToLower(s)
+	switch {
+	case low == "5 hours" || low == "5h" || strings.Contains(low, "5 hour"):
+		return "5h"
+	case low == "7 days" || low == "weekly" || low == "week" || strings.Contains(low, "7 day"):
+		return "7d"
+	case low == "month" || low == "monthly" || strings.Contains(low, "30 day"):
+		return "月度"
+	case low == "total credits":
+		return "总积分"
+	case low == "credits":
+		return "积分"
+	case low == "cursor models":
+		return "Cursor"
+	case low == "other models":
+		return "其他模型"
+	case low == "free models":
+		return "免费额度"
+	case low == "free usage":
+		return "赠送"
+	}
+	runes := []rune(s)
+	if len(runes) > 9 {
+		return string(runes[:8]) + "…"
+	}
+	return s
+}
+
+// DiscoverMagpiePort resolves the Magpie gateway port using the brief's priority:
+// explicit configPort (>0) -> $XDG_CONFIG_HOME/magpie/settings.json -> ~/.config/magpie/settings.json -> 3425.
+// Read-only: never writes Magpie's settings file.
+func DiscoverMagpiePort(configPort int, lookupEnv func(string) string, userHome func() (string, error)) int {
+	if configPort > 0 && configPort < 65536 {
+		return configPort
+	}
+	var candidates []string
+	if lookupEnv != nil {
+		if xdg := strings.TrimSpace(lookupEnv("XDG_CONFIG_HOME")); xdg != "" {
+			candidates = append(candidates, filepath.Join(xdg, "magpie", "settings.json"))
+		}
+	}
+	if userHome != nil {
+		if home, err := userHome(); err == nil && home != "" {
+			candidates = append(candidates, filepath.Join(home, ".config", "magpie", "settings.json"))
+		}
+	}
+	for _, p := range candidates {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var cfg struct {
+			Port int `json:"port"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err == nil && cfg.Port > 0 && cfg.Port < 65536 {
+			return cfg.Port
+		}
+	}
+	return defaultMagpiePort
+}
+
+// RequestLogEntry records one HTTP call made by the helper (credential-free, PII-free).
+type RequestLogEntry struct {
+	Time       string `json:"time"`
+	Path       string `json:"path"`
+	Mode       string `json:"mode"` // "poll-kept" | "manual-live" | "hello"
+	Status     int    `json:"status,omitempty"`
+	DurationMs int64  `json:"durationMs"`
+	Error      string `json:"error,omitempty"`
+}
+
+// RequestLogger appends JSONL lines to a log file when configured.
+type RequestLogger struct {
+	mu   sync.Mutex
+	path string
+}
+
+func NewRequestLogger(path string) *RequestLogger {
+	return &RequestLogger{path: strings.TrimSpace(path)}
+}
+
+func (l *RequestLogger) Log(entry RequestLogEntry) {
+	if l == nil || l.path == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_ = os.MkdirAll(filepath.Dir(l.path), 0o700)
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if b, err := json.Marshal(entry); err == nil {
+		_, _ = f.Write(append(b, '\n'))
+	}
+}
+
+// QuotasClient talks to Magpie's local loopback HTTP gateway.
+type QuotasClient struct {
+	BaseURL string
+	HTTP    *http.Client
+	Logger  *RequestLogger
+}
+
+func NewQuotasClient(port int, logger *RequestLogger) *QuotasClient {
+	if port <= 0 || port >= 65536 {
+		port = defaultMagpiePort
+	}
+	return &QuotasClient{
+		BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port),
+		HTTP:    &http.Client{},
+		Logger:  logger,
+	}
+}
+
+type quotasEnvelope struct {
+	Object string         `json:"object"`
+	Data   []AccountQuota `json:"data"`
+}
+
+var ErrGatewayOffline = errors.New("magpie gateway unreachable")
+
+// FetchKept calls GET /v1/magpie/quotas?kept=1 for routine background polling.
+func (c *QuotasClient) FetchKept(ctx context.Context) ([]AccountQuota, error) {
+	tctx, cancel := context.WithTimeout(ctx, keptTimeout)
+	defer cancel()
+	return c.fetchQuotas(tctx, "/v1/magpie/quotas?kept=1", "poll-kept")
+}
+
+// FetchLive calls GET /v1/magpie/quotas (without kept) ONLY on explicit manual refresh.
+func (c *QuotasClient) FetchLive(ctx context.Context) ([]AccountQuota, error) {
+	tctx, cancel := context.WithTimeout(ctx, liveTimeout)
+	defer cancel()
+	return c.fetchQuotas(tctx, "/v1/magpie/quotas", "manual-live")
+}
+
+func (c *QuotasClient) fetchQuotas(ctx context.Context, path string, mode string) ([]AccountQuota, error) {
+	start := time.Now()
+	base := strings.TrimRight(c.BaseURL, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "MagpiePerch/0.1")
+
+	httpClient := c.HTTP
+	if httpClient == nil {
+		httpClient = &http.Client{}
+	}
+
+	resp, err := httpClient.Do(req)
+	dur := time.Since(start).Milliseconds()
+	if err != nil {
+		c.Logger.Log(RequestLogEntry{
+			Time:       start.UTC().Format(time.RFC3339),
+			Path:       path,
+			Mode:       mode,
+			DurationMs: dur,
+			Error:      "unreachable",
+		})
+		return nil, fmt.Errorf("%w: %v", ErrGatewayOffline, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		c.Logger.Log(RequestLogEntry{
+			Time:       start.UTC().Format(time.RFC3339),
+			Path:       path,
+			Mode:       mode,
+			Status:     resp.StatusCode,
+			DurationMs: dur,
+			Error:      "read_failed",
+		})
+		return nil, err
+	}
+
+	c.Logger.Log(RequestLogEntry{
+		Time:       start.UTC().Format(time.RFC3339),
+		Path:       path,
+		Mode:       mode,
+		Status:     resp.StatusCode,
+		DurationMs: dur,
+	})
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("magpie %s: HTTP %d", path, resp.StatusCode)
+	}
+
+	var env quotasEnvelope
+	if err := json.Unmarshal(body, &env); err != nil {
+		return nil, fmt.Errorf("magpie %s: invalid json: %w", path, err)
+	}
+	return env.Data, nil
+}

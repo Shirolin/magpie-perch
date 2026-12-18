@@ -1,0 +1,340 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { join } from "node:path";
+import {
+  normalizeHelperConfig,
+  readPluginEntry,
+  syncKnownAccountsToPluginsJson,
+  writeJsonAtomic,
+  type HelperConfig,
+  type PluginEntrySnapshot,
+  type PluginOptions,
+} from "./config-sync.ts";
+import {
+  getPluginRoot,
+  resolveBundledHelperPath,
+  resolveStateDir,
+} from "./paths.ts";
+
+export interface BackoffPolicy {
+  baseMs: number;
+  maxMs: number;
+  maxCrashesInWindow: number;
+  windowMs: number;
+  stableResetMs: number;
+}
+
+export const DEFAULT_BACKOFF: BackoffPolicy = {
+  baseMs: 1000,
+  maxMs: 30_000,
+  maxCrashesInWindow: 5,
+  windowMs: 60_000,
+  stableResetMs: 60_000,
+};
+
+/**
+ * Computes exponential restart backoff and stops restarting once crash storms exceed budget.
+ */
+export class RestartGuard {
+  private crashes: number[] = [];
+  private consecutive = 0;
+
+  constructor(private readonly policy: BackoffPolicy = DEFAULT_BACKOFF) {}
+
+  recordExit(nowMs: number, runDurationMs: number): number | null {
+    if (runDurationMs >= this.policy.stableResetMs) {
+      this.consecutive = 0;
+      this.crashes = [];
+    }
+    const cutoff = nowMs - this.policy.windowMs;
+    this.crashes = this.crashes.filter((t) => t >= cutoff);
+    this.crashes.push(nowMs);
+    if (this.crashes.length > this.policy.maxCrashesInWindow) {
+      return null;
+    }
+    const delay = Math.min(this.policy.maxMs, this.policy.baseMs * (1 << Math.min(this.consecutive, 6)));
+    this.consecutive++;
+    return delay;
+  }
+
+  reset(): void {
+    this.crashes = [];
+    this.consecutive = 0;
+  }
+}
+
+/**
+ * Copies the bundled Windows .exe into the user state dir keyed by SHA-256 so running the
+ * helper never locks files inside Magpie's plugin install directory during updates/removal.
+ */
+export function stageHelperBinary(bundledExe: string, stateDir: string): string {
+  const hash = createHash("sha256").update(readFileSync(bundledExe)).digest("hex").slice(0, 12);
+  const binCacheDir = join(stateDir, "bin");
+  mkdirSync(binCacheDir, { recursive: true });
+  const targetName = `magpie-perch-${hash}.exe`;
+  const targetPath = join(binCacheDir, targetName);
+
+  if (!existsSync(targetPath)) {
+    const tmpPath = `${targetPath}.${process.pid}.tmp`;
+    copyFileSync(bundledExe, tmpPath);
+    try {
+      rmSync(targetPath, { force: true });
+    } catch {
+      /* ignore */
+    }
+    copyFileSync(tmpPath, targetPath);
+    rmSync(tmpPath, { force: true });
+  }
+
+  // Best-effort cleanup of older staged binaries
+  try {
+    for (const file of readdirSync(binCacheDir)) {
+      if (file !== targetName && file.startsWith("magpie-perch-") && file.endsWith(".exe")) {
+        try {
+          rmSync(join(binCacheDir, file), { force: true });
+        } catch {
+          /* old instance may still hold lock */
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return targetPath;
+}
+
+export interface SupervisorOptions {
+  pluginRoot?: string;
+  env?: NodeJS.ProcessEnv;
+  initialOptions?: PluginOptions;
+  startupDelayMs?: number;
+  pollIntervalMs?: number;
+  backoff?: BackoffPolicy;
+  spawnFn?: typeof spawn;
+  readEntryFn?: (root: string, env: NodeJS.ProcessEnv) => PluginEntrySnapshot;
+  logFn?: (msg: string) => void;
+}
+
+export class HelperSupervisor {
+  private readonly pluginRoot: string;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly stateDir: string;
+  private readonly configPath: string;
+  private readonly indexPath: string;
+  private readonly startupDelayMs: number;
+  private readonly pollIntervalMs: number;
+  private readonly guard: RestartGuard;
+  private readonly spawnFn: typeof spawn;
+  private readonly readEntryFn: (root: string, env: NodeJS.ProcessEnv) => PluginEntrySnapshot;
+  private readonly logFn: (msg: string) => void;
+
+  private child: ChildProcess | null = null;
+  private startedAt = 0;
+  private stopped = false;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
+  private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private lastConfigJson = "";
+  private stagedExe: string | null = null;
+
+  constructor(opts: SupervisorOptions = {}) {
+    this.pluginRoot = opts.pluginRoot ?? getPluginRoot();
+    this.env = opts.env ?? process.env;
+    this.stateDir = resolveStateDir(this.env);
+    this.configPath = join(this.stateDir, "config.json");
+    this.indexPath = join(this.stateDir, "accounts-index.json");
+    this.startupDelayMs = opts.startupDelayMs ?? 400;
+    this.pollIntervalMs = opts.pollIntervalMs ?? 1500;
+    this.guard = new RestartGuard(opts.backoff ?? DEFAULT_BACKOFF);
+    this.spawnFn = opts.spawnFn ?? spawn;
+    this.readEntryFn = opts.readEntryFn ?? readPluginEntry;
+    this.logFn = opts.logFn ?? ((m) => console.error(`[magpie-perch] ${m}`));
+
+    if (opts.initialOptions) {
+      this.writeConfigIfChanged(normalizeHelperConfig(opts.initialOptions, Date.now()));
+    }
+  }
+
+  getStateDir(): string {
+    return this.stateDir;
+  }
+
+  getConfigPath(): string {
+    return this.configPath;
+  }
+
+  isRunning(): boolean {
+    return this.child !== null && this.child.exitCode === null && !this.child.killed;
+  }
+
+  start(): void {
+    if (this.stopped) return;
+
+    const bundled = resolveBundledHelperPath(this.pluginRoot);
+    if (!bundled) {
+      this.logFn(`No precompiled Windows helper found for ${process.platform}/${process.arch}; settings page remains active.`);
+      return;
+    }
+
+    // Write initial config immediately from plugins.json if available
+    const snap = this.readEntryFn(this.pluginRoot, this.env);
+    if (snap.state === "off" || snap.state === "absent") {
+      this.logFn(`Plugin state is "${snap.state}"; not launching helper.`);
+      return;
+    }
+    this.writeConfigIfChanged(normalizeHelperConfig(snap.options, Date.now()));
+
+    try {
+      this.stagedExe = stageHelperBinary(bundled, this.stateDir);
+    } catch (err) {
+      this.logFn(`Failed to stage helper binary: ${(err as Error).message}`);
+      return;
+    }
+
+    // Delay spawn briefly so short-lived CLI hosts (`magpie quota`, `magpie plugin list`) exit before spawning a window.
+    this.startTimer = setTimeout(() => {
+      this.startTimer = null;
+      if (this.stopped) return;
+      this.launchHelper();
+      this.startPollLoop();
+    }, this.startupDelayMs);
+    this.startTimer.unref?.();
+  }
+
+  private writeConfigIfChanged(cfg: HelperConfig): void {
+    const comparable = JSON.stringify({ ...cfg, updatedAt: 0 });
+    if (comparable === this.lastConfigJson) return;
+    this.lastConfigJson = comparable;
+    try {
+      writeJsonAtomic(this.configPath, cfg);
+    } catch (err) {
+      this.logFn(`Failed to write config.json: ${(err as Error).message}`);
+    }
+  }
+
+  private launchHelper(): void {
+    if (this.stopped || !this.stagedExe) return;
+    if (this.isRunning()) return;
+
+    const args = [
+      "--state-dir",
+      this.stateDir,
+      "--config",
+      this.configPath,
+      "--stdin-eof-exit",
+    ];
+
+    this.startedAt = Date.now();
+    const child = this.spawnFn(this.stagedExe, args, {
+      stdio: ["pipe", "ignore", "pipe"],
+      windowsHide: true,
+      env: this.env,
+    });
+    this.child = child;
+
+    child.stderr?.on("data", (chunk: Buffer) => {
+      const text = chunk.toString("utf8").trim();
+      if (text) this.logFn(`helper: ${text}`);
+    });
+
+    child.on("error", (err) => {
+      this.logFn(`helper spawn error: ${err.message}`);
+    });
+
+    child.on("exit", (code, signal) => {
+      if (this.child === child) {
+        this.child = null;
+      }
+      if (this.stopped) return;
+
+      // Exit code 0 means user chose Quit or single-instance lock yielded cleanly.
+      if (code === 0) {
+        return;
+      }
+
+      const runMs = Date.now() - this.startedAt;
+      const delay = this.guard.recordExit(Date.now(), runMs);
+      if (delay === null) {
+        this.logFn(`helper crashed repeatedly (last code=${code ?? signal}); stopping restart attempts.`);
+        return;
+      }
+      this.logFn(`helper exited abnormally (code=${code ?? signal}); restarting in ${delay}ms.`);
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null;
+        if (!this.stopped) this.launchHelper();
+      }, delay);
+      this.restartTimer.unref?.();
+    });
+  }
+
+  private startPollLoop(): void {
+    if (this.pollTimer) return;
+    this.pollTimer = setInterval(() => {
+      if (this.stopped) return;
+      const snap = this.readEntryFn(this.pluginRoot, this.env);
+      if (snap.state === "off" || snap.state === "absent") {
+        this.logFn(`Plugin state changed to "${snap.state}"; stopping helper.`);
+        this.stop();
+        return;
+      }
+      if (snap.state === "on") {
+        this.writeConfigIfChanged(normalizeHelperConfig(snap.options, Date.now()));
+        try {
+          syncKnownAccountsToPluginsJson(this.indexPath, this.pluginRoot, this.env);
+        } catch {
+          /* best effort */
+        }
+      }
+    }, this.pollIntervalMs);
+    this.pollTimer.unref?.();
+  }
+
+  stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+
+    if (this.startTimer) {
+      clearTimeout(this.startTimer);
+      this.startTimer = null;
+    }
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+
+    const child = this.child;
+    this.child = null;
+    if (!child || child.exitCode !== null) return;
+
+    // Closing stdin triggers the helper's graceful shutdown (~50ms, cleans up tray icon).
+    try {
+      child.stdin?.end();
+    } catch {
+      /* ignore */
+    }
+
+    const killTimer = setTimeout(() => {
+      if (child.exitCode === null) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* ignore */
+        }
+      }
+    }, 1500);
+    killTimer.unref?.();
+  }
+}
