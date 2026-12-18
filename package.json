@@ -40,6 +40,8 @@
     "windows",
     "acrylic",
     "mygo",
+    "native",
+    "overlay",
     "floating-window",
     "desktop-widget"
   ],
