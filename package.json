@@ -1,7 +1,7 @@
 {
   "name": "magpie-perch",
   "version": "0.1.0",
-  "description": "Magpie Perch (栖木) — native Windows floating quota HUD plugin for Magpie",
+  "description": "Native Windows Acrylic floating quota HUD for Magpie — glass & minimal numbers styles, tray, multi-monitor, zero WebView. 栖木：Magpie 的 Windows 原生额度悬浮窗插件",
   "type": "module",
   "main": "./index.ts",
   "exports": {
@@ -12,20 +12,36 @@
     "src",
     "page",
     "bin/magpie-perch-win32-x64.exe",
+    "docs/icon.svg",
     "docs/screenshots",
     "fixtures/quotas.sample.json",
     "scripts/build-helper.mjs",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Shirolin/magpie-perch.git"
+  },
+  "homepage": "https://github.com/Shirolin/magpie-perch#readme",
+  "bugs": {
+    "url": "https://github.com/Shirolin/magpie-perch/issues"
+  },
+  "author": "Shirolin",
   "keywords": [
     "magpie",
     "magpie-plugin",
     "magpie-page",
     "quota",
+    "quota-hud",
     "hud",
+    "usage",
     "windows",
-    "floating-window"
+    "acrylic",
+    "mygo",
+    "floating-window",
+    "desktop-widget"
   ],
   "license": "MIT",
   "scripts": {
@@ -36,6 +52,7 @@
   },
   "magpie": {
     "name": "栖木 · Magpie Perch",
+    "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/main/docs/icon.svg",
     "summary": {
       "zh": "Windows 原生毛玻璃额度悬浮窗（玻璃 / 极简数值双样式、透明度可调、托盘与多屏位置记忆）",
       "en": "Native Windows glass floating quota HUD for Magpie with glass and minimal numbers styles"

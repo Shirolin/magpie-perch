@@ -1,0 +1,240 @@
+<div align="center">
+  <img src="docs/icon.svg" width="88" height="88" alt="Magpie Perch icon" />
+
+  <h1>Magpie Perch</h1>
+
+  <p><b>A native Windows Acrylic floating quota HUD plugin for <a href="https://usemagpie.ai">Magpie</a></b></p>
+  <p>Keeps every subscription, coding plan and balance key on your desktop — never steals focus, zero WebView, one self-contained exe.</p>
+
+  <p>
+    <a href="README.md">简体中文</a> | <b>English</b>
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Magpie-plugin-8b5cf6?style=flat-square" alt="Magpie plugin" />
+    <img src="https://img.shields.io/badge/Platform-Windows%2011-0078d7?style=flat-square&logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Go-1.27-00add8?style=flat-square&logo=go&logoColor=white" alt="Go" />
+    <img src="https://img.shields.io/badge/UI-MyGo%20(no%20WebView)-34e094?style=flat-square" alt="MyGo" />
+    <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="License" />
+  </p>
+</div>
+
+---
+
+## Preview
+
+| Glass | Numbers | Magpie offline |
+| :---: | :---: | :---: |
+| ![Glass](docs/screenshots/glass.png) | ![Numbers](docs/screenshots/numbers.png) | ![Offline](docs/screenshots/offline.png) |
+
+> Screenshots use the sanitized fixture `fixtures/quotas.sample.json`; the palette follows the Windows light/dark theme automatically.
+
+## The 10-second pitch
+
+- **Always visible, never steals focus**: `WS_EX_NOACTIVATE` window — clicking, dragging and the context menu never interrupt typing; hidden from the taskbar; position is remembered and clamped back on screen when monitors change.
+- **Two styles, live opacity**: Windows 11 system Acrylic cards with progress bars and reset countdowns (Glass), or an ultra-compact percentage list (Numbers). The opacity slider only tunes the background veil, keeping real-time system blur intact.
+- **Cache-only polling**: background polling requests **only** `GET /v1/magpie/quotas?kept=1`; only a manual **Refresh now** triggers `GET /v1/magpie/quotas`.
+- **Honest states**: errors show “unknown” instead of faking 0%; stale data gets a “stale” pill; `$0.00` is neutral-colored; `text` / `balance` / `unlimited` / `credits` windows are rendered as they are.
+
+## Features
+
+| Capability | What it does |
+| --- | --- |
+| Two styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Numbers**: one compact row per account (name + remaining percentages). |
+| Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
+| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style and quit. |
+| Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), lock position, hide to tray, quit. |
+| Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, opacity, warn threshold, poll interval, gateway port, account visibility (show all / hide all) and two-step reset to defaults. |
+| Offline & reconnect | Shows a dedicated “Magpie is not running” card and retries with gentle backoff; recovers automatically when Magpie returns. |
+| Multi-monitor safe | Saved position is clamped back into the current work area after display, resolution or DPI changes. |
+| Light & dark | Full palette follows the Windows theme, with separately tuned contrast for light mode. |
+| Clean lifecycle | On plugin disable/uninstall or Magpie exit, the helper sees `stdin EOF` and exits gracefully within tens of milliseconds; a per-state-dir named mutex prevents duplicates. |
+
+## Installation
+
+### From GitHub (recommended)
+
+```powershell
+magpie plugin add github:Shirolin/magpie-perch
+```
+
+It also appears under **Plugins → Discover → Unofficial, on GitHub** (the repository carries the `magpie-plugin` topic).
+
+### From a local folder (development / trial)
+
+```powershell
+git clone https://github.com/Shirolin/magpie-perch.git
+magpie plugin add ./magpie-perch
+```
+
+### Isolated `HOME` sandbox (does not touch your real Magpie config)
+
+```powershell
+$sandbox = "D:\tmp\magpie-sandbox"
+New-Item -ItemType Directory -Force "$sandbox\.config" | Out-Null
+$env:HOME = $sandbox
+$env:USERPROFILE = $sandbox
+$env:XDG_CONFIG_HOME = "$sandbox\.config"
+$env:LOCALAPPDATA = "$sandbox\AppData\Local"
+
+magpie plugin add D:\Project\magpie-perch
+magpie plugin list
+```
+
+### First run
+
+1. Once enabled, the sidebar **Plugins** group shows the page **Magpie Perch · Quota HUD**.
+2. The floating window appears on the desktop and the tray icon shows up; drag it anywhere — the position is saved automatically.
+3. Open the settings page to adjust style, opacity, poll interval and account visibility; changes apply live without restarting.
+
+Update the plugin with `magpie plugin update`.
+
+## Using the window
+
+| Action | Result |
+| --- | --- |
+| Drag with left button | Moves the window and remembers its position (disabled while locked) |
+| Right-click the window or a card | Opens the native context menu |
+| Hover the tray icon | Tooltip shows the tightest quota window |
+
+**Context menu**
+
+| Item | Description |
+| --- | --- |
+| Refresh now | Calls the live endpoint `GET /v1/magpie/quotas` (guarded by a lock; shows “refreshing…” and disables while running) |
+| Switch style | Temporarily overrides Glass ↔ Numbers, stored separately from the settings page option |
+| Opacity ▸ | `100%`, `85%` (recommended), `65%`, `45%` |
+| Lock position | Prevents accidental dragging |
+| Hide to tray | Hides the window; restore via the tray menu |
+| Quit | Ends this helper process (it restarts next time the plugin is enabled) |
+
+**Tray menu**: show/hide window, refresh now, switch style (Glass / Numbers), quit.
+
+## Settings page
+
+| Option | Range / default | Description |
+| --- | --- | --- |
+| Style | Glass (default) / Numbers | Radio cards with live miniature previews |
+| Background opacity | 30%–100%, default 85% | Applies to the background veil in real time |
+| Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |
+| Cache poll interval | 15 / 30 / 45 (default) / 60 / 120 s | Only requests the `?kept=1` cached endpoint |
+| Magpie gateway port | Blank / 0 = auto | Reads `port` from `~/.config/magpie/settings.json` (default 3425) |
+| Account visibility | Checkbox per account | New accounts are visible by default; supports show all / hide all |
+| Reset to defaults | Two-step confirm | First click arms “click again to confirm”, auto-cancels after 3.5 s |
+
+> `magpie.options.set()` accepts one call per second; the settings page coalesces slider changes with a 1.1 s throttle.
+
+## Data & privacy
+
+- **Loopback only**: talks only to the local Magpie gateway on `127.0.0.1`; no outbound requests, no telemetry, no account uploads.
+- **Never rewrites Magpie config**: `~/.config/magpie/settings.json` is only read for the `port` field.
+- **Cache vs live strictly separated**: background polling is 100% `GET /v1/magpie/quotas?kept=1`; only manual refresh calls `GET /v1/magpie/quotas`. Every request is recorded in `requests.jsonl` inside the state directory for audit.
+- **No credentials**: never reads or stores emails, API keys or tokens; the `accounts-index.json` / `knownAccounts` synced to the settings page contains display summaries only.
+- **Local state directory**: `%LOCALAPPDATA%\magpie-perch` by default (override with `MAGPIE_PERCH_STATE_DIR`):
+  - `config.json` — declarative preferences written by the plugin shell (hot-reloaded by the helper)
+  - `state.json` — window position, lock, hidden flag and quick menu overrides
+  - `accounts-index.json` — sanitized account summaries for the settings page
+  - `requests.jsonl` — polling / manual refresh request log
+- **No install scripts**: `package.json` has no `postinstall`; the prebuilt exe ships in the package.
+
+## Architecture
+
+Two layers with separate responsibilities:
+
+1. **Plugin shell + sandboxed settings page (Bun / TypeScript + plain HTML/CSS/JS)**
+   - [index.ts](index.ts) runs in Magpie’s Bun plugin host: copies the prebuilt exe into the state directory by SHA-256 (so updates/uninstalls are never blocked by a file lock), supervises the helper with exponential backoff, hot-syncs `plugins.json` options to `config.json`, and guarantees a graceful helper exit on disable/uninstall/host exit.
+   - [page/index.html](page/index.html) runs in Magpie’s sandboxed iframe (`sandbox="allow-scripts"` + strict CSP, no inline scripts, no `fetch`); it talks only through `_magpie/bridge.js` (`magpie.options.get()/set()`) and styles itself with `--magpie-*` theme variables.
+2. **Native Windows helper (Go + [MyGo](https://github.com/egoist/mygo))**
+   - Source in [helper/](helper/); the build is a single dependency-free exe ([bin/magpie-perch-win32-x64.exe](bin/magpie-perch-win32-x64.exe), ~12.4 MB, `CGO_ENABLED=0`, `-tags "mygo_nowebview,mygo_noinspector"`, `-ldflags="-s -w -H=windowsgui"`).
+   - The helper polls Magpie’s local gateway itself, uses a per-state-dir Windows named mutex for single-instance safety and watches `stdin EOF` so it never lingers as an orphan.
+
+## Why MyGo (vs nsh)
+
+**Decision: MyGo (`github.com/egoist/mygo v1.0.0-beta.14`) — pure native UI, no WebView.**
+
+| Dimension | MyGo (chosen) | nsh (`longbridge/nsh`) |
+| --- | --- | --- |
+| **Build & single-exe distribution** | `CGO_ENABLED=0` pure Go calling Direct3D 11 + DirectComposition via `syscall`; produces one 12.4 MB `.exe` with no DLLs, no WebView2 and no MSVC — ideal for shipping prebuilt inside an npm package | Directory-shaped output (`<name>.exe` + `.zip` JS bundle), needs MSVC; awkward inside an npm package |
+| **Frameless / transparent / rounded** | Native `Frameless` + `Transparent` + `CornerRadius` (Win11 `DWMWCP_ROUND`, 8 px system radius) | `transparent` is a Rust creation-time option; heavier config chain |
+| **Always on top & no taskbar** | Native `Panel` + `AlwaysOnTop` + `SkipTaskbar` (`WS_EX_TOPMOST` + `WS_EX_TOOLWINDOW`) | `level: "floating"` + `skip_taskbar` |
+| **No focus steal (core HUD need)** | Native `DisableFocus` (`WS_EX_NOACTIVATE`) across show/click/drag, plus `NativeHandle()` (`HWND`) escape hatch | No built-in top-level `DisableFocus` switch; requires patching Win32 extended styles |
+| **Acrylic** | `Vibrancy: mygo.VibrancyHUD` maps to Win11 system Acrylic (`DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW`), kept alive while inactive via a light `WM_NCACTIVATE` subclass | Single-view `CreateHostBackdropBrush` forces full-frame repaint |
+| **Tray & context menu** | Native `mygo.NewTray` (auto-recovers after Explorer restarts, dynamic tooltip) and Win11 native dark rounded menus | `Tray.set` + `TrackPopupMenuEx` |
+| **Prior art** | `jae-jae/magpie-pulse` is built with MyGo | No known Magpie HUD practice |
+
+### Windows 11 notes from testing
+
+1. **Never set window-level `Opacity < 1.0` on an Acrylic window**: `SetOpacity(< 1.0)` adds `WS_EX_LAYERED`, which makes DWM downgrade Acrylic to plain translucency. The window stays at `Opacity = 1.0`; the background veil alpha handles the opacity slider.
+2. **Corner alignment**: the inner container uses the same 8 px radius as the Win11 system corner to avoid double lines.
+3. **Keeping inactive Acrylic alive**: since a `DisableFocus` window is never activated, the helper subclasses `WM_NCACTIVATE` via `comctl32` `SetWindowSubclass` to keep the DWM frame without stealing keyboard focus.
+
+## Build & test
+
+Requirements: `Go >= 1.27` (pure Go, no CGO / MSVC), `Bun >= 1.2`.
+
+```powershell
+# 1. Build the native Windows helper (windows/amd64 by default, --arch arm64 supported)
+bun run build:helper
+
+# 2. Run all unit tests (Bun plugin contract tests + Go helper logic tests)
+bun run test
+
+# 3. Preview the HUD offline with the sanitized fixture
+.\bin\magpie-perch-win32-x64.exe --fixture .\fixtures\quotas.sample.json --style glass
+
+# 4. Inspect the npm package contents
+npm pack --dry-run
+```
+
+The helper also accepts `--config`, `--style`, `--port`, `--state-dir`, `--capture-out` (offscreen capture without stealing focus) and `--auto-exit`.
+
+## Project layout
+
+```text
+magpie-perch/
+├── index.ts                          # Magpie plugin entry (single default export)
+├── src/
+│   ├── paths.ts                      # Path resolution & sandbox HOME isolation
+│   ├── config-sync.ts                # plugins.json state & option/account-index sync
+│   └── supervisor.ts                 # SHA-256 exe copy, backoff supervisor & lifecycle
+├── page/                             # Sandboxed settings page (plain HTML/CSS/JS + bridge.js)
+├── helper/                           # Native Go + MyGo helper source and unit tests
+├── bin/magpie-perch-win32-x64.exe    # Prebuilt Windows exe (shipped in the package)
+├── scripts/build-helper.mjs          # Helper build script
+├── fixtures/quotas.sample.json       # Sanitized real /v1/magpie/quotas?kept=1 sample
+├── test/plugin.test.ts               # Bun plugin contract & supervisor tests
+└── docs/
+    ├── icon.svg                      # Plugin icon
+    └── screenshots/                  # Glass / Numbers / Offline screenshots
+```
+
+## Known limitations
+
+- **Platform**: the first release ships and runs a native Windows (`win32/x64`) HUD only; the code is split into `win32_windows.go` / `win32_other.go` so macOS / Linux can be added later.
+- **Windows 10 and RDP**: Windows 10 lacks `DWMWA_SYSTEMBACKDROP_TYPE`, and Windows 11 disables Acrylic by policy in RDP sessions or when transparency effects are off; the HUD gracefully falls back to translucent matte rounded cards.
+- **Account list sync timing**: the sandboxed page cannot reach the gateway, so the helper syncs the sanitized account list back into plugin options after first launch; if the list is empty when the page opens, reopen it after 1–2 seconds.
+- **Write throttling**: Magpie allows one `magpie.options.set()` per second; slider drags are coalesced and saved every 1.1 s.
+- **Shows only what Magpie holds**: the plugin reads cached/live quotas from the Magpie gateway and never signs in to vendors itself; data freshness depends on Magpie’s own vendor polling.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| Settings page says it is waiting for the account list | Wait 1–2 s and reopen the page, or confirm the plugin is enabled and Magpie is running |
+| Window shows “Magpie is not running” | Start Magpie; if you use a custom port, set it on the settings page or leave it blank for auto-detection |
+| Window disappeared | Tray icon → Show window; if it is off-screen, delete `state.json` in the state directory and re-enable the plugin |
+| Opacity takes a moment to save | Expected: `magpie.options.set()` is rate-limited and coalesced every 1.1 s |
+| No Acrylic on Windows 10 / RDP | Expected system fallback; quota display and interaction keep working |
+| A helper process survives after disabling | Normally `stdin EOF` exits within tens of milliseconds; otherwise end `magpie-perch-*.exe` in Task Manager |
+
+## Acknowledgments
+
+- [Magpie](https://usemagpie.ai) — local AI gateway, quota API and plugin host.
+- [egoist/mygo](https://github.com/egoist/mygo) — pure Go native Windows UI toolkit (Direct3D 11 / DirectComposition).
+- [jae-jae/magpie-pulse](https://github.com/jae-jae/magpie-pulse) — MyGo-based Magpie quota monitor reference.
+- [biedongbin/magpie-quota-hud](https://github.com/biedongbin/magpie-quota-hud) — polished Magpie quota HUD, documentation and interaction reference.
+- [hongmaple0820/magpie-plugin-pack](https://github.com/hongmaple0820/magpie-plugin-pack) — Magpie plugin shell and desktop HUD practice reference.
+
+## License
+
+[MIT](LICENSE) © Magpie Perch Contributors
