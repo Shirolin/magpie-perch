@@ -23,21 +23,80 @@ const (
 	liveTimeout       = 35 * time.Second
 )
 
+// WindowRouted models the gateway-routed usage inside WindowHolds.
+type WindowRouted struct {
+	Calls     int64   `json:"calls,omitempty"`
+	Tokens    int64   `json:"tokens,omitempty"`
+	CacheRead int64   `json:"cacheRead,omitempty"`
+	Cost      float64 `json:"cost,omitempty"`
+}
+
+// WindowHolds models Magpie's estimated window capacity / routed usage.
+type WindowHolds struct {
+	Tokens int64         `json:"tokens,omitempty"`
+	Cost   float64       `json:"cost,omitempty"`
+	Priced bool          `json:"priced,omitempty"`
+	Used   float64       `json:"used,omitempty"`
+	Routed *WindowRouted `json:"routed,omitempty"`
+	Since  string        `json:"since,omitempty"`
+}
+
+// WindowSpend models Magpie's estimated spend for percentage-only windows.
+type WindowSpend struct {
+	Cost     float64 `json:"cost,omitempty"`
+	PerM     float64 `json:"perM,omitempty"`
+	Used     float64 `json:"used,omitempty"`
+	Readings int     `json:"readings,omitempty"`
+	Calls    int64   `json:"calls,omitempty"`
+	Sure     string  `json:"sure,omitempty"`
+	Since    string  `json:"since,omitempty"`
+}
+
+// ResetCredits models banked rate-limit reset cards reported by Magpie.
+type ResetCredits struct {
+	Available int    `json:"available,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	ExpiresAt string `json:"expiresAt,omitempty"`
+}
+
+// Total returns the effective number of banked reset cards.
+func (r *ResetCredits) Total() int {
+	if r == nil {
+		return 0
+	}
+	if r.Available > 0 {
+		return r.Available
+	}
+	return r.Count
+}
+
 // QuotaWindow models one usage/rate-limit window returned by Magpie's /v1/magpie/quotas API.
 type QuotaWindow struct {
-	Name      string  `json:"name"`
-	Used      float64 `json:"used"`
-	Remaining float64 `json:"remaining"`
-	ResetsAt  string  `json:"resetsAt,omitempty"`
-	Unlimited bool    `json:"unlimited,omitempty"`
-	Credits   bool    `json:"credits,omitempty"`
-	Display   string  `json:"display,omitempty"`
-	Amount    float64 `json:"amount,omitempty"`
-	Limit     float64 `json:"limit,omitempty"`
-	Unit      string  `json:"unit,omitempty"`
-	Text      bool    `json:"text,omitempty"`
-	Aside     bool    `json:"aside,omitempty"`
-	Free      bool    `json:"free,omitempty"`
+	Name         string       `json:"name"`
+	Used         float64      `json:"used"`
+	Remaining    float64      `json:"remaining"`
+	ResetsAt     string       `json:"resetsAt,omitempty"`
+	StartsAt     string       `json:"startsAt,omitempty"`
+	Period       int64        `json:"period,omitempty"`
+	NotReadSince string       `json:"notReadSince,omitempty"`
+	Unlimited    bool         `json:"unlimited,omitempty"`
+	Credits      bool         `json:"credits,omitempty"`
+	Display      string       `json:"display,omitempty"`
+	Amount       float64      `json:"amount,omitempty"`
+	Limit        float64      `json:"limit,omitempty"`
+	Unit         string       `json:"unit,omitempty"`
+	Pool         string       `json:"pool,omitempty"`
+	RunsOutAt    string       `json:"runsOutAt,omitempty"`
+	RunsOut      float64      `json:"runsOut,omitempty"`
+	Outlasts     float64      `json:"outlasts,omitempty"`
+	Balance      *float64     `json:"balance,omitempty"`
+	BalanceText  string       `json:"balanceText,omitempty"`
+	Marker       *float64     `json:"marker,omitempty"`
+	Holds        *WindowHolds `json:"holds,omitempty"`
+	Spend        *WindowSpend `json:"spend,omitempty"`
+	Text         bool         `json:"text,omitempty"`
+	Aside        bool         `json:"aside,omitempty"`
+	Free         bool         `json:"free,omitempty"`
 }
 
 // BalanceSplitItem models optional breakdown notes on balance accounts (e.g. OpenRouter).
@@ -54,10 +113,17 @@ type AccountQuota struct {
 	Kind         string             `json:"kind"`
 	Plan         string             `json:"plan,omitempty"`
 	User         string             `json:"user,omitempty"`
+	Alias        string             `json:"alias,omitempty"`
+	Seat         string             `json:"seat,omitempty"`
+	From         string             `json:"from,omitempty"`
 	Pin          string             `json:"pin,omitempty"`
 	Balance      string             `json:"balance,omitempty"`
 	BalanceSplit []BalanceSplitItem `json:"balanceSplit,omitempty"`
 	Windows      []QuotaWindow      `json:"windows"`
+	Resets       *ResetCredits      `json:"resets,omitempty"`
+	Until        string             `json:"until,omitempty"`
+	Renew        string             `json:"renew,omitempty"`
+	SignInEnds   string             `json:"signInEnds,omitempty"`
 	Error        string             `json:"error,omitempty"`
 	ReadError    string             `json:"readError,omitempty"`
 	ReadAt       string             `json:"readAt,omitempty"`
@@ -93,12 +159,17 @@ func (a AccountQuota) DisplayTitle() string {
 }
 
 // HasPercentBar reports whether a window has a genuine 0..100 percentage bar.
-// Per brief: text/balance/unlimited windows must never synthesize a fake progress bar.
+// Per brief: text/balance/unlimited/notReadSince windows must never synthesize a fake progress bar.
 func (w QuotaWindow) HasPercentBar() bool {
-	if w.Text || w.Unlimited {
+	if w.Text || w.Unlimited || w.Balance != nil || strings.TrimSpace(w.NotReadSince) != "" {
 		return false
 	}
 	return true
+}
+
+// IsNotReadSinceReset reports whether the window reset has passed since the last reading.
+func (w QuotaWindow) IsNotReadSinceReset() bool {
+	return strings.TrimSpace(w.NotReadSince) != ""
 }
 
 // ClampedUsed returns used percentage clamped to [0, 100].
@@ -125,7 +196,10 @@ func (a AccountQuota) StaleTimestamp() string {
 	return ""
 }
 
-// PrimaryWindows returns main display windows (non-aside first, falling back to first aside).
+// PrimaryWindows returns main display windows aligned with Magpie's trayWindows rule:
+// 1) non-aside primary windows first;
+// 2) if none (e.g. Antigravity whose shared pools are all aside), keep all counted shared-pool aside windows;
+// 3) otherwise fall back to the first window (except balance accounts that already headline Balance).
 func PrimaryWindows(a AccountQuota, maxCount int) []QuotaWindow {
 	if maxCount <= 0 {
 		maxCount = 3
@@ -138,16 +212,166 @@ func PrimaryWindows(a AccountQuota, maxCount int) []QuotaWindow {
 	}
 	if len(main) == 0 && len(a.Windows) > 0 {
 		// For balance accounts (e.g. OpenRouter), balance is already the headline;
-		// keep aside windows only when there is no balance string.
+		// keep aside windows only in the detail drawer when there is a balance string.
 		if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
 			return nil
 		}
-		main = append(main, a.Windows[0])
+		// Keep counted shared-pool aside windows (e.g. Antigravity Gemini / Claude & GPT pools).
+		for _, w := range a.Windows {
+			if strings.TrimSpace(w.Pool) != "" && !w.Text && !w.Unlimited && w.Balance == nil {
+				main = append(main, w)
+			}
+		}
+		if len(main) == 0 {
+			main = append(main, a.Windows[0])
+		}
 	}
 	if len(main) > maxCount {
 		return main[:maxCount]
 	}
 	return main
+}
+
+// SecondaryWindows returns aside or overflow windows not shown in PrimaryWindows,
+// suitable for the expandable detail drawer (e.g. Cursor Grok Bot, Free usage +$70.74, WorkBuddy breakdown).
+func SecondaryWindows(a AccountQuota, primaryLimit int) []QuotaWindow {
+	if len(a.Windows) == 0 {
+		return nil
+	}
+	primary := PrimaryWindows(a, primaryLimit)
+	shown := make(map[string]int, len(primary))
+	for _, w := range primary {
+		shown[strings.ToLower(strings.TrimSpace(w.Name))]++
+	}
+	var out []QuotaWindow
+	for _, w := range a.Windows {
+		key := strings.ToLower(strings.TrimSpace(w.Name))
+		if shown[key] > 0 {
+			shown[key]--
+			continue
+		}
+		// Skip generic "Total" mirror when primary windows already break down the pools.
+		if key == "total" && len(primary) >= 2 && w.Aside {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// MaskIdentifier privacy-masks an email or username for safe HUD display / screen sharing.
+func MaskIdentifier(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.EqualFold(s, "signed in") {
+		return ""
+	}
+	if at := strings.Index(s, "@"); at > 0 && at < len(s)-1 {
+		local := []rune(s[:at])
+		domain := s[at+1:]
+		if len(local) <= 2 {
+			return string(local[:1]) + "*@" + domain
+		}
+		return string(local[:2]) + "…@" + domain
+	}
+	runes := []rune(s)
+	if len(runes) <= 4 {
+		return s
+	}
+	if len(runes) <= 10 {
+		return string(runes[:2]) + "…" + string(runes[len(runes)-2:])
+	}
+	return string(runes[:3]) + "…" + string(runes[len(runes)-2:])
+}
+
+// AccountSubtitle returns a concise disambiguation label when multiple accounts share
+// the same provider, or when an account carries a user alias or remote Magpie source.
+func AccountSubtitle(a AccountQuota, all []AccountQuota) string {
+	if alias := strings.TrimSpace(a.Alias); alias != "" && !strings.EqualFold(alias, a.DisplayTitle()) {
+		return alias
+	}
+	if from := strings.TrimSpace(a.From); from != "" {
+		return "@" + from
+	}
+	prov := strings.ToLower(strings.TrimSpace(a.Provider))
+	sameProvider := 0
+	for _, other := range all {
+		if strings.ToLower(strings.TrimSpace(other.Provider)) == prov {
+			sameProvider++
+		}
+	}
+	if sameProvider >= 2 {
+		if masked := MaskIdentifier(a.User); masked != "" {
+			return masked
+		}
+	}
+	return ""
+}
+
+// FormatTokenCount formats large token counts compactly like "891K", "12.4M", "1.2B".
+func FormatTokenCount(n int64) string {
+	if n <= 0 {
+		return "0"
+	}
+	switch {
+	case n >= 1_000_000_000:
+		return fmt.Sprintf("%.1fB", float64(n)/1_000_000_000)
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.0fK", float64(n)/1_000)
+	default:
+		return fmt.Sprintf("%d", n)
+	}
+}
+
+// FormatAccountCostSummary builds a concise one-line routed usage/cost summary from
+// holds or spend data across the account's windows for the expandable detail drawer.
+func FormatAccountCostSummary(a AccountQuota, lang string) string {
+	for _, w := range a.Windows {
+		if w.Holds != nil && w.Holds.Routed != nil && (w.Holds.Routed.Calls > 0 || w.Holds.Routed.Tokens > 0 || w.Holds.Routed.Cost > 0) {
+			r := w.Holds.Routed
+			parts := []string{ShortWindowLabel(w.Name, lang)}
+			if r.Calls > 0 {
+				parts = append(parts, tr(lang, fmt.Sprintf("%d次", r.Calls), fmt.Sprintf("%d calls", r.Calls)))
+			}
+			if r.Tokens > 0 {
+				parts = append(parts, FormatTokenCount(r.Tokens)+" tok")
+			}
+			if r.Cost > 0.005 {
+				parts = append(parts, fmt.Sprintf("~$%.2f", r.Cost))
+			}
+			return strings.Join(parts, " · ")
+		}
+	}
+	for _, w := range a.Windows {
+		if w.Spend != nil && (w.Spend.Cost > 0.005 || w.Spend.Calls > 0) {
+			parts := []string{ShortWindowLabel(w.Name, lang)}
+			if w.Spend.Calls > 0 {
+				parts = append(parts, tr(lang, fmt.Sprintf("%d次", w.Spend.Calls), fmt.Sprintf("%d calls", w.Spend.Calls)))
+			}
+			if w.Spend.Cost > 0.005 {
+				parts = append(parts, tr(lang, fmt.Sprintf("估算 ~$%.2f", w.Spend.Cost), fmt.Sprintf("est. ~$%.2f", w.Spend.Cost)))
+			}
+			return strings.Join(parts, " · ")
+		}
+	}
+	return ""
+}
+
+// FormatExpiryCountdown formats runsOutAt when a credit package expires before or without a reset.
+func FormatExpiryCountdown(runsOutAt, resetsAt string, now time.Time, lang string) (string, bool) {
+	exp, ok := ParseRFC3339(runsOutAt)
+	if !ok {
+		return "", false
+	}
+	if rt, hasReset := ParseRFC3339(resetsAt); hasReset && !exp.Before(rt) {
+		return "", false
+	}
+	d := exp.Sub(now)
+	if d <= 0 {
+		return tr(lang, "⌛ 即将过期", "⌛ expiring"), true
+	}
+	return tr(lang, "⌛ "+FormatDurationCompact(d)+"过期", "⌛ "+FormatDurationCompact(d)+" exp"), true
 }
 
 // AccountIndexEntry is a sanitized, PII-free summary written for the settings page.
@@ -470,15 +694,40 @@ func FormatAgeShort(raw string, now time.Time, lang string) string {
 func ShortWindowLabel(name, lang string) string {
 	s := strings.TrimSpace(name)
 	low := strings.ToLower(s)
+	if idx := strings.LastIndex(low, "·"); idx >= 0 {
+		prefix := strings.TrimSpace(s[:idx])
+		suffix := ShortWindowLabel(strings.TrimSpace(s[idx+len("·"):]), lang)
+		if prefix != "" && suffix != "" {
+			pl := strings.ToLower(prefix)
+			switch {
+			case pl == "gemini":
+				prefix = "Gem"
+			case strings.Contains(pl, "claude") && strings.Contains(pl, "gpt"):
+				prefix = "C&G"
+			case pl == "claude":
+				prefix = "Cld"
+			default:
+				pr := []rune(prefix)
+				if len(pr) > 4 {
+					prefix = string(pr[:3])
+				}
+			}
+			return prefix + " " + suffix
+		}
+	}
 	switch {
 	case low == "5 hours" || low == "5h" || strings.Contains(low, "5 hour"):
 		return "5h"
+	case low == "24 hours" || low == "24h" || low == "daily" || low == "1 day":
+		return "24h"
 	case low == "7 days" || low == "weekly" || low == "week" || strings.Contains(low, "7 day"):
 		return "7d"
 	case low == "month" || low == "monthly" || strings.Contains(low, "30 day"):
 		return tr(lang, "月度", "Monthly")
 	case low == "total credits":
 		return tr(lang, "总积分", "Total credits")
+	case low == "extra credits":
+		return tr(lang, "赠积分", "Extra credits")
 	case low == "credits":
 		return tr(lang, "积分", "Credits")
 	case low == "cursor models":
@@ -495,6 +744,45 @@ func ShortWindowLabel(name, lang string) string {
 		return string(runes[:8]) + "…"
 	}
 	return s
+}
+
+// MicroWindowLabel returns an ultra-compact 2–4 char label for Numbers/Ring micro-slots.
+func MicroWindowLabel(name, lang string) string {
+	s := strings.TrimSpace(name)
+	low := strings.ToLower(s)
+	if idx := strings.LastIndex(low, "·"); idx >= 0 {
+		prefix := strings.TrimSpace(s[:idx])
+		suffix := MicroWindowLabel(strings.TrimSpace(s[idx+len("·"):]), lang)
+		pr := []rune(prefix)
+		if len(pr) > 1 && suffix != "" {
+			return strings.ToUpper(string(pr[:1])) + "·" + suffix
+		}
+	}
+	switch {
+	case low == "5 hours" || low == "5h" || strings.Contains(low, "5 hour"):
+		return "5h"
+	case low == "24 hours" || low == "24h" || low == "daily" || low == "1 day":
+		return "1d"
+	case low == "7 days" || low == "weekly" || low == "week" || strings.Contains(low, "7 day"):
+		return "7d"
+	case low == "month" || low == "monthly" || strings.Contains(low, "30 day"):
+		return tr(lang, "月", "mo")
+	case low == "cursor models":
+		return "Cur"
+	case low == "other models":
+		return tr(lang, "其他", "Oth")
+	case low == "grok bot":
+		return "Grok"
+	case low == "total credits" || low == "credits":
+		return tr(lang, "积分", "Cr")
+	case low == "extra credits":
+		return tr(lang, "赠", "Ex")
+	}
+	runes := []rune(ShortWindowLabel(name, lang))
+	if len(runes) > 4 {
+		return string(runes[:4])
+	}
+	return string(runes)
 }
 
 // RequestLogEntry records one HTTP call made by the helper (credential-free, PII-free).

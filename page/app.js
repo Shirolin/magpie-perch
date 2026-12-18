@@ -11,6 +11,8 @@
     showHeader: true,
     showResetCountdown: true,
     showPlanBadge: true,
+    showPaceMarks: true,
+    showSparkline: true,
     alwaysOnTop: true,
     startHidden: false,
     positionPreset: "free",
@@ -21,6 +23,7 @@
     knownAccounts: [],
   };
 
+  const HUD_STYLES = ["glass", "rings", "numbers"];
   const POSITION_PRESETS = ["free", "top-right", "top-left", "bottom-right", "bottom-left"];
   const ALERT_MODES = ["off", "follow", "warn", "critical"];
   const PERCENT_MODES = ["follow", "remaining", "used"];
@@ -37,6 +40,8 @@
     "showHeader",
     "showResetCountdown",
     "showPlanBadge",
+    "showPaceMarks",
+    "showSparkline",
     "alwaysOnTop",
     "startHidden",
     "positionPreset",
@@ -69,6 +74,8 @@
   const showHeaderInput = document.getElementById("show-header");
   const showResetInput = document.getElementById("show-reset");
   const showPlanInput = document.getElementById("show-plan");
+  const showPaceInput = document.getElementById("show-pace");
+  const showSparklineInput = document.getElementById("show-sparkline");
   const alwaysOnTopInput = document.getElementById("always-on-top");
   const startHiddenInput = document.getElementById("start-hidden");
   const accountsFollowInput = document.getElementById("accounts-follow");
@@ -116,7 +123,7 @@
 
   function normalize(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
-    const style = src.style === "numbers" ? "numbers" : "glass";
+    const style = HUD_STYLES.includes(src.style) ? src.style : src.style === "minimal" ? "numbers" : "glass";
     let opacity = Number(src.opacity);
     if (!Number.isFinite(opacity) || opacity <= 0) opacity = DEFAULTS.opacity;
     opacity = Math.max(0.3, Math.min(1.0, Math.round(opacity * 100) / 100));
@@ -153,6 +160,8 @@
     const showHeader = src.showHeader !== false;
     const showResetCountdown = src.showResetCountdown !== false;
     const showPlanBadge = src.showPlanBadge !== false;
+    const showPaceMarks = src.showPaceMarks !== false;
+    const showSparkline = src.showSparkline !== false;
     const alwaysOnTop = src.alwaysOnTop !== false;
     const startHidden = src.startHidden === true;
     const positionPreset = POSITION_PRESETS.includes(src.positionPreset) ? src.positionPreset : "free";
@@ -173,6 +182,8 @@
       showHeader,
       showResetCountdown,
       showPlanBadge,
+      showPaceMarks,
+      showSparkline,
       alwaysOnTop,
       startHidden,
       positionPreset,
@@ -255,6 +266,8 @@
     showHeaderInput.checked = state.showHeader;
     showResetInput.checked = state.showResetCountdown;
     showPlanInput.checked = state.showPlanBadge;
+    showPaceInput.checked = state.showPaceMarks;
+    showSparklineInput.checked = state.showSparkline;
     alwaysOnTopInput.checked = state.alwaysOnTop;
     startHiddenInput.checked = state.startHidden;
     accountsFollowInput.checked = state.accountsFollow;
@@ -529,7 +542,7 @@
       if (!radio) continue;
       radio.addEventListener("change", () => {
         if (!radio.checked) return;
-        state.style = radio.value === "numbers" ? "numbers" : "glass";
+        state.style = HUD_STYLES.includes(radio.value) ? radio.value : "glass";
         render();
         scheduleSave();
       });
@@ -627,6 +640,8 @@
     bindSwitch(showHeaderInput, "showHeader");
     bindSwitch(showResetInput, "showResetCountdown");
     bindSwitch(showPlanInput, "showPlanBadge");
+    bindSwitch(showPaceInput, "showPaceMarks");
+    bindSwitch(showSparklineInput, "showSparkline");
     bindSwitch(alwaysOnTopInput, "alwaysOnTop");
     bindSwitch(startHiddenInput, "startHidden");
 

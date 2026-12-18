@@ -148,8 +148,8 @@ h2 {
 
 .style-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 10px;
 }
 
 .style-option {
@@ -225,16 +225,25 @@ h2 {
 }
 
 .mp-bar {
+  position: relative;
   height: 4px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
 }
 
 .mp-bar i {
   display: block;
   height: 100%;
   border-radius: 99px;
+}
+
+.mp-tick {
+  position: absolute;
+  top: -1.5px;
+  width: 1.5px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 1px;
 }
 
 .mp-bar .fill-ok {
@@ -246,6 +255,80 @@ h2 {
   width: 18%;
   background: #ffba3e;
 }
+
+.mp-ring-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mp-ring-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mp-ring-sub {
+  font-size: 9px;
+  opacity: 0.65;
+}
+
+.mp-ring-set {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mp-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 600;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+}
+
+.mp-ring.ring-ok {
+  border-top-color: #34e094;
+  border-right-color: #34e094;
+  color: #34e094;
+}
+
+.mp-ring.ring-warn {
+  border-top-color: #ffba3e;
+  border-right-color: #ffba3e;
+  color: #ffba3e;
+}
+
+.mp-spark {
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(168deg, transparent 46%, rgba(52, 224, 148, 0.28) 47%, rgba(52, 224, 148, 0.08) 72%, transparent 73%);
+  border-bottom: 1px dashed rgba(140, 175, 220, 0.35);
+}
+
+.mp-micro {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.mp-uline {
+  display: block;
+  width: 26px;
+  height: 2px;
+  border-radius: 99px;
+}
+
+.mp-uline.u-ok { background: linear-gradient(to right, #34e094 52%, rgba(255,255,255,0.16) 52%); }
+.mp-uline.u-warn { background: linear-gradient(to right, #ffba3e 18%, rgba(255,255,255,0.16) 18%); }
+.mp-uline.u-err { background: rgba(255,92,92,0.35); }
 
 .c-ok { color: #34e094; }
 .c-warn { color: #ffba3e; }

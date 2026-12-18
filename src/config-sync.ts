@@ -17,6 +17,7 @@ export interface KnownAccount {
   kind: string;
 }
 
+export type HudStyle = "glass" | "rings" | "numbers";
 export type PercentMode = "follow" | "remaining" | "used";
 export type PositionPreset = "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left";
 export type AlertMode = "off" | "follow" | "warn" | "critical";
@@ -27,6 +28,7 @@ export interface ProviderLogo {
   mono?: boolean;
 }
 
+export const HUD_STYLES: readonly HudStyle[] = ["glass", "rings", "numbers"];
 export const POSITION_PRESETS: readonly PositionPreset[] = [
   "free",
   "top-right",
@@ -65,7 +67,7 @@ export function sanitizeProviderLogos(raw: unknown): Record<string, ProviderLogo
 }
 
 export interface PluginOptions {
-  style?: "glass" | "numbers";
+  style?: HudStyle;
   opacity?: number;
   refreshIntervalSec?: number;
   warnThresholdPct?: number;
@@ -76,6 +78,8 @@ export interface PluginOptions {
   showHeader?: boolean;
   showResetCountdown?: boolean;
   showPlanBadge?: boolean;
+  showPaceMarks?: boolean;
+  showSparkline?: boolean;
   alwaysOnTop?: boolean;
   startHidden?: boolean;
   positionPreset?: PositionPreset;
@@ -89,7 +93,7 @@ export interface PluginOptions {
 }
 
 export interface HelperConfig {
-  style: "glass" | "numbers";
+  style: HudStyle;
   opacity: number;
   refreshIntervalSec: number;
   warnThresholdPct: number;
@@ -100,6 +104,8 @@ export interface HelperConfig {
   showHeader: boolean;
   showResetCountdown: boolean;
   showPlanBadge: boolean;
+  showPaceMarks: boolean;
+  showSparkline: boolean;
   alwaysOnTop: boolean;
   startHidden: boolean;
   positionPreset: PositionPreset;
@@ -218,7 +224,13 @@ export function readPluginEntry(
 }
 
 export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdatedAt = 0): HelperConfig {
-  const style = options.style === "numbers" ? "numbers" : "glass";
+  const rawStyle = typeof options.style === "string" ? options.style.trim().toLowerCase() : "";
+  const style: HudStyle =
+    rawStyle === "numbers" || rawStyle === "minimal"
+      ? "numbers"
+      : rawStyle === "rings" || rawStyle === "ring"
+        ? "rings"
+        : "glass";
 
   let opacity = Number(options.opacity);
   if (!Number.isFinite(opacity) || opacity <= 0) opacity = 0.85;
@@ -257,6 +269,8 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
   const showHeader = options.showHeader !== false;
   const showResetCountdown = options.showResetCountdown !== false;
   const showPlanBadge = options.showPlanBadge !== false;
+  const showPaceMarks = options.showPaceMarks !== false;
+  const showSparkline = options.showSparkline !== false;
   const alwaysOnTop = options.alwaysOnTop !== false;
   const startHidden = options.startHidden === true;
   const positionPreset: PositionPreset = POSITION_PRESETS.includes(options.positionPreset as PositionPreset)
@@ -285,6 +299,8 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     showHeader,
     showResetCountdown,
     showPlanBadge,
+    showPaceMarks,
+    showSparkline,
     alwaysOnTop,
     startHidden,
     positionPreset,

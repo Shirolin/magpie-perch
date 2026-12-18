@@ -130,6 +130,8 @@ describe("config-sync & plugins.json lifecycle", () => {
       showHeader: true,
       showResetCountdown: true,
       showPlanBadge: true,
+      showPaceMarks: true,
+      showSparkline: true,
       alwaysOnTop: true,
       startHidden: false,
       positionPreset: "free",
@@ -141,20 +143,26 @@ describe("config-sync & plugins.json lifecycle", () => {
     });
 
     const custom = normalizeHelperConfig({
+      style: "rings",
       percentMode: "used",
       showHeader: false,
       showResetCountdown: false,
       showPlanBadge: false,
+      showPaceMarks: false,
+      showSparkline: false,
       alwaysOnTop: false,
       startHidden: true,
       positionPreset: "bottom-left",
       alertMode: "warn",
       accountsFollow: true,
     });
+    expect(custom.style).toBe("rings");
     expect(custom.percentMode).toBe("used");
     expect(custom.showHeader).toBe(false);
     expect(custom.showResetCountdown).toBe(false);
     expect(custom.showPlanBadge).toBe(false);
+    expect(custom.showPaceMarks).toBe(false);
+    expect(custom.showSparkline).toBe(false);
     expect(custom.alwaysOnTop).toBe(false);
     expect(custom.startHidden).toBe(true);
     expect(custom.positionPreset).toBe("bottom-left");

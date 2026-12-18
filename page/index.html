@@ -34,16 +34,38 @@
             <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
             <div class="mp-card">
               <div class="mp-row"><span>ChatGPT</span><span>52%</span></div>
-              <div class="mp-bar"><i class="fill-ok"></i></div>
+              <div class="mp-bar"><i class="fill-ok"></i><b class="mp-tick" style="left:60%"></b></div>
             </div>
             <div class="mp-card">
               <div class="mp-row"><span>Cursor</span><span>18%</span></div>
-              <div class="mp-bar"><i class="fill-warn"></i></div>
+              <div class="mp-bar"><i class="fill-warn"></i><b class="mp-tick" style="left:45%"></b></div>
             </div>
           </div>
           <div class="style-meta">
             <strong data-i18n="Glass">Glass</strong>
-            <span data-i18n="Windows 11 Acrylic cards, progress bars and reset countdowns">Windows 11 Acrylic cards, progress bars and reset countdowns</span>
+            <span data-i18n="Acrylic cards with pace-marked bars, reset countdowns and click-to-expand details">Acrylic cards with pace-marked bars, reset countdowns and click-to-expand details</span>
+          </div>
+        </label>
+
+        <label class="style-option" data-style="rings">
+          <input type="radio" name="style" value="rings">
+          <div class="mini-preview mini-rings" aria-hidden="true">
+            <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
+            <div class="mp-card mp-ring-card">
+              <div class="mp-ring-info">
+                <strong>ChatGPT</strong>
+                <span class="mp-ring-sub">↻ 2h15m</span>
+              </div>
+              <div class="mp-ring-set">
+                <span class="mp-ring ring-ok">55%</span>
+                <span class="mp-ring ring-warn">46%</span>
+              </div>
+            </div>
+            <div class="mp-spark"></div>
+          </div>
+          <div class="style-meta">
+            <strong data-i18n="Rings">Rings</strong>
+            <span data-i18n="Magpie-inspired horizontal ring cards with pace verdict and inline burn-down curve">Magpie-inspired horizontal ring cards with pace verdict and inline burn-down curve</span>
           </div>
         </label>
 
@@ -51,13 +73,13 @@
           <input type="radio" name="style" value="numbers">
           <div class="mini-preview mini-numbers" aria-hidden="true">
             <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
-            <div class="mp-num-row"><span>ChatGPT</span><strong class="c-ok">52% 90%</strong></div>
-            <div class="mp-num-row"><span>Cursor</span><strong class="c-warn">18% 79%</strong></div>
-            <div class="mp-num-row"><span>WorkBuddy</span><strong class="c-err">0%</strong></div>
+            <div class="mp-num-row"><span>ChatGPT</span><span class="mp-micro"><strong class="c-ok">52%</strong><i class="mp-uline u-ok"></i></span></div>
+            <div class="mp-num-row"><span>Cursor</span><span class="mp-micro"><strong class="c-warn">18%</strong><i class="mp-uline u-warn"></i></span></div>
+            <div class="mp-num-row"><span>WorkBuddy</span><span class="mp-micro"><strong class="c-err">0%</strong><i class="mp-uline u-err"></i></span></div>
           </div>
           <div class="style-meta">
             <strong data-i18n="Numbers">Numbers</strong>
-            <span data-i18n="Ultra-compact single-row list with account names and high-contrast remaining percentages">Ultra-compact single-row list with account names and high-contrast remaining percentages</span>
+            <span data-i18n="Ultra-compact single-row list with micro window labels and 2px pace underlines">Ultra-compact single-row list with micro window labels and 2px pace underlines</span>
           </div>
         </label>
       </div>
@@ -138,6 +160,28 @@
         </div>
         <label class="switch">
           <input id="show-plan" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="show-pace" data-i18n="Pace marks &amp; smart color">Pace marks &amp; smart color</label>
+          <span class="hint" data-i18n="Draws an even-pace tick on bars/rings, tints by burn rate, and warns with depletion ETA when burning fast">Draws an even-pace tick on bars/rings, tints by burn rate, and warns with depletion ETA when burning fast</span>
+        </div>
+        <label class="switch">
+          <input id="show-pace" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="show-sparkline" data-i18n="Inline burn-down curve">Inline burn-down curve</label>
+          <span class="hint" data-i18n="Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)">Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)</span>
+        </div>
+        <label class="switch">
+          <input id="show-sparkline" type="checkbox" checked>
           <span class="switch-track" aria-hidden="true"></span>
         </label>
       </div>

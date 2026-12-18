@@ -11,25 +11,27 @@ import (
 
 // Config holds declarative preferences written by the Magpie plugin shell/settings page.
 type Config struct {
-	Style              string   `json:"style"`              // "glass" | "numbers"
-	Opacity            float64  `json:"opacity"`            // 0.30..1.00 (controls glass tint/veil)
-	RefreshIntervalSec int      `json:"refreshIntervalSec"` // 0 = follow Magpie trayUsageEvery; else 10..300
-	WarnThresholdPct   int      `json:"warnThresholdPct"`   // 50..99, default 80
-	Port               int      `json:"port"`               // 0 = auto from Magpie settings.json
-	HiddenAccounts     []string `json:"hiddenAccounts"`     // list of StableKey / pin
-	AccountOrder       []string `json:"accountOrder"`       // optional ordered pins
-	PercentMode        string   `json:"percentMode"`        // "follow" | "remaining" | "used"
-	ShowHeader         bool     `json:"showHeader"`
-	ShowResetCountdown bool     `json:"showResetCountdown"`
-	ShowPlanBadge      bool     `json:"showPlanBadge"`
-	AlwaysOnTop        bool     `json:"alwaysOnTop"`
-	StartHidden        bool     `json:"startHidden"`
-	PositionPreset     string   `json:"positionPreset"` // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
-	AlertMode          string   `json:"alertMode"`      // "off" | "follow" | "warn" | "critical"
-	AccountsFollow     bool     `json:"accountsFollow"` // use Magpie panelUsageHidden / usageOrder
-	ProviderIconMode   string   `json:"providerIconMode"` // "logo" | "monogram" | "dot" | "off"
+	Style              string                  `json:"style"`              // "glass" | "rings" | "numbers"
+	Opacity            float64                 `json:"opacity"`            // 0.30..1.00 (controls glass tint/veil)
+	RefreshIntervalSec int                     `json:"refreshIntervalSec"` // 0 = follow Magpie trayUsageEvery; else 10..300
+	WarnThresholdPct   int                     `json:"warnThresholdPct"`   // 50..99, default 80
+	Port               int                     `json:"port"`               // 0 = auto from Magpie settings.json
+	HiddenAccounts     []string                `json:"hiddenAccounts"`     // list of StableKey / pin
+	AccountOrder       []string                `json:"accountOrder"`       // optional ordered pins
+	PercentMode        string                  `json:"percentMode"`        // "follow" | "remaining" | "used"
+	ShowHeader         bool                    `json:"showHeader"`
+	ShowResetCountdown bool                    `json:"showResetCountdown"`
+	ShowPlanBadge      bool                    `json:"showPlanBadge"`
+	ShowPaceMarks      bool                    `json:"showPaceMarks"`
+	ShowSparkline      bool                    `json:"showSparkline"`
+	AlwaysOnTop        bool                    `json:"alwaysOnTop"`
+	StartHidden        bool                    `json:"startHidden"`
+	PositionPreset     string                  `json:"positionPreset"` // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
+	AlertMode          string                  `json:"alertMode"`      // "off" | "follow" | "warn" | "critical"
+	AccountsFollow     bool                    `json:"accountsFollow"` // use Magpie panelUsageHidden / usageOrder
+	ProviderIconMode   string                  `json:"providerIconMode"` // "logo" | "monogram" | "dot" | "off"
 	ProviderLogos      map[string]ProviderLogo `json:"providerLogos,omitempty"`
-	UpdatedAt          int64    `json:"updatedAt,omitempty"`
+	UpdatedAt          int64                   `json:"updatedAt,omitempty"`
 }
 
 func DefaultConfig() Config {
@@ -43,6 +45,8 @@ func DefaultConfig() Config {
 		ShowHeader:         true,
 		ShowResetCountdown: true,
 		ShowPlanBadge:      true,
+		ShowPaceMarks:      true,
+		ShowSparkline:      true,
 		AlwaysOnTop:        true,
 		StartHidden:        false,
 		PositionPreset:     "free",
@@ -51,13 +55,19 @@ func DefaultConfig() Config {
 	}
 }
 
-func (c *Config) Normalize() {
-	switch strings.ToLower(strings.TrimSpace(c.Style)) {
+func normalizeStyleName(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "numbers", "minimal":
-		c.Style = "numbers"
+		return "numbers"
+	case "rings", "ring":
+		return "rings"
 	default:
-		c.Style = "glass"
+		return "glass"
 	}
+}
+
+func (c *Config) Normalize() {
+	c.Style = normalizeStyleName(c.Style)
 	if c.Opacity < 0.30 || c.Opacity > 1.0 {
 		if c.Opacity == 0 {
 			c.Opacity = 0.85
@@ -143,15 +153,18 @@ func PresetWindowPosition(preset string, winW, winH int, area Rect2D) (int, int,
 
 // WindowState holds helper-owned runtime state (window placement, lock, hide, local quick-overrides).
 type WindowState struct {
-	HasPosition     bool     `json:"hasPosition"`
-	X               int      `json:"x"`
-	Y               int      `json:"y"`
-	Locked          bool     `json:"locked"`
-	Hidden          bool     `json:"hidden"`
-	AppliedPreset   string   `json:"appliedPreset,omitempty"`
-	StyleOverride   string   `json:"styleOverride,omitempty"`
-	OpacityOverride *float64 `json:"opacityOverride,omitempty"`
-	OverrideAt      int64    `json:"overrideAt,omitempty"`
+	HasPosition       bool     `json:"hasPosition"`
+	X                 int      `json:"x"`
+	Y                 int      `json:"y"`
+	Locked            bool     `json:"locked"`
+	Hidden            bool     `json:"hidden"`
+	PrioritySort      bool     `json:"prioritySort,omitempty"`
+	ResetTimeAbsolute bool     `json:"resetTimeAbsolute,omitempty"`
+	AppliedPreset     string   `json:"appliedPreset,omitempty"`
+	StyleOverride     string   `json:"styleOverride,omitempty"`
+	PercentOverride   string   `json:"percentOverride,omitempty"`
+	OpacityOverride   *float64 `json:"opacityOverride,omitempty"`
+	OverrideAt        int64    `json:"overrideAt,omitempty"`
 }
 
 // Rect2D is a lightweight platform-independent screen rectangle for multi-monitor clamping.
@@ -240,12 +253,17 @@ func WriteJSONAtomic(path string, v any) error {
 // EffectiveStyle resolves style between declarative config and right-click local override (latest wins).
 func EffectiveStyle(cfg Config, st WindowState) string {
 	if st.StyleOverride != "" && st.OverrideAt >= cfg.UpdatedAt {
-		if st.StyleOverride == "numbers" {
-			return "numbers"
-		}
-		return "glass"
+		return normalizeStyleName(st.StyleOverride)
 	}
-	return cfg.Style
+	return normalizeStyleName(cfg.Style)
+}
+
+// EffectivePercentMode resolves remaining/used between declarative config, Magpie prefs, and quick HUD toggle.
+func EffectivePercentMode(cfg Config, st WindowState, prefs MagpiePrefs) string {
+	if (st.PercentOverride == "remaining" || st.PercentOverride == "used") && st.OverrideAt >= cfg.UpdatedAt {
+		return st.PercentOverride
+	}
+	return ResolvePercentMode(cfg.PercentMode, prefs)
 }
 
 // EffectiveOpacity resolves opacity between declarative config and right-click local override (latest wins).

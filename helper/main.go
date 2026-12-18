@@ -42,6 +42,8 @@ type perchApp struct {
 	alertStates    map[string]bool
 	magpiePrefs    MagpiePrefs
 	iconSet        *ProviderIconSet
+	history        *HistoryStore
+	expandedPin    string
 
 	modelSig    *ui.Signal[RenderModel]
 	win         *mygo.Window
@@ -72,17 +74,21 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 	}
 
 	cfg, digest, _ := LoadConfig(configPath)
-	if styleFlag == "glass" || styleFlag == "numbers" {
+	if styleFlag == "glass" || styleFlag == "rings" || styleFlag == "numbers" {
 		cfg.Style = styleFlag
 	}
 	st := LoadWindowState(filepath.Join(stateDir, "state.json"))
-	if styleFlag == "glass" || styleFlag == "numbers" {
+	if styleFlag == "glass" || styleFlag == "rings" || styleFlag == "numbers" {
 		st.StyleOverride = ""
 	}
 
 	port := resolvePort(portFlag, cfg.Port)
 	logger := NewRequestLogger(logPath)
 	prefs := LoadMagpiePrefs(os.Getenv, os.UserHomeDir)
+	historyPath := filepath.Join(stateDir, "history.json")
+	if fixturePath != "" {
+		historyPath = "" // keep fixture runs hermetic without touching real history
+	}
 
 	a := &perchApp{
 		stateDir:       stateDir,
@@ -97,6 +103,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		cfgDigest:      digest,
 		magpiePrefs:    prefs,
 		iconSet:        newProviderIconSet(cfg.ProviderIconMode, cfg.ProviderLogos),
+		history:        NewHistoryStore(historyPath),
 		winState:       st,
 		activePort:     port,
 		client:         NewQuotasClient(port, logger),
@@ -137,17 +144,25 @@ func (a *perchApp) visibleAccountsLocked() []AccountQuota {
 
 func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 	visible := a.visibleAccountsLocked()
+	if a.winState.PrioritySort {
+		visible = SortAccountsByPriority(visible, now, a.cfg.WarnThresholdPct)
+	}
 	prefs := AccountPrefsFromConfig(a.cfg)
 	return RenderModel{
 		Style:              EffectiveStyle(a.cfg, a.winState),
 		Opacity:            EffectiveOpacity(a.cfg, a.winState),
 		WarnThresholdPct:   a.cfg.WarnThresholdPct,
-		PercentMode:        ResolvePercentMode(a.cfg.PercentMode, a.magpiePrefs),
+		PercentMode:        EffectivePercentMode(a.cfg, a.winState, a.magpiePrefs),
 		Lang:               resolvedPrefsLang(a.magpiePrefs),
 		Accent:             a.magpiePrefs.Accent,
 		ShowHeader:         a.cfg.ShowHeader,
 		ShowResetCountdown: a.cfg.ShowResetCountdown,
 		ShowPlanBadge:      a.cfg.ShowPlanBadge,
+		ShowPaceMarks:      a.cfg.ShowPaceMarks,
+		ShowSparkline:      a.cfg.ShowSparkline,
+		PrioritySort:       a.winState.PrioritySort,
+		ResetTimeAbsolute:  a.winState.ResetTimeAbsolute,
+		ExpandedPin:        a.expandedPin,
 		Locked:             a.winState.Locked,
 		Connected:          a.connected,
 		Refreshing:         a.refreshing,
@@ -155,6 +170,7 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 		UpdatedAt:          a.updatedAt,
 		Now:                now,
 		Accounts:           visible,
+		History:            a.history.Snapshot(),
 		ProviderIconMode:   a.cfg.ProviderIconMode,
 		ProviderIcons:      a.iconSet,
 		AccountsFollow:     a.cfg.AccountsFollow,
@@ -314,13 +330,18 @@ func (a *perchApp) createWindow() {
 	}
 
 	cb := uiCallbacks{
-		OnRefresh:       a.triggerManualRefresh,
-		OnToggleStyle:   a.toggleStyle,
-		OnSetOpacity:    a.setLocalOpacity,
-		OnToggleLock:    a.toggleLock,
-		OnHide:          a.hideWindow,
-		OnQuit:          a.shutdown,
-		OnAccountAction: a.handleAccountAction,
+		OnRefresh:           a.triggerManualRefresh,
+		OnSetStyle:          a.setStyle,
+		OnToggleStyle:       a.toggleStyle,
+		OnSetOpacity:        a.setLocalOpacity,
+		OnTogglePercentMode: a.togglePercentMode,
+		OnTogglePriority:    a.togglePrioritySort,
+		OnToggleResetTime:   a.toggleResetTimeMode,
+		OnToggleExpand:      a.toggleExpandAccount,
+		OnToggleLock:        a.toggleLock,
+		OnHide:              a.hideWindow,
+		OnQuit:              a.shutdown,
+		OnAccountAction:     a.handleAccountAction,
 	}
 
 	opts := mygo.WindowOptions{
@@ -388,6 +409,12 @@ func (a *perchApp) rebuildTrayMenu() {
 
 	var sig strings.Builder
 	sig.WriteString(m.Lang)
+	sig.WriteString("|s:" + m.Style)
+	if m.PrioritySort {
+		sig.WriteString("|p1")
+	} else {
+		sig.WriteString("|p0")
+	}
 	if visible {
 		sig.WriteString("|1")
 	} else {
@@ -425,9 +452,35 @@ func (a *perchApp) rebuildTrayMenu() {
 		Label: tr(m.Lang, "立即刷新", "Refresh now"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.triggerManualRefresh() },
 	}
+	styleSub := []*mygo.MenuItem{
+		{
+			Label:   tr(m.Lang, "玻璃卡片（步调进度条）", "Glass (pace bars)"),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: m.Style == "glass",
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("glass") },
+		},
+		{
+			Label:   tr(m.Lang, "紧凑圆环（Magpie 风格）", "Rings (Magpie style)"),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: m.Style == "rings",
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("rings") },
+		},
+		{
+			Label:   tr(m.Lang, "极简微仪表（超紧凑）", "Numbers (micro meters)"),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: m.Style == "numbers",
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("numbers") },
+		},
+	}
 	styleItem := &mygo.MenuItem{
-		Label: tr(m.Lang, "切换样式 (玻璃 / 数值)", "Switch style (Glass / Numbers)"),
-		Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleStyle() },
+		Label:   tr(m.Lang, "外观样式", "Style"),
+		Submenu: styleSub,
+	}
+	prioItem := &mygo.MenuItem{
+		Label:   tr(m.Lang, "优先关注排序", "Priority sort"),
+		Type:    mygo.MenuItemCheckbox,
+		Checked: m.PrioritySort,
+		Click:   func(*mygo.MenuItem, *mygo.Window) { a.togglePrioritySort() },
 	}
 	quit := &mygo.MenuItem{
 		Label: tr(m.Lang, "退出", "Quit"),
@@ -478,6 +531,7 @@ func (a *perchApp) rebuildTrayMenu() {
 		toggle,
 		refresh,
 		styleItem,
+		prioItem,
 		mygo.Separator(),
 		{
 			Label:   tr(m.Lang, "账号显隐与排序", "Accounts & order"),
@@ -534,16 +588,72 @@ func (a *perchApp) toggleVisible() {
 	}
 }
 
+func (a *perchApp) setStyle(style string) {
+	next := normalizeStyleName(style)
+	a.mu.Lock()
+	a.winState.StyleOverride = next
+	a.winState.OverrideAt = time.Now().UnixMilli()
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(true)
+}
+
 func (a *perchApp) toggleStyle() {
 	a.mu.Lock()
 	cur := EffectiveStyle(a.cfg, a.winState)
-	next := "numbers"
-	if cur == "numbers" {
+	var next string
+	switch cur {
+	case "glass":
+		next = "rings"
+	case "rings":
+		next = "numbers"
+	default:
 		next = "glass"
 	}
 	a.winState.StyleOverride = next
 	a.winState.OverrideAt = time.Now().UnixMilli()
 	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(true)
+}
+
+func (a *perchApp) togglePercentMode() {
+	a.mu.Lock()
+	cur := EffectivePercentMode(a.cfg, a.winState, a.magpiePrefs)
+	next := "used"
+	if cur == "used" {
+		next = "remaining"
+	}
+	a.winState.PercentOverride = next
+	a.winState.OverrideAt = time.Now().UnixMilli()
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(false)
+}
+
+func (a *perchApp) togglePrioritySort() {
+	a.mu.Lock()
+	a.winState.PrioritySort = !a.winState.PrioritySort
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(true)
+}
+
+func (a *perchApp) toggleResetTimeMode() {
+	a.mu.Lock()
+	a.winState.ResetTimeAbsolute = !a.winState.ResetTimeAbsolute
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(false)
+}
+
+func (a *perchApp) toggleExpandAccount(pin string) {
+	a.mu.Lock()
+	if a.expandedPin == pin {
+		a.expandedPin = ""
+	} else {
+		a.expandedPin = pin
+	}
 	a.mu.Unlock()
 	a.pushModel(true)
 }
@@ -596,13 +706,15 @@ func (a *perchApp) doFetch(live bool) {
 		if err == nil {
 			var env quotasEnvelope
 			if json.Unmarshal(raw, &env) == nil {
+				now := time.Now()
 				a.mu.Lock()
 				a.rawAccounts = env.Data
 				a.connected = true
 				a.refreshing = false
-				a.updatedAt = time.Now()
+				a.updatedAt = now
 				a.mu.Unlock()
-				_ = WriteJSONAtomic(a.indexPath, BuildSanitizedIndex(env.Data, time.Now()))
+				a.history.Record(env.Data, now)
+				_ = WriteJSONAtomic(a.indexPath, BuildSanitizedIndex(env.Data, now))
 				a.pushModel(true)
 				return
 			}
@@ -670,6 +782,8 @@ func (a *perchApp) doFetch(live bool) {
 	}
 	a.mu.Unlock()
 
+	a.history.Record(data, now)
+	a.history.FlushIfDue(now, historyMinFlushGap)
 	_ = WriteJSONAtomic(a.indexPath, BuildSanitizedIndex(data, now))
 	a.pushModel(wasOffline || prevCount != len(data))
 	a.evaluateAlerts(data)
@@ -719,7 +833,7 @@ func (a *perchApp) reloadConfigIfChanged() {
 		a.mu.Unlock()
 		return
 	}
-	if a.styleFlag == "glass" || a.styleFlag == "numbers" {
+	if a.styleFlag == "glass" || a.styleFlag == "rings" || a.styleFlag == "numbers" {
 		cfg.Style = a.styleFlag
 	}
 	oldCfg := a.cfg
@@ -909,6 +1023,7 @@ func (a *perchApp) shutdown() {
 		return
 	}
 	a.cancel()
+	a.history.Flush()
 	mygo.RunOnMain(func() {
 		if a.tray != nil {
 			a.tray.Destroy()
@@ -926,7 +1041,8 @@ func main() {
 	logPath := flag.String("log-requests", "", "path to JSONL HTTP request log")
 	fixturePath := flag.String("fixture", "", "offline quotas fixture JSON path")
 	portFlag := flag.Int("port", 0, "override Magpie gateway port")
-	styleFlag := flag.String("style", "", "override initial style: glass | numbers")
+	styleFlag := flag.String("style", "", "override initial style: glass | rings | numbers")
+	expandFlag := flag.String("expand", "", "optional account pin to start expanded (or 'first')")
 	stdinEOFExit := flag.Bool("stdin-eof-exit", false, "exit gracefully when stdin closes (used by plugin shell)")
 	probeOut := flag.String("probe-out", "", "optional diagnostic Win32 probe output JSON path")
 	captureOut := flag.String("capture-out", "", "optional CapturePage PNG output path")
@@ -961,6 +1077,7 @@ func main() {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		app.quitting.Store(true)
 		app.cancel()
+		app.history.Flush()
 	})
 
 	mygo.App.WhenReady(func() {
@@ -1035,6 +1152,22 @@ func main() {
 					}
 				}
 				app.shutdown()
+			}()
+		}
+
+		if *expandFlag != "" {
+			exp := strings.TrimSpace(*expandFlag)
+			go func() {
+				time.Sleep(550 * time.Millisecond)
+				app.mu.Lock()
+				vis := app.visibleAccountsLocked()
+				if exp == "first" && len(vis) > 0 {
+					app.expandedPin = vis[0].StableKey()
+				} else {
+					app.expandedPin = exp
+				}
+				app.mu.Unlock()
+				app.pushModel(true)
 			}()
 		}
 
