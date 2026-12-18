@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -499,5 +500,190 @@ func TestEvaluateQuotaAlerts(t *testing.T) {
 	hidden[0].Windows[0].Remaining = 5
 	if _, alerts = EvaluateQuotaAlerts(state, hidden, []string{"qoder/d4"}, 80, "warn", "zh"); len(alerts) != 0 {
 		t.Fatalf("hidden account must not alert: %#v", alerts)
+	}
+}
+
+func TestApplyAccountPrefsFollowSnapshotAndNoOps(t *testing.T) {
+	accounts := []AccountQuota{
+		{Provider: "cursor", Pin: "cursor/demo-1", Name: "Cursor"},
+		{Provider: "codex", Pin: "codex/demo-1", Name: "ChatGPT"},
+		{Provider: "openrouter", Pin: "openrouter/demo-1", Name: "OpenRouter"},
+		{Provider: "qoder", Pin: "qoder/demo-1", Name: "Qoder"},
+	}
+	followHidden := []string{"openrouter"}
+	followOrder := []string{"codex", "cursor"}
+
+	follow := AccountPrefs{Follow: true}
+
+	// No-op edits keep Follow on: hiding an already hidden account, showing a visible one,
+	// moving the first account up, and setting follow on when already on.
+	if next, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionHide, Key: "openrouter/demo-1"}, accounts, followHidden, followOrder); ok {
+		t.Fatalf("hiding a follow-hidden account must be a no-op, got %+v", next)
+	}
+	if next, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionShow, Key: "codex/demo-1"}, accounts, followHidden, followOrder); ok {
+		t.Fatalf("showing a visible account must be a no-op, got %+v", next)
+	}
+	if next, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionMoveUp, Key: "codex/demo-1"}, accounts, followHidden, followOrder); ok {
+		t.Fatalf("moving the first account up must be a no-op, got %+v", next)
+	}
+	if next, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionFollowOn}, accounts, followHidden, followOrder); ok || !next.Follow {
+		t.Fatalf("follow-on while following must be a no-op, got ok=%v %+v", ok, next)
+	}
+
+	// Hiding a follow-visible account snapshots the effective layout and turns Follow off.
+	next, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionHide, Key: "qoder/demo-1"}, accounts, followHidden, followOrder)
+	if !ok || next.Follow {
+		t.Fatalf("hide must unfollow: ok=%v prefs=%+v", ok, next)
+	}
+	if strings.Join(next.Hidden, ",") != "openrouter/demo-1,qoder/demo-1" {
+		t.Fatalf("snapshot hidden mismatch: %v", next.Hidden)
+	}
+	if strings.Join(next.Order, ",") != "codex/demo-1,cursor/demo-1,qoder/demo-1,openrouter/demo-1" {
+		t.Fatalf("snapshot order mismatch: %v", next.Order)
+	}
+	vis := rawKeys(FilterAndSortAccounts(accounts, next.Hidden, next.Order))
+	if strings.Join(vis, ",") != "codex/demo-1,cursor/demo-1" {
+		t.Fatalf("visible after hide mismatch: %v", vis)
+	}
+
+	// Moving down in follow mode unfollows and swaps only the visible order, keeping hidden tail.
+	moved, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionMoveDown, Key: "codex/demo-1"}, accounts, followHidden, followOrder)
+	if !ok || moved.Follow {
+		t.Fatalf("move must unfollow: ok=%v prefs=%+v", ok, moved)
+	}
+	if strings.Join(moved.Order, ",") != "cursor/demo-1,codex/demo-1,qoder/demo-1,openrouter/demo-1" {
+		t.Fatalf("move order mismatch: %v", moved.Order)
+	}
+	if strings.Join(moved.Hidden, ",") != "openrouter/demo-1" {
+		t.Fatalf("move hidden mismatch: %v", moved.Hidden)
+	}
+	if vis := rawKeys(FilterAndSortAccounts(accounts, moved.Hidden, moved.Order)); strings.Join(vis, ",") != "cursor/demo-1,codex/demo-1,qoder/demo-1" {
+		t.Fatalf("visible after move mismatch: %v", vis)
+	}
+
+	// Showing a hidden account while following snapshots then reveals it.
+	shown, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionShow, Key: "openrouter/demo-1"}, accounts, followHidden, followOrder)
+	if !ok || shown.Follow || len(shown.Hidden) != 0 {
+		t.Fatalf("show must unfollow and clear hidden: ok=%v prefs=%+v", ok, shown)
+	}
+	vis = rawKeys(FilterAndSortAccounts(accounts, shown.Hidden, shown.Order))
+	if vis[len(vis)-1] != "openrouter/demo-1" || len(vis) != 4 {
+		t.Fatalf("shown account should appear after visible ones, got %v", vis)
+	}
+
+	// Show all snapshots follow hidden providers.
+	all, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionShowAll}, accounts, followHidden, followOrder)
+	if !ok || all.Follow || len(all.Hidden) != 0 {
+		t.Fatalf("show-all must unfollow and clear hidden: ok=%v prefs=%+v", ok, all)
+	}
+	if len(FilterAndSortAccounts(accounts, all.Hidden, all.Order)) != 4 {
+		t.Fatalf("show-all should show every account")
+	}
+
+	// Reset order clears the manual order; under follow it unfollows only when it changes the order.
+	reset, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionResetOrder}, accounts, followHidden, followOrder)
+	if !ok || reset.Follow || len(reset.Order) != 0 {
+		t.Fatalf("reset-order under reordered follow must unfollow: ok=%v prefs=%+v", ok, reset)
+	}
+	if vis := rawKeys(FilterAndSortAccounts(accounts, reset.Hidden, reset.Order)); strings.Join(vis, ",") != "cursor/demo-1,codex/demo-1,qoder/demo-1" {
+		t.Fatalf("raw order after reset mismatch: %v", vis)
+	}
+	if _, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionResetOrder}, accounts, followHidden, nil); ok {
+		t.Fatalf("reset-order with raw follow order must be a no-op")
+	}
+	if _, ok := ApplyAccountPrefs(AccountPrefs{Follow: false}, AccountAction{Kind: actionResetOrder}, accounts, nil, nil); ok {
+		t.Fatalf("reset-order with empty manual order must be a no-op")
+	}
+
+	// Follow off snapshots follow layout; follow on flips back without touching manual lists.
+	off, ok := ApplyAccountPrefs(follow, AccountAction{Kind: actionFollowOff}, accounts, followHidden, followOrder)
+	if !ok || off.Follow {
+		t.Fatalf("follow-off must snapshot: ok=%v prefs=%+v", ok, off)
+	}
+	if strings.Join(off.Hidden, ",") != "openrouter/demo-1" {
+		t.Fatalf("follow-off hidden mismatch: %v", off.Hidden)
+	}
+	on, ok := ApplyAccountPrefs(off, AccountAction{Kind: actionFollowOn}, accounts, followHidden, followOrder)
+	if !ok || !on.Follow {
+		t.Fatalf("follow-on must enable follow: ok=%v prefs=%+v", ok, on)
+	}
+	if len(on.Hidden) != 1 || on.Hidden[0] != "openrouter/demo-1" {
+		t.Fatalf("manual lists should be preserved while following: %+v", on)
+	}
+
+	// Menu entries list visible accounts in effective order first, then hidden.
+	entries := BuildAccountMenuEntries(accounts, follow, followHidden, followOrder)
+	got := make([]string, 0, len(entries))
+	for _, e := range entries {
+		mark := "-"
+		if e.Visible {
+			mark = "+"
+		}
+		got = append(got, mark+e.Key)
+	}
+	if strings.Join(got, ",") != "+codex/demo-1,+cursor/demo-1,+qoder/demo-1,-openrouter/demo-1" {
+		t.Fatalf("menu entries mismatch: %v", got)
+	}
+}
+
+func TestProviderIconNormalizationAndDecode(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>`)
+	svgLogo := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
+	pngLogo := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+	logos := normalizeProviderLogos(map[string]ProviderLogo{
+		"Codex":   {Src: svgLogo, Mono: true},
+		"cursor":  {Src: pngLogo},
+		"evil":    {Src: "javascript:alert(1)"},
+		"bad key": {Src: svgLogo},
+		"empty":   {},
+	})
+	if len(logos) != 2 || !logos["codex"].Mono || logos["cursor"].Mono {
+		t.Fatalf("unexpected normalized logos: %+v", logos)
+	}
+	if normalizeProviderLogos(map[string]ProviderLogo{"big": {Src: "data:image/png;base64," + strings.Repeat("A", maxProviderLogoChars+1)}}) != nil {
+		t.Fatalf("oversized logo must be dropped")
+	}
+
+	if normalizeIconMode("MONOGRAM") != "monogram" || normalizeIconMode("bogus") != "logo" || normalizeIconMode("") != "logo" {
+		t.Fatalf("icon mode normalization mismatch")
+	}
+	if providerInitial("codex") != "C" || providerInitial("") != "?" {
+		t.Fatalf("initial mismatch")
+	}
+
+	asset, ok := decodeProviderIcon(ProviderLogo{Src: svgLogo, Mono: true})
+	if !ok || asset.svg == nil || !asset.mono || asset.bitmap != nil {
+		t.Fatalf("svg decode failed: ok=%v asset=%+v", ok, asset)
+	}
+	asset, ok = decodeProviderIcon(ProviderLogo{Src: pngLogo})
+	if !ok || asset.bitmap == nil || asset.svg != nil {
+		t.Fatalf("png decode failed: ok=%v asset=%+v", ok, asset)
+	}
+	if _, ok := decodeProviderIcon(ProviderLogo{Src: "data:image/svg+xml;base64,!!!notbase64"}); ok {
+		t.Fatalf("invalid base64 must fail")
+	}
+	if _, ok := decodeProviderIcon(ProviderLogo{Src: "data:image/webp;base64,AAAA"}); ok {
+		t.Fatalf("unsupported image type must fail")
+	}
+
+	set := newProviderIconSet("logo", map[string]ProviderLogo{"codex": {Src: svgLogo, Mono: true}, "cursor": {Src: pngLogo}})
+	if len(set.assets) != 2 {
+		t.Fatalf("icon set should decode both logos, got %d", len(set.assets))
+	}
+	window := newProviderIconSet("dot", map[string]ProviderLogo{"codex": {Src: svgLogo}})
+	if len(window.assets) != 0 {
+		t.Fatalf("non-logo modes should not parse logos")
+	}
+
+	cfg := DefaultConfig()
+	if cfg.ProviderIconMode != "logo" {
+		t.Fatalf("default icon mode should be logo, got %q", cfg.ProviderIconMode)
+	}
+	cfg.ProviderIconMode = "bogus"
+	cfg.ProviderLogos = map[string]ProviderLogo{"evil": {Src: "x"}}
+	cfg.Normalize()
+	if cfg.ProviderIconMode != "logo" || cfg.ProviderLogos != nil {
+		t.Fatalf("config normalize should clean icon fields: %+v", cfg)
 	}
 }

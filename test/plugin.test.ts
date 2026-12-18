@@ -1,15 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import * as entryModule from "../index.ts";
 import {
   matchesPluginSpec,
   normalizeHelperConfig,
+  patchPluginOptions,
   readPluginEntry,
   syncKnownAccountsToPluginsJson,
 } from "../src/config-sync.ts";
-import { RestartGuard, stageHelperBinary } from "../src/supervisor.ts";
+import { HelperSupervisor, RestartGuard, stageHelperBinary } from "../src/supervisor.ts";
 
 const PLUGIN_ROOT = resolve(import.meta.dir, "..");
 
@@ -29,6 +32,7 @@ describe("Magpie plugin contract", () => {
     expect(pkg.scripts?.postinstall).toBeUndefined();
     expect(pkg.scripts?.install).toBeUndefined();
     expect(pkg.files).toContain("bin/magpie-perch-win32-x64.exe");
+    expect(pkg.magpie?.permissions).toContain("providers:list");
   });
 
   test("sandboxed settings page obeys Magpie CSP (no inline scripts, no fetch, no web storage)", () => {
@@ -131,6 +135,8 @@ describe("config-sync & plugins.json lifecycle", () => {
       positionPreset: "free",
       alertMode: "follow",
       accountsFollow: false,
+      providerIconMode: "logo",
+      providerLogos: {},
       updatedAt: 12345,
     });
 
@@ -171,6 +177,37 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(bogus.alertMode).toBe("follow");
     expect(bogus.showHeader).toBe(true);
     expect(bogus.alwaysOnTop).toBe(true);
+    expect(bogus.providerIconMode).toBe("logo");
+    expect(bogus.providerLogos).toEqual({});
+  });
+
+  test("provider icon settings are sanitized and size-capped", () => {
+    const svg = "data:image/svg+xml;base64,PHN2Zy8+";
+    const cfg = normalizeHelperConfig({
+      providerIconMode: "monogram",
+      providerLogos: {
+        Codex: { src: svg, mono: true },
+        cursor: { src: "data:image/png;base64,AAAA" },
+        evil: { src: "javascript:alert(1)" },
+        "bad key": { src: svg },
+        empty: { src: "" },
+      },
+    });
+    expect(cfg.providerIconMode).toBe("monogram");
+    expect(Object.keys(cfg.providerLogos).sort()).toEqual(["codex", "cursor"]);
+    expect(cfg.providerLogos.codex).toEqual({ src: svg, mono: true });
+    expect(cfg.providerLogos.cursor).toEqual({ src: "data:image/png;base64,AAAA" });
+
+    const bogusMode = normalizeHelperConfig({ providerIconMode: "emoji" as never });
+    expect(bogusMode.providerIconMode).toBe("logo");
+
+    const oversized = normalizeHelperConfig({
+      providerLogos: {
+        big: { src: "data:image/png;base64," + "A".repeat(300 * 1024) },
+        small: { src: svg },
+      },
+    });
+    expect(Object.keys(oversized.providerLogos)).toEqual(["small"]);
   });
 
   test("syncKnownAccountsToPluginsJson updates only when changed and preserves other plugins", () => {
@@ -205,6 +242,53 @@ describe("config-sync & plugins.json lifecycle", () => {
       expect(saved.plugins[1].options.style).toBe("glass");
       expect(saved.plugins[1].options.knownAccounts).toHaveLength(1);
       expect(saved.plugins[1].options.knownAccounts[0].pin).toBe("codex/demo-1");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("patchPluginOptions merges helper quick-action patches and ignores unknown fields", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "perch-patch-"));
+    try {
+      const env = { XDG_CONFIG_HOME: tmp } as NodeJS.ProcessEnv;
+      const magpieDir = join(tmp, "magpie");
+      mkdirSync(magpieDir, { recursive: true });
+      const pluginsPath = join(magpieDir, "plugins.json");
+      writeFileSync(pluginsPath, JSON.stringify({
+        plugins: [
+          { spec: "other-plugin", options: { keep: true } },
+          {
+            spec: PLUGIN_ROOT,
+            options: {
+              style: "numbers",
+              providerIconMode: "logo",
+              providerLogos: { codex: { src: "data:image/svg+xml;base64,PHN2Zy8+" } },
+              accountsFollow: true,
+            },
+          },
+        ],
+      }));
+
+      expect(patchPluginOptions(PLUGIN_ROOT, {
+        accountsFollow: false,
+        hiddenAccounts: ["openrouter/demo-1", "", 42],
+        accountOrder: ["codex/demo-1"],
+        updatedAt: 123456789,
+        style: "glass", // not in the allow-list
+      }, env)).toBe(true);
+
+      const saved = JSON.parse(readFileSync(pluginsPath, "utf8"));
+      expect(saved.plugins[0]).toEqual({ spec: "other-plugin", options: { keep: true } });
+      const opts = saved.plugins[1].options;
+      expect(opts.style).toBe("numbers");
+      expect(opts.providerLogos.codex.src).toBe("data:image/svg+xml;base64,PHN2Zy8+");
+      expect(opts.accountsFollow).toBe(false);
+      expect(opts.hiddenAccounts).toEqual(["openrouter/demo-1"]);
+      expect(opts.accountOrder).toEqual(["codex/demo-1"]);
+      expect(opts.updatedAt).toBe(123456789);
+
+      expect(patchPluginOptions(PLUGIN_ROOT, { nothing: true }, env)).toBe(false);
+      expect(patchPluginOptions(PLUGIN_ROOT, null, env)).toBe(false);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -246,6 +330,73 @@ describe("RestartGuard & binary staging", () => {
       expect(readFileSync(staged, "utf8")).toBe("fake-pe-binary-content");
       expect(existsSync(join(stateDir, "bin", "magpie-perch-oldhash000000.exe"))).toBe(false);
     } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("HelperSupervisor quick-action patches", () => {
+  test("applies options-patch lines from helper stdout into plugins.json and config.json", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "perch-supervisor-"));
+    const pluginRoot = join(tmp, "plugin");
+    const stateDir = join(tmp, "state");
+    const magpieDir = join(tmp, "magpie");
+    mkdirSync(join(pluginRoot, "bin"), { recursive: true });
+    mkdirSync(magpieDir, { recursive: true });
+    writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe");
+    const pluginsPath = join(magpieDir, "plugins.json");
+    writeFileSync(pluginsPath, JSON.stringify({
+      plugins: [{
+        spec: pluginRoot,
+        options: { style: "glass", accountsFollow: true, hiddenAccounts: [], accountOrder: [] },
+      }],
+    }));
+
+    const child: any = new EventEmitter();
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.exitCode = null;
+    child.killed = false;
+    child.kill = () => {
+      child.killed = true;
+    };
+
+    const env = { XDG_CONFIG_HOME: tmp, MAGPIE_PERCH_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
+    const supervisor = new HelperSupervisor({
+      pluginRoot,
+      env,
+      startupDelayMs: 0,
+      pollIntervalMs: 60_000,
+      spawnFn: (() => child) as any,
+    });
+
+    try {
+      supervisor.start();
+      await new Promise((r) => setTimeout(r, 30));
+
+      const patch = {
+        accountsFollow: false,
+        hiddenAccounts: ["openrouter/demo-1"],
+        accountOrder: ["cursor/demo-1", "codex/demo-1"],
+        updatedAt: 777000,
+      };
+      child.stdout.write(JSON.stringify({ type: "options-patch", patch }) + "\n");
+      await new Promise((r) => setTimeout(r, 30));
+
+      const savedPlugins = JSON.parse(readFileSync(pluginsPath, "utf8"));
+      const opts = savedPlugins.plugins[0].options;
+      expect(opts.accountsFollow).toBe(false);
+      expect(opts.hiddenAccounts).toEqual(["openrouter/demo-1"]);
+      expect(opts.accountOrder).toEqual(["cursor/demo-1", "codex/demo-1"]);
+
+      const helperCfg = JSON.parse(readFileSync(join(stateDir, "config.json"), "utf8"));
+      expect(helperCfg.accountsFollow).toBe(false);
+      expect(helperCfg.hiddenAccounts).toEqual(["openrouter/demo-1"]);
+      expect(helperCfg.accountOrder).toEqual(["cursor/demo-1", "codex/demo-1"]);
+      expect(helperCfg.providerIconMode).toBe("logo");
+    } finally {
+      supervisor.stop();
       rmSync(tmp, { recursive: true, force: true });
     }
   });

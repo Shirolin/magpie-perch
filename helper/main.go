@@ -41,18 +41,17 @@ type perchApp struct {
 	lastConnLogged *bool
 	alertStates    map[string]bool
 	magpiePrefs    MagpiePrefs
+	iconSet        *ProviderIconSet
 
 	modelSig    *ui.Signal[RenderModel]
 	win         *mygo.Window
 	tray        *mygo.Tray
-	trayToggle  *mygo.MenuItem
-	trayRefresh *mygo.MenuItem
-	trayStyle   *mygo.MenuItem
-	trayQuit    *mygo.MenuItem
+	trayMenuSig string
 	suppressMv  atomic.Bool
 	quitting    atomic.Bool
 	moveTimer   *time.Timer
 	moveMu      sync.Mutex
+	stdoutMu    sync.Mutex
 
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -97,6 +96,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		cfg:            cfg,
 		cfgDigest:      digest,
 		magpiePrefs:    prefs,
+		iconSet:        newProviderIconSet(cfg.ProviderIconMode, cfg.ProviderLogos),
 		winState:       st,
 		activePort:     port,
 		client:         NewQuotasClient(port, logger),
@@ -130,6 +130,7 @@ func (a *perchApp) visibleAccountsLocked() []AccountQuota {
 
 func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 	visible := a.visibleAccountsLocked()
+	prefs := AccountPrefsFromConfig(a.cfg)
 	return RenderModel{
 		Style:              EffectiveStyle(a.cfg, a.winState),
 		Opacity:            EffectiveOpacity(a.cfg, a.winState),
@@ -147,7 +148,51 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 		UpdatedAt:          a.updatedAt,
 		Now:                now,
 		Accounts:           visible,
+		ProviderIconMode:   a.cfg.ProviderIconMode,
+		ProviderIcons:      a.iconSet,
+		AccountsFollow:     a.cfg.AccountsFollow,
+		AccountEntries:     BuildAccountMenuEntries(a.rawAccounts, prefs, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder),
 	}
+}
+
+type helperOptionsPatch struct {
+	AccountsFollow bool     `json:"accountsFollow"`
+	HiddenAccounts []string `json:"hiddenAccounts"`
+	AccountOrder   []string `json:"accountOrder"`
+	UpdatedAt      int64    `json:"updatedAt"`
+}
+
+type helperMessage struct {
+	Type  string              `json:"type"`
+	Patch helperOptionsPatch `json:"patch"`
+}
+
+// emitOptionsPatch reports a locally applied quick action to the Bun supervisor,
+// which owns writes to Magpie's plugins.json.
+func (a *perchApp) emitOptionsPatch(patch helperOptionsPatch) {
+	a.stdoutMu.Lock()
+	defer a.stdoutMu.Unlock()
+	enc := json.NewEncoder(os.Stdout)
+	_ = enc.Encode(helperMessage{Type: "options-patch", Patch: patch})
+}
+
+func (a *perchApp) handleAccountAction(action AccountAction) {
+	a.mu.Lock()
+	changed := ApplyActionToConfig(&a.cfg, action, a.rawAccounts, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
+	if !changed {
+		a.mu.Unlock()
+		return
+	}
+	a.cfg.UpdatedAt = time.Now().UnixMilli()
+	patch := helperOptionsPatch{
+		AccountsFollow: a.cfg.AccountsFollow,
+		HiddenAccounts: nonNilStrings(append([]string(nil), a.cfg.HiddenAccounts...)),
+		AccountOrder:   nonNilStrings(append([]string(nil), a.cfg.AccountOrder...)),
+		UpdatedAt:      a.cfg.UpdatedAt,
+	}
+	a.mu.Unlock()
+	a.emitOptionsPatch(patch)
+	a.pushModel(true)
 }
 
 func (a *perchApp) pushModel(resize bool) {
@@ -160,6 +205,7 @@ func (a *perchApp) pushModel(resize bool) {
 		if a.tray != nil {
 			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now, m.Lang))
 		}
+		a.rebuildTrayMenu()
 		if resize && a.win != nil && !a.win.IsDestroyed() {
 			w, h := ComputeWindowSize(m)
 			cur := a.win.Bounds()
@@ -261,12 +307,13 @@ func (a *perchApp) createWindow() {
 	}
 
 	cb := uiCallbacks{
-		OnRefresh:     a.triggerManualRefresh,
-		OnToggleStyle: a.toggleStyle,
-		OnSetOpacity:  a.setLocalOpacity,
-		OnToggleLock:  a.toggleLock,
-		OnHide:        a.hideWindow,
-		OnQuit:        a.shutdown,
+		OnRefresh:       a.triggerManualRefresh,
+		OnToggleStyle:   a.toggleStyle,
+		OnSetOpacity:    a.setLocalOpacity,
+		OnToggleLock:    a.toggleLock,
+		OnHide:          a.hideWindow,
+		OnQuit:          a.shutdown,
+		OnAccountAction: a.handleAccountAction,
 	}
 
 	opts := mygo.WindowOptions{
@@ -312,7 +359,7 @@ func (a *perchApp) createWindow() {
 	})
 
 	a.win = win
-	a.updateTrayToggleLabel(!hidden)
+	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) currentLang() string {
@@ -321,35 +368,123 @@ func (a *perchApp) currentLang() string {
 	return resolvedPrefsLang(a.magpiePrefs)
 }
 
-func (a *perchApp) updateTrayToggleLabel(visible bool) {
-	if a.trayToggle == nil {
+// rebuildTrayMenu rebuilds the tray menu when its labels or account state change.
+// Must run on the main thread.
+func (a *perchApp) rebuildTrayMenu() {
+	if a.tray == nil {
 		return
 	}
-	lang := a.currentLang()
+	visible := a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible()
+	a.mu.Lock()
+	m := a.snapshotModelLocked(time.Now())
+	a.mu.Unlock()
+
+	var sig strings.Builder
+	sig.WriteString(m.Lang)
 	if visible {
-		a.trayToggle.SetLabel(tr(lang, "隐藏悬浮窗", "Hide HUD"))
+		sig.WriteString("|1")
 	} else {
-		a.trayToggle.SetLabel(tr(lang, "显示悬浮窗", "Show HUD"))
+		sig.WriteString("|0")
 	}
+	if m.AccountsFollow {
+		sig.WriteString("|f1")
+	} else {
+		sig.WriteString("|f0")
+	}
+	for _, e := range m.AccountEntries {
+		sig.WriteString("|")
+		sig.WriteString(e.Key)
+		if e.Visible {
+			sig.WriteString("+")
+		} else {
+			sig.WriteString("-")
+		}
+		sig.WriteString(e.Title)
+	}
+	nextSig := sig.String()
+	if nextSig == a.trayMenuSig {
+		return
+	}
+	a.trayMenuSig = nextSig
+
+	toggle := &mygo.MenuItem{
+		Label: tr(m.Lang, "隐藏悬浮窗", "Hide HUD"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleVisible() },
+	}
+	if !visible {
+		toggle.Label = tr(m.Lang, "显示悬浮窗", "Show HUD")
+	}
+	refresh := &mygo.MenuItem{
+		Label: tr(m.Lang, "立即刷新", "Refresh now"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.triggerManualRefresh() },
+	}
+	styleItem := &mygo.MenuItem{
+		Label: tr(m.Lang, "切换样式 (玻璃 / 数值)", "Switch style (Glass / Numbers)"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleStyle() },
+	}
+	quit := &mygo.MenuItem{
+		Label: tr(m.Lang, "退出", "Quit"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.shutdown() },
+	}
+
+	followAction := actionFollowOn
+	if m.AccountsFollow {
+		followAction = actionFollowOff
+	}
+	sub := []*mygo.MenuItem{
+		{
+			Label: tr(m.Lang, "跟随 Magpie 托盘面板", "Follow Magpie tray panel"),
+			Type:  mygo.MenuItemCheckbox,
+			Checked: m.AccountsFollow,
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.handleAccountAction(AccountAction{Kind: followAction}) },
+		},
+		mygo.Separator(),
+	}
+	for _, rawEntry := range m.AccountEntries {
+		entry := rawEntry
+		kind := actionHide
+		if !entry.Visible {
+			kind = actionShow
+		}
+		sub = append(sub, &mygo.MenuItem{
+			Label:   entry.Title,
+			Type:    mygo.MenuItemCheckbox,
+			Checked: entry.Visible,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.handleAccountAction(AccountAction{Kind: kind, Key: entry.Key})
+			},
+		})
+	}
+	sub = append(sub,
+		mygo.Separator(),
+		&mygo.MenuItem{
+			Label: tr(m.Lang, "显示全部账号", "Show all accounts"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.handleAccountAction(AccountAction{Kind: actionShowAll}) },
+		},
+		&mygo.MenuItem{
+			Label: tr(m.Lang, "重置账号顺序", "Reset account order"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.handleAccountAction(AccountAction{Kind: actionResetOrder}) },
+		},
+	)
+
+	trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+		toggle,
+		refresh,
+		styleItem,
+		mygo.Separator(),
+		{
+			Label:   tr(m.Lang, "账号显隐与排序", "Accounts & order"),
+			Submenu: sub,
+		},
+		mygo.Separator(),
+		quit,
+	})
+	a.tray.SetMenu(trayMenu)
 }
 
 // updateTrayLabels refreshes tray menu text after Magpie's language preference changes.
 func (a *perchApp) updateTrayLabels() {
-	if a.trayToggle == nil {
-		return
-	}
-	lang := a.currentLang()
-	visible := a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible()
-	a.updateTrayToggleLabel(visible)
-	if a.trayRefresh != nil {
-		a.trayRefresh.SetLabel(tr(lang, "立即刷新", "Refresh now"))
-	}
-	if a.trayStyle != nil {
-		a.trayStyle.SetLabel(tr(lang, "切换样式 (玻璃 / 数值)", "Switch style (Glass / Numbers)"))
-	}
-	if a.trayQuit != nil {
-		a.trayQuit.SetLabel(tr(lang, "退出", "Quit"))
-	}
+	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) hideWindow() {
@@ -360,7 +495,7 @@ func (a *perchApp) hideWindow() {
 	a.winState.Hidden = true
 	a.persistStateLocked()
 	a.mu.Unlock()
-	a.updateTrayToggleLabel(false)
+	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) showWindow() {
@@ -378,7 +513,7 @@ func (a *perchApp) showWindow() {
 	a.winState.Hidden = false
 	a.persistStateLocked()
 	a.mu.Unlock()
-	a.updateTrayToggleLabel(true)
+	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) toggleVisible() {
@@ -579,6 +714,7 @@ func (a *perchApp) reloadConfigIfChanged() {
 	oldCfg := a.cfg
 	oldPort := a.activePort
 	a.cfg = cfg
+	a.iconSet = newProviderIconSet(cfg.ProviderIconMode, cfg.ProviderLogos)
 	a.cfgDigest = digest
 	newPort := resolvePort(a.portFlag, cfg.Port)
 	portChanged := newPort != oldPort
@@ -818,35 +954,11 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		lang := app.currentLang()
-		app.trayToggle = &mygo.MenuItem{
-			Label: tr(lang, "隐藏悬浮窗", "Hide HUD"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleVisible() },
-		}
-		app.trayRefresh = &mygo.MenuItem{
-			Label: tr(lang, "立即刷新", "Refresh now"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { app.triggerManualRefresh() },
-		}
-		app.trayStyle = &mygo.MenuItem{
-			Label: tr(lang, "切换样式 (玻璃 / 数值)", "Switch style (Glass / Numbers)"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { app.toggleStyle() },
-		}
-		app.trayQuit = &mygo.MenuItem{
-			Label: tr(lang, "退出", "Quit"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { app.shutdown() },
-		}
-		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
-			app.trayToggle,
-			app.trayRefresh,
-			app.trayStyle,
-			mygo.Separator(),
-			app.trayQuit,
-		})
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			ID:             "magpie-perch",
 			Icon:           makeTrayIconPNG(),
 			IconIsTemplate: true,
 			ToolTip:        tr(lang, "栖木 · 正在连接 Magpie…", "Perch · Connecting to Magpie…"),
-			Menu:           trayMenu,
 		})
 		if err == nil {
 			app.tray = tray
@@ -875,13 +987,40 @@ func main() {
 			go func() {
 				sc := bufio.NewScanner(os.Stdin)
 				for sc.Scan() {
-					cmd := strings.TrimSpace(strings.ToLower(sc.Text()))
+					rawFields := strings.Fields(sc.Text())
+					if len(rawFields) == 0 {
+						continue
+					}
+					cmd := strings.ToLower(rawFields[0])
+					arg := ""
+					if len(rawFields) > 1 {
+						arg = rawFields[1]
+					}
 					switch cmd {
 					case "refresh":
 						app.triggerManualRefresh()
 					case "quit", "exit":
 						app.shutdown()
 						return
+					case "hide":
+						app.handleAccountAction(AccountAction{Kind: actionHide, Key: arg})
+					case "show":
+						app.handleAccountAction(AccountAction{Kind: actionShow, Key: arg})
+					case "moveup":
+						app.handleAccountAction(AccountAction{Kind: actionMoveUp, Key: arg})
+					case "movedown":
+						app.handleAccountAction(AccountAction{Kind: actionMoveDown, Key: arg})
+					case "showall":
+						app.handleAccountAction(AccountAction{Kind: actionShowAll})
+					case "resetorder":
+						app.handleAccountAction(AccountAction{Kind: actionResetOrder})
+					case "follow":
+						kind := actionFollowOn
+						lowerArg := strings.ToLower(arg)
+						if lowerArg == "off" || lowerArg == "false" || lowerArg == "0" {
+							kind = actionFollowOff
+						}
+						app.handleAccountAction(AccountAction{Kind: kind})
 					}
 				}
 				app.shutdown()

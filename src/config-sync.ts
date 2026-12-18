@@ -20,6 +20,12 @@ export interface KnownAccount {
 export type PercentMode = "follow" | "remaining" | "used";
 export type PositionPreset = "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left";
 export type AlertMode = "off" | "follow" | "warn" | "critical";
+export type ProviderIconMode = "logo" | "monogram" | "dot" | "off";
+
+export interface ProviderLogo {
+  src: string;
+  mono?: boolean;
+}
 
 export const POSITION_PRESETS: readonly PositionPreset[] = [
   "free",
@@ -30,6 +36,33 @@ export const POSITION_PRESETS: readonly PositionPreset[] = [
 ];
 export const ALERT_MODES: readonly AlertMode[] = ["off", "follow", "warn", "critical"];
 export const PERCENT_MODES: readonly PercentMode[] = ["follow", "remaining", "used"];
+export const PROVIDER_ICON_MODES: readonly ProviderIconMode[] = ["logo", "monogram", "dot", "off"];
+
+const MAX_ICON_SRC_CHARS = 256 << 10;
+const MAX_LOGO_BYTES = 256 << 10;
+const MAX_LOGO_COUNT = 32;
+
+export function sanitizeProviderLogos(raw: unknown): Record<string, ProviderLogo> {
+  const out: Record<string, ProviderLogo> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  let used = 0;
+  for (const [rawKey, value] of entries) {
+    if (Object.keys(out).length >= MAX_LOGO_COUNT) break;
+    const key = rawKey.trim().toLowerCase();
+    if (!key || !/^[a-z0-9._-]+$/.test(key)) continue;
+    if (!value || typeof value !== "object") continue;
+    const src = (value as { src?: unknown }).src;
+    if (typeof src !== "string" || !/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(src)) continue;
+    if (src.length > MAX_ICON_SRC_CHARS || used + src.length > MAX_LOGO_BYTES) continue;
+    const logo: ProviderLogo = { src };
+    if ((value as { mono?: unknown }).mono === true) logo.mono = true;
+    out[key] = logo;
+    used += src.length;
+  }
+  return out;
+}
 
 export interface PluginOptions {
   style?: "glass" | "numbers";
@@ -48,6 +81,8 @@ export interface PluginOptions {
   positionPreset?: PositionPreset;
   alertMode?: AlertMode;
   accountsFollow?: boolean;
+  providerIconMode?: ProviderIconMode;
+  providerLogos?: Record<string, ProviderLogo>;
   knownAccounts?: KnownAccount[];
   updatedAt?: number;
   [key: string]: unknown;
@@ -70,6 +105,8 @@ export interface HelperConfig {
   positionPreset: PositionPreset;
   alertMode: AlertMode;
   accountsFollow: boolean;
+  providerIconMode: ProviderIconMode;
+  providerLogos: Record<string, ProviderLogo>;
   updatedAt: number;
 }
 
@@ -229,6 +266,12 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     ? (options.alertMode as AlertMode)
     : "follow";
   const accountsFollow = options.accountsFollow === true;
+  const providerIconMode: ProviderIconMode = PROVIDER_ICON_MODES.includes(
+    options.providerIconMode as ProviderIconMode,
+  )
+    ? (options.providerIconMode as ProviderIconMode)
+    : "logo";
+  const providerLogos = sanitizeProviderLogos(options.providerLogos);
 
   return {
     style,
@@ -247,6 +290,8 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     positionPreset,
     alertMode,
     accountsFollow,
+    providerIconMode,
+    providerLogos,
     updatedAt,
   };
 }
@@ -324,6 +369,57 @@ export function syncKnownAccountsToPluginsJson(
     ...(entry.options && typeof entry.options === "object" ? entry.options : {}),
     knownAccounts: sanitized,
   };
+  writeJsonAtomic(pluginsFile, pluginsDoc);
+  return true;
+}
+
+/**
+ * Merges a quick-action patch emitted by the native helper into this plugin's options
+ * inside plugins.json. Keeps the Bun supervisor as the single writer so the helper never
+ * races Magpie's own plugins.json updates.
+ */
+export function patchPluginOptions(
+  pluginRoot: string,
+  patch: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return false;
+  const src = patch as Record<string, unknown>;
+  const clean: PluginOptions = {};
+  if (typeof src.accountsFollow === "boolean") clean.accountsFollow = src.accountsFollow;
+  if (Array.isArray(src.hiddenAccounts)) {
+    clean.hiddenAccounts = src.hiddenAccounts.filter(
+      (v): v is string => typeof v === "string" && v.trim().length > 0,
+    );
+  }
+  if (Array.isArray(src.accountOrder)) {
+    clean.accountOrder = src.accountOrder.filter(
+      (v): v is string => typeof v === "string" && v.trim().length > 0,
+    );
+  }
+  if (typeof src.updatedAt === "number" && Number.isFinite(src.updatedAt) && src.updatedAt > 0) {
+    clean.updatedAt = Math.floor(src.updatedAt);
+  }
+  if (Object.keys(clean).length === 0) return false;
+
+  const pluginsFile = join(resolveMagpieConfigDir(env), "plugins.json");
+  let pluginsDoc: { plugins?: Array<{ spec?: unknown; off?: boolean; options?: PluginOptions }>; [k: string]: unknown };
+  try {
+    pluginsDoc = JSON.parse(readFileSync(pluginsFile, "utf8"));
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(pluginsDoc?.plugins)) return false;
+
+  const entry = pluginsDoc.plugins.find((e) => e?.off !== true && matchesPluginSpec(e?.spec, pluginRoot, env));
+  if (!entry) return false;
+
+  const previous = entry.options && typeof entry.options === "object" ? entry.options : {};
+  const next = { ...previous, ...clean };
+  if (JSON.stringify(normalizeHelperConfig(previous)) === JSON.stringify(normalizeHelperConfig(next))) {
+    return false;
+  }
+  entry.options = next;
   writeJsonAtomic(pluginsFile, pluginsDoc);
   return true;
 }

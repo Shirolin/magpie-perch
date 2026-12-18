@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import {
   normalizeHelperConfig,
+  patchPluginOptions,
   readPluginEntry,
   syncKnownAccountsToPluginsJson,
   writeJsonAtomic,
@@ -235,11 +236,26 @@ export class HelperSupervisor {
 
     this.startedAt = Date.now();
     const child = this.spawnFn(this.stagedExe, args, {
-      stdio: ["pipe", "ignore", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       env: this.env,
     });
     this.child = child;
+
+    // The helper emits one JSON object per line for quick actions it applied locally
+    // (account visibility/order/follow changes). The supervisor is the single writer of plugins.json.
+    let stdoutBuf = "";
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdoutBuf += chunk.toString("utf8");
+      if (stdoutBuf.length > 256 << 10) stdoutBuf = stdoutBuf.slice(-(64 << 10));
+      let nl = stdoutBuf.indexOf("\n");
+      while (nl >= 0) {
+        const line = stdoutBuf.slice(0, nl).trim();
+        stdoutBuf = stdoutBuf.slice(nl + 1);
+        if (line) this.handleHelperLine(line);
+        nl = stdoutBuf.indexOf("\n");
+      }
+    });
 
     child.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trim();
@@ -285,6 +301,28 @@ export class HelperSupervisor {
       }, delay);
       this.restartTimer.unref?.();
     });
+  }
+
+  private handleHelperLine(line: string): void {
+    let msg: { type?: unknown; patch?: unknown };
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      this.logFn(`helper: ${line}`);
+      return;
+    }
+    if (msg?.type !== "options-patch") return;
+    try {
+      const changed = patchPluginOptions(this.pluginRoot, msg.patch, this.env);
+      if (changed) {
+        const snap = this.readEntryFn(this.pluginRoot, this.env);
+        if (snap.state === "on") {
+          this.writeConfigIfChanged(normalizeHelperConfig(snap.options, Date.now()));
+        }
+      }
+    } catch (err) {
+      this.logFn(`failed to apply helper options patch: ${(err as Error).message}`);
+    }
   }
 
   private startPollLoop(): void {

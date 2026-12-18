@@ -27,6 +27,8 @@ type Config struct {
 	PositionPreset     string   `json:"positionPreset"` // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
 	AlertMode          string   `json:"alertMode"`      // "off" | "follow" | "warn" | "critical"
 	AccountsFollow     bool     `json:"accountsFollow"` // use Magpie panelUsageHidden / usageOrder
+	ProviderIconMode   string   `json:"providerIconMode"` // "logo" | "monogram" | "dot" | "off"
+	ProviderLogos      map[string]ProviderLogo `json:"providerLogos,omitempty"`
 	UpdatedAt          int64    `json:"updatedAt,omitempty"`
 }
 
@@ -45,6 +47,7 @@ func DefaultConfig() Config {
 		StartHidden:        false,
 		PositionPreset:     "free",
 		AlertMode:          "follow",
+		ProviderIconMode:   "logo",
 	}
 }
 
@@ -101,6 +104,13 @@ func (c *Config) Normalize() {
 	default:
 		c.AlertMode = "follow"
 	}
+	switch strings.ToLower(strings.TrimSpace(c.ProviderIconMode)) {
+	case "logo", "monogram", "dot", "off":
+		c.ProviderIconMode = strings.ToLower(strings.TrimSpace(c.ProviderIconMode))
+	default:
+		c.ProviderIconMode = "logo"
+	}
+	c.ProviderLogos = normalizeProviderLogos(c.ProviderLogos)
 }
 
 // PresetWindowPosition computes the top-left corner for a named screen corner preset

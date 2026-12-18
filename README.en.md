@@ -44,12 +44,13 @@
 | --- | --- |
 | Two styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Numbers**: one compact row per account (name + remaining percentages). |
 | Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
-| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style and quit. |
-| Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), lock position, hide to tray, quit. |
-| Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, opacity, warn threshold, remaining/used percent mode, header/countdown toggles, always-on-top and start-hidden, corner placement, quota alert notifications, poll interval, gateway port, account visibility & ordering, and two-step reset to defaults; UI copy follows Magpie’s interface language (EN/ZH). |
+| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, an account visibility & order submenu, and quit. |
+| Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), account visibility & order (right-click a card to hide that account or move it up/down), lock position, hide to tray, quit. |
+| Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, provider icon mode, opacity, warn threshold, remaining/used percent mode, header/countdown toggles, always-on-top and start-hidden, corner placement, quota alert notifications, poll interval, gateway port, account visibility & ordering, and two-step reset to defaults; UI copy follows Magpie’s interface language (EN/ZH). |
+| Provider icons | Reuses each provider’s official Magpie logo (read from `providers:list` and cached) so every account card/row pairs an icon with text; icon mode: Logo (default) / Letter badge / colored Dot / Off, falling back to a letter badge when a logo is missing or unusable. |
 | Personal display | Switch between remaining/used percentages and progress-bar fill; hide the header, reset countdowns or plan badges for a cleaner look. |
 | Window & alerts | Turn off always-on-top, start hidden in the tray, or snap the HUD to any primary-screen corner; get a Windows notification when a visible account first crosses the warn threshold or is exhausted (no repeats). |
-| Account ordering | Reorder accounts with ↑ ↓ in the settings page; applies live together with visibility toggles. |
+| Account ordering | Reorder accounts with ↑ ↓ in the settings page; applies live together with visibility toggles. The HUD and tray context menus also offer quick hide/show/reorder actions. |
 | Offline & reconnect | Shows a dedicated “Magpie is not running” card and retries with gentle backoff; recovers automatically when Magpie returns. |
 | Multi-monitor safe | Saved position is clamped back into the current work area after display, resolution or DPI changes. |
 | Follows Magpie preferences | Reads Magpie `settings.json`: percent mode follows “show remaining” (`quotaLeft`, overridable); poll interval can follow the tray usage refresh interval (`trayUsageEvery`); quota alerts can be delegated to Magpie’s own `usageAlert` notifications (the HUD stays silent); account visibility/order can follow the tray panel hidden list and Usage page order (`panelUsageHidden` / `usageOrder`). HUD language, theme (`system / light / dark`) and accent (border + status dot) follow Magpie too. Light-mode contrast is tuned separately. |
@@ -107,7 +108,7 @@ Update the plugin with `magpie plugin update`.
 | Action | Result |
 | --- | --- |
 | Drag with left button | Moves the window and remembers its position (disabled while locked) |
-| Right-click the window or a card | Opens the native context menu |
+| Right-click the window or a card | Opens the native context menu; on a card it can also hide that account or move it up/down |
 | Hover the tray icon | Tooltip shows the tightest quota window |
 
 **Context menu**
@@ -117,17 +118,21 @@ Update the plugin with `magpie plugin update`.
 | Refresh now | Calls the live endpoint `GET /v1/magpie/quotas` (guarded by a lock; shows “refreshing…” and disables while running) |
 | Switch style | Temporarily overrides Glass ↔ Numbers, stored separately from the settings page option |
 | Opacity ▸ | `100%`, `85%` (recommended), `65%`, `45%` |
+| Account visibility & order ▸ | “Follow Magpie tray panel” toggle, per-account visibility checkboxes, show all accounts, reset account order |
 | Lock position | Prevents accidental dragging |
 | Hide to tray | Hides the window; restore via the tray menu |
 | Quit | Ends this helper process (it restarts next time the plugin is enabled) |
 
-**Tray menu**: show/hide window, refresh now, switch style (Glass / Numbers), quit.
+**Tray menu**: show/hide window, refresh now, switch style (Glass / Numbers), an account visibility & order submenu, quit.
+
+> Manually hiding/showing/reordering from the HUD or tray while “Follow Magpie” is on first snapshots the currently displayed layout, turns follow off, and then applies the change — no accounts unexpectedly appear or vanish. Turning “Follow Magpie tray panel” off also takes a snapshot first.
 
 ## Settings page
 
 | Option | Range / default | Description |
 | --- | --- | --- |
 | Style | Glass (default) / Numbers | Radio cards with live miniature previews |
+| Provider icons | Logo (default) / Letter / Dot / Off | Reuses each provider’s official Magpie logo (cached for the HUD); Letter shows a first-letter badge, Dot shows a colored dot, Off hides icons |
 | Background opacity | 30%–100%, default 85% | Applies to the background veil in real time |
 | Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |
 | Percent mode | Follow Magpie (default) / Remaining / Used | “Follow Magpie” tracks Magpie’s “show remaining” switch (`quotaLeft`) live; pick Remaining or Used to override |
@@ -140,7 +145,7 @@ Update the plugin with `magpie plugin update`.
 | Cache poll interval | Follow Magpie (default) / 15 / 30 / 45 / 60 / 120 s | Only requests the `?kept=1` cached endpoint; Follow Magpie reads `trayUsageEvery` (1–30 minutes, converted to seconds) |
 | Magpie gateway port | Blank / 0 = auto | Reads `addr` from `~/.config/magpie/gateway.json`, then `port` from `settings.json` (default 3425) |
 | Quota alerts | Follow Magpie (default) / Off / At threshold / On exhaustion | Windows notification when a visible account first crosses the warn threshold or hits 100%; no repeats. Follow Magpie delegates entirely to Magpie’s own `usageAlert` notifications; the HUD adds none |
-| Account visibility & order | Checkbox + ↑ ↓; optional “Follow Magpie tray panel” | New accounts are visible by default; supports show all / hide all and custom ordering. Following hides providers in `panelUsageHidden` and sorts by `usageOrder`, disabling the controls below |
+| Account visibility & order | Checkbox + ↑ ↓; optional “Follow Magpie tray panel” | New accounts are visible by default; supports show all / hide all and custom ordering. Following hides providers in `panelUsageHidden` and sorts by `usageOrder`, disabling the controls below; quick show/hide/reorder is also available from the HUD and tray right-click menus, and manual edits snapshot the followed layout then turn follow off |
 | Reset to defaults | Two-step confirm | First click arms “click again to confirm”, auto-cancels after 3.5 s |
 
 > `magpie.options.set()` accepts one call per second; the settings page coalesces slider changes with a 1.1 s throttle.
@@ -152,7 +157,7 @@ Update the plugin with `magpie plugin update`.
 - **Cache vs live strictly separated**: background polling is 100% `GET /v1/magpie/quotas?kept=1`; only manual refresh calls `GET /v1/magpie/quotas`. Every request is recorded in `requests.jsonl` inside the state directory for audit.
 - **No credentials**: never reads or stores emails, API keys or tokens; the `accounts-index.json` / `knownAccounts` synced to the settings page contains display summaries only.
 - **Local state directory**: `%LOCALAPPDATA%\magpie-perch` by default (override with `MAGPIE_PERCH_STATE_DIR`):
-  - `config.json` — declarative preferences written by the plugin shell (hot-reloaded by the helper)
+  - `config.json` — declarative preferences written by the plugin shell (hot-reloaded by the helper); `providerLogos` caches icon data URLs from Magpie’s `providers:list` (≤256 KiB each and in total, max 32, svg/png/jpeg/gif only)
   - `state.json` — window position, lock, hidden flag and quick menu overrides
   - `accounts-index.json` — sanitized account summaries for the settings page
   - `requests.jsonl` — polling / manual refresh request log
@@ -164,7 +169,7 @@ Two layers with separate responsibilities:
 
 1. **Plugin shell + sandboxed settings page (Bun / TypeScript + plain HTML/CSS/JS)**
    - [index.ts](index.ts) runs in Magpie’s Bun plugin host: copies the prebuilt exe into the state directory by SHA-256 (so updates/uninstalls are never blocked by a file lock), supervises the helper with exponential backoff, hot-syncs `plugins.json` options to `config.json`, and guarantees a graceful helper exit on disable/uninstall/host exit.
-   - [page/index.html](page/index.html) runs in Magpie’s sandboxed iframe (`sandbox="allow-scripts"` + strict CSP, no inline scripts, no `fetch`); it talks only through `_magpie/bridge.js` (`magpie.options.get()/set()`) and styles itself with `--magpie-*` theme variables.
+   - [page/index.html](page/index.html) runs in Magpie’s sandboxed iframe (`sandbox="allow-scripts"` + strict CSP, no inline scripts, no `fetch`); it talks only through `_magpie/bridge.js` (`magpie.options.get()/set()` for settings and `magpie.read("providers:list")` for the icon cache) and styles itself with `--magpie-*` theme variables. Helper quick actions are reported as stdout JSON lines (`options-patch`); the plugin shell stays the single writer of `plugins.json` and syncs `config.json`.
 2. **Native Windows helper (Go + [MyGo](https://github.com/egoist/mygo))**
    - Source in [helper/](helper/); the build is a single dependency-free exe ([bin/magpie-perch-win32-x64.exe](bin/magpie-perch-win32-x64.exe), ~12.4 MB, `CGO_ENABLED=0`, `-tags "mygo_nowebview,mygo_noinspector"`, `-ldflags="-s -w -H=windowsgui"`).
    - The helper polls Magpie’s local gateway itself, uses a per-state-dir Windows named mutex for single-instance safety and watches `stdin EOF` so it never lingers as an orphan.

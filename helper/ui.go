@@ -37,6 +37,10 @@ type RenderModel struct {
 	UpdatedAt          time.Time
 	Now                time.Time
 	Accounts           []AccountQuota
+	ProviderIconMode   string
+	ProviderIcons      *ProviderIconSet
+	AccountsFollow     bool
+	AccountEntries     []AccountMenuEntry
 }
 
 // ComputeWindowSize estimates a snug window size (DIPs) that never clips account cards,
@@ -100,26 +104,11 @@ func clampInt(v, lo, hi int) int {
 }
 
 func providerAccentColor(provider string) s.Color {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "claude", "anthropic":
-		return s.LightDark(s.RGB(214, 102, 68), s.RGB(240, 138, 102))
-	case "codex", "openai", "chatgpt":
-		return s.LightDark(s.RGB(16, 156, 112), s.RGB(52, 218, 158))
-	case "cursor":
-		return s.LightDark(s.RGB(84, 92, 224), s.RGB(132, 144, 255))
-	case "openrouter":
-		return s.LightDark(s.RGB(124, 77, 226), s.RGB(168, 130, 255))
-	case "gemini", "gemini-web", "ai-studio":
-		return s.LightDark(s.RGB(38, 124, 232), s.RGB(94, 168, 255))
-	case "deepseek":
-		return s.LightDark(s.RGB(37, 99, 235), s.RGB(96, 165, 250))
-	case "copilot", "github":
-		return s.LightDark(s.RGB(72, 84, 102), s.RGB(170, 186, 208))
-	case "qoder", "trae-cn", "workbuddy", "workbuddy-ai":
-		return s.LightDark(s.RGB(14, 140, 168), s.RGB(56, 198, 226))
-	default:
-		return s.LightDark(s.RGB(96, 112, 134), s.RGB(148, 166, 190))
-	}
+	light, dark := providerAccentPalette(provider)
+	return s.LightDark(
+		s.RGB(light[0], light[1], light[2]),
+		s.RGB(dark[0], dark[1], dark[2]),
+	)
 }
 
 // balanceValueColor keeps positive credit balances green while zero/depleted
@@ -190,12 +179,59 @@ func glassVeilColor(styleMode string, opacity float64) s.Color {
 }
 
 type uiCallbacks struct {
-	OnRefresh     func()
-	OnToggleStyle func()
-	OnSetOpacity  func(float64)
-	OnToggleLock  func()
-	OnHide        func()
-	OnQuit        func()
+	OnRefresh      func()
+	OnToggleStyle  func()
+	OnSetOpacity   func(float64)
+	OnToggleLock   func()
+	OnHide         func()
+	OnQuit         func()
+	OnAccountAction func(AccountAction)
+}
+
+func buildAccountsMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks) {
+	followAction := actionFollowOn
+	if m.AccountsFollow {
+		followAction = actionFollowOff
+	}
+	menu.Item(tr(m.Lang, "跟随 Magpie 托盘面板", "Follow Magpie tray panel")).
+		Subtitle(tr(m.Lang, "手动调整会自动取消跟随", "Manual changes turn Follow off")).
+		Checked(m.AccountsFollow).
+		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: followAction}) })
+	menu.Separator()
+	for _, rawEntry := range m.AccountEntries {
+		entry := rawEntry
+		kind := actionHide
+		if !entry.Visible {
+			kind = actionShow
+		}
+		menu.Item(entry.Title).
+			Checked(entry.Visible).
+			OnClick(func() { cb.OnAccountAction(AccountAction{Kind: kind, Key: entry.Key}) })
+	}
+	if len(m.AccountEntries) > 0 {
+		menu.Separator()
+	}
+	menu.Item(tr(m.Lang, "显示全部账号", "Show all accounts")).
+		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: actionShowAll}) })
+	menu.Item(tr(m.Lang, "重置账号顺序", "Reset account order")).
+		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: actionResetOrder}) })
+}
+
+func buildAccountCardMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks, a AccountQuota, idx, total int) {
+	key := a.StableKey()
+	title := a.DisplayTitle()
+	menu.Item(tr(m.Lang, "隐藏「"+title+"」", "Hide \""+title+"\"")).
+		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: actionHide, Key: key}) })
+	menu.Item(tr(m.Lang, "上移", "Move up")).
+		Disabled(idx <= 0).
+		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: actionMoveUp, Key: key}) })
+	menu.Item(tr(m.Lang, "下移", "Move down")).
+		Disabled(idx < 0 || idx >= total-1).
+		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: actionMoveDown, Key: key}) })
+	menu.Separator()
+	menu.Submenu(tr(m.Lang, "账号显隐与排序", "Accounts & order"), func(sm *ui.Menu) {
+		buildAccountsMenu(sm, m, cb)
+	})
 }
 
 func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
@@ -244,6 +280,10 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 			}
 		})
 
+		menu.Submenu(tr(m.Lang, "账号显隐与排序", "Accounts & order"), func(sm *ui.Menu) {
+			buildAccountsMenu(sm, m, cb)
+		})
+
 		menu.Item(tr(m.Lang, "锁定位置", "Lock position")).Checked(m.Locked).OnClick(cb.OnToggleLock)
 		menu.Separator()
 		menu.Item(tr(m.Lang, "隐藏到托盘", "Hide to tray")).OnClick(cb.OnHide)
@@ -281,9 +321,9 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 			}).ScrollbarInsets(s.Pad(2, 0, 8, 0))
 			body.Children(func() {
 				if m.Style == "numbers" {
-					renderNumbersList(m)
+					renderNumbersList(m, cb)
 				} else {
-					renderGlassCards(m)
+					renderGlassCards(m, cb)
 				}
 			})
 		})
@@ -395,10 +435,12 @@ func renderEmptyCard(m RenderModel) {
 	})
 }
 
-func renderGlassCards(m RenderModel) {
+func renderGlassCards(m RenderModel, cb uiCallbacks) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-		for _, acct := range m.Accounts {
+		for idx, acct := range m.Accounts {
 			a := acct
+			cardIdx := idx
+			cardTotal := len(m.Accounts)
 			ui.Column().Style(
 				s.Width(s.Fill),
 				s.Gap(5),
@@ -407,18 +449,14 @@ func renderGlassCards(m RenderModel) {
 				s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.50), s.RGBA(255, 255, 255, 0.055))),
 				s.BorderWidth(1),
 				s.BorderColor(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.09))),
-			).Children(func() {
+			).ContextMenu(func(menu *ui.Menu) {
+				buildAccountCardMenu(menu, m, cb, a, cardIdx, cardTotal)
+			}).Children(func() {
 				wins := PrimaryWindows(a, 3)
 				// Account title row
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Grow(1)).Children(func() {
-						ui.Box().Style(
-							s.Width(s.Px(6)),
-							s.Height(s.Px(6)),
-							s.Radius(3),
-							s.NoShrink(true),
-							s.Background(providerAccentColor(a.Provider)),
-						)
+						providerIconElement(m, a, 15, 6)
 						ui.Text(a.DisplayTitle()).Style(
 							s.FontSize(11.5),
 							s.FontWeight(s.Semibold),
@@ -597,25 +635,23 @@ func renderGlassCards(m RenderModel) {
 	})
 }
 
-func renderNumbersList(m RenderModel) {
+func renderNumbersList(m RenderModel, cb uiCallbacks) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		for _, acct := range m.Accounts {
+		for idx, acct := range m.Accounts {
 			a := acct
+			rowIdx := idx
+			rowTotal := len(m.Accounts)
 			ui.Row().Style(
 				s.Width(s.Fill),
 				s.Align(s.Center),
 				s.Justify(s.SpaceBetween),
 				s.Padding(2, 4),
 				s.Gap(8),
-			).Children(func() {
+			).ContextMenu(func(menu *ui.Menu) {
+				buildAccountCardMenu(menu, m, cb, a, rowIdx, rowTotal)
+			}).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Grow(1)).Children(func() {
-					ui.Box().Style(
-						s.Width(s.Px(5)),
-						s.Height(s.Px(5)),
-						s.Radius(2.5),
-						s.NoShrink(true),
-						s.Background(providerAccentColor(a.Provider)),
-					)
+					providerIconElement(m, a, 14, 5)
 					ui.Text(a.DisplayTitle()).Style(
 						s.FontSize(11),
 						s.FontWeight(s.Medium),

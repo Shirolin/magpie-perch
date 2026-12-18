@@ -64,6 +64,19 @@
 
       <div class="control-row">
         <div class="control-label">
+          <span data-i18n="Provider icons">Provider icons</span>
+          <span class="hint" data-i18n="Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons">Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons</span>
+        </div>
+        <div class="seg-group" id="icon-group" role="group" aria-label="Provider icons" data-i18n-aria-label="Provider icons">
+          <button type="button" class="seg-btn" data-icon="logo" data-i18n="Logo">Logo</button>
+          <button type="button" class="seg-btn" data-icon="monogram" data-i18n="Letter">Letter</button>
+          <button type="button" class="seg-btn" data-icon="dot" data-i18n="Dot">Dot</button>
+          <button type="button" class="seg-btn" data-icon="off" data-i18n="Off">Off</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
           <label for="opacity" data-i18n="Background opacity">Background opacity</label>
           <span class="hint" data-i18n="Adjusts the frosted tint depth while keeping live system blur">Adjusts the frosted tint depth while keeping live system blur</span>
         </div>
@@ -222,7 +235,7 @@
       <div class="card-head">
         <div>
           <h2 id="sec-accounts" data-i18n="Account visibility &amp; order">Account visibility &amp; order</h2>
-          <p class="hint" data-i18n="Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow)">Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow)</p>
+          <p class="hint" data-i18n="Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow). Right-click an account card, the HUD, or the tray icon for quick show/hide/reorder actions">Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow). Right-click an account card, the HUD, or the tray icon for quick show/hide/reorder actions</p>
         </div>
         <div class="head-actions">
           <button type="button" id="btn-show-all" class="ghost-btn" data-i18n="Show all">Show all</button>
@@ -233,7 +246,7 @@
       <div class="control-row">
         <div class="control-label">
           <label for="accounts-follow" data-i18n="Follow Magpie tray panel">Follow Magpie tray panel</label>
-          <span class="hint" data-i18n="Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); turn off to use the checkboxes and arrows below">Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); turn off to use the checkboxes and arrows below</span>
+          <span class="hint" data-i18n="Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout">Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout</span>
         </div>
         <label class="switch">
           <input id="accounts-follow" type="checkbox">

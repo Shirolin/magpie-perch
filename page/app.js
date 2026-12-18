@@ -16,12 +16,37 @@
     positionPreset: "free",
     alertMode: "follow",
     accountsFollow: false,
+    providerIconMode: "logo",
+    providerLogos: {},
     knownAccounts: [],
   };
 
   const POSITION_PRESETS = ["free", "top-right", "top-left", "bottom-right", "bottom-left"];
   const ALERT_MODES = ["off", "follow", "warn", "critical"];
   const PERCENT_MODES = ["follow", "remaining", "used"];
+  const ICON_MODES = ["logo", "monogram", "dot", "off"];
+  const USER_FIELDS = [
+    "style",
+    "opacity",
+    "refreshIntervalSec",
+    "warnThresholdPct",
+    "port",
+    "hiddenAccounts",
+    "accountOrder",
+    "percentMode",
+    "showHeader",
+    "showResetCountdown",
+    "showPlanBadge",
+    "alwaysOnTop",
+    "startHidden",
+    "positionPreset",
+    "alertMode",
+    "accountsFollow",
+    "providerIconMode",
+  ];
+  const MAX_LOGO_CHARS = 256 * 1024;
+  const MAX_LOGO_TOTAL = 256 * 1024;
+  const MAX_LOGO_COUNT = 32;
 
   const MIN_SAVE_GAP_MS = 1100; // Magpie enforces at most 1 options.set() call per second.
 
@@ -40,6 +65,7 @@
   const percentBtns = Array.from(document.querySelectorAll("#percent-group .seg-btn"));
   const presetBtns = Array.from(document.querySelectorAll("#preset-group .seg-btn"));
   const alertBtns = Array.from(document.querySelectorAll("#alert-group .seg-btn"));
+  const iconBtns = Array.from(document.querySelectorAll("#icon-group .seg-btn"));
   const showHeaderInput = document.getElementById("show-header");
   const showResetInput = document.getElementById("show-reset");
   const showPlanInput = document.getElementById("show-plan");
@@ -49,6 +75,9 @@
 
   let state = { ...DEFAULTS };
   let rawOptions = {};
+  let lastSynced = null;
+  let logosDirty = false;
+  let knownProvidersSig = "";
   let lastSavedAt = 0;
   let saveTimer = null;
   let saving = false;
@@ -129,6 +158,8 @@
     const positionPreset = POSITION_PRESETS.includes(src.positionPreset) ? src.positionPreset : "free";
     const alertMode = ALERT_MODES.includes(src.alertMode) ? src.alertMode : "follow";
     const accountsFollow = src.accountsFollow === true;
+    const providerIconMode = ICON_MODES.includes(src.providerIconMode) ? src.providerIconMode : "logo";
+    const providerLogos = normalizeProviderLogos(src.providerLogos);
 
     return {
       style,
@@ -147,8 +178,33 @@
       positionPreset,
       alertMode,
       accountsFollow,
+      providerIconMode,
+      providerLogos,
       knownAccounts,
     };
+  }
+
+  function normalizeProviderLogos(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    const keys = Object.keys(raw).sort();
+    let total = 0;
+    for (const rawKey of keys) {
+      if (Object.keys(out).length >= MAX_LOGO_COUNT) break;
+      const key = rawKey.trim().toLowerCase();
+      if (!/^[a-z0-9._-]+$/.test(key)) continue;
+      const val = raw[rawKey];
+      if (!val || typeof val !== "object" || typeof val.src !== "string") continue;
+      if (!/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(val.src)) continue;
+      if (val.src.length > MAX_LOGO_CHARS || total + val.src.length > MAX_LOGO_TOTAL) continue;
+      out[key] = val.mono === true ? { src: val.src, mono: true } : { src: val.src };
+      total += val.src.length;
+    }
+    return out;
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
   }
 
   function syncSliderFill(input) {
@@ -190,6 +246,10 @@
 
     for (const btn of alertBtns) {
       btn.classList.toggle("active", btn.dataset.alert === state.alertMode);
+    }
+
+    for (const btn of iconBtns) {
+      btn.classList.toggle("active", btn.dataset.icon === state.providerIconMode);
     }
 
     showHeaderInput.checked = state.showHeader;
@@ -332,32 +392,48 @@
     if (!pendingSave || saving) return;
     pendingSave = false;
     saving = true;
+    const before = clone(state);
 
-    const payload = {
-      ...rawOptions,
-      style: state.style,
-      opacity: state.opacity,
-      refreshIntervalSec: state.refreshIntervalSec,
-      warnThresholdPct: state.warnThresholdPct,
-      port: state.port,
-      hiddenAccounts: state.hiddenAccounts,
-      accountOrder: state.accountOrder,
-      percentMode: state.percentMode,
-      showHeader: state.showHeader,
-      showResetCountdown: state.showResetCountdown,
-      showPlanBadge: state.showPlanBadge,
-      alwaysOnTop: state.alwaysOnTop,
-      startHidden: state.startHidden,
-      positionPreset: state.positionPreset,
-      alertMode: state.alertMode,
-      accountsFollow: state.accountsFollow,
-      knownAccounts: state.knownAccounts,
-      updatedAt: Date.now(),
-    };
+    let latest = rawOptions;
+    if (typeof bridge.options.get === "function") {
+      try {
+        const got = await bridge.options.get();
+        if (got && typeof got === "object") latest = got;
+      } catch {
+        /* fall back to last known options */
+      }
+    }
+    const base = lastSynced || normalize(latest);
+    const payload = { ...latest };
+    for (const key of USER_FIELDS) {
+      if (JSON.stringify(state[key]) !== JSON.stringify(base[key])) {
+        payload[key] = state[key];
+      }
+    }
+    if (logosDirty || JSON.stringify(state.providerLogos) !== JSON.stringify(base.providerLogos || {})) {
+      payload.providerLogos = state.providerLogos;
+    }
+    if (!("knownAccounts" in latest)) payload.knownAccounts = state.knownAccounts;
+    payload.updatedAt = Date.now();
 
     try {
       const saved = await bridge.options.set(payload);
       rawOptions = saved && typeof saved === "object" ? saved : payload;
+      const next = normalize(rawOptions);
+      lastSynced = clone(next);
+      const merged = clone(next);
+      for (const key of USER_FIELDS) {
+        if (JSON.stringify(state[key]) !== JSON.stringify(before[key])) {
+          merged[key] = state[key];
+        }
+      }
+      if (logosDirty && JSON.stringify(merged.providerLogos) !== JSON.stringify(state.providerLogos)) {
+        merged.providerLogos = state.providerLogos;
+      } else {
+        logosDirty = false;
+      }
+      state = merged;
+      render();
       lastSavedAt = Date.now();
       setStatus("Saved and synced", "saved");
     } catch (err) {
@@ -369,6 +445,82 @@
         saveTimer = setTimeout(flushSave, MIN_SAVE_GAP_MS);
       }
     }
+  }
+
+  // Pulls options changed elsewhere (e.g. quick actions from the HUD/tray) while
+  // preserving any unsaved fields the user is editing on this page.
+  async function refreshFromHost() {
+    if (!bridge || !bridge.options || typeof bridge.options.get !== "function") return;
+    let latest;
+    try {
+      latest = await bridge.options.get();
+    } catch {
+      return;
+    }
+    if (!latest || typeof latest !== "object") return;
+    const serverState = normalize(latest);
+    const base = lastSynced || serverState;
+    const cur = clone(state);
+    const next = clone(serverState);
+    for (const key of USER_FIELDS) {
+      if (JSON.stringify(cur[key]) !== JSON.stringify(base[key])) {
+        next[key] = cur[key];
+      }
+    }
+    if (logosDirty) next.providerLogos = cur.providerLogos;
+    state = next;
+    rawOptions = latest;
+    lastSynced = clone(serverState);
+    render();
+  }
+
+  async function refreshProviderLogos() {
+    if (!bridge || typeof bridge.read !== "function") return;
+    let list;
+    try {
+      list = await bridge.read("providers:list", {});
+    } catch {
+      return; // keep cached logos on older Magpie or denied read
+    }
+    if (!Array.isArray(list)) return;
+    const wanted = new Set(
+      state.knownAccounts.map((a) => String(a.provider || "").trim().toLowerCase()).filter(Boolean),
+    );
+    const entries = [];
+    for (const p of list) {
+      if (!p || typeof p.id !== "string" || !p.icon || typeof p.icon.src !== "string") continue;
+      const id = p.id.trim().toLowerCase();
+      if (wanted.size && !wanted.has(id)) continue;
+      entries.push({ id, src: p.icon.src, mono: p.icon.mono === true });
+    }
+    entries.sort((a, b) => a.id.localeCompare(b.id));
+    const next = {};
+    let total = 0;
+    let count = 0;
+    for (const e of entries) {
+      if (count >= MAX_LOGO_COUNT) break;
+      if (!/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(e.src)) continue;
+      if (e.src.length > MAX_LOGO_CHARS || total + e.src.length > MAX_LOGO_TOTAL) continue;
+      next[e.id] = e.mono ? { src: e.src, mono: true } : { src: e.src };
+      total += e.src.length;
+      count++;
+    }
+    if (JSON.stringify(next) === JSON.stringify(state.providerLogos)) return;
+    state.providerLogos = next;
+    logosDirty = true;
+    render();
+    scheduleSave();
+  }
+
+  function maybeRefreshLogos() {
+    const sig = state.knownAccounts
+      .map((a) => String(a.provider || "").trim().toLowerCase())
+      .filter(Boolean)
+      .sort()
+      .join(",");
+    if (sig === knownProvidersSig && Object.keys(state.providerLogos).length > 0) return;
+    knownProvidersSig = sig;
+    refreshProviderLogos();
   }
 
   function bindEvents() {
@@ -452,6 +604,14 @@
       });
     }
 
+    for (const btn of iconBtns) {
+      btn.addEventListener("click", () => {
+        state.providerIconMode = ICON_MODES.includes(btn.dataset.icon) ? btn.dataset.icon : "logo";
+        render();
+        scheduleSave();
+      });
+    }
+
     accountsFollowInput.addEventListener("change", () => {
       state.accountsFollow = accountsFollowInput.checked;
       renderAccounts();
@@ -492,6 +652,7 @@
       state = {
         ...DEFAULTS,
         knownAccounts: state.knownAccounts,
+        providerLogos: state.providerLogos,
       };
       render();
       scheduleSave();
@@ -525,8 +686,19 @@
       const saved = await bridge.options.get();
       rawOptions = saved && typeof saved === "object" ? saved : {};
       state = normalize(saved);
+      lastSynced = clone(state);
       render();
       setStatus("Ready", "saved");
+      maybeRefreshLogos();
+      if (typeof bridge.onVisibility === "function") {
+        bridge.onVisibility((visible) => {
+          if (!visible) return;
+          refreshFromHost().then(() => {
+            knownProvidersSig = "";
+            maybeRefreshLogos();
+          });
+        });
+      }
     } catch (err) {
       render();
       setStatus("Failed to read settings", "error");
