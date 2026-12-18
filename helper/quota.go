@@ -182,6 +182,18 @@ func BuildSanitizedIndex(accounts []AccountQuota, now time.Time) AccountIndexFil
 	}
 }
 
+// FilterAccountsWithQuotaData drops accounts Magpie's tray panel cannot draw:
+// it keeps only those with balance, error, or at least one usage window.
+func FilterAccountsWithQuotaData(accounts []AccountQuota) []AccountQuota {
+	out := make([]AccountQuota, 0, len(accounts))
+	for _, a := range accounts {
+		if len(a.Windows) > 0 || strings.TrimSpace(a.Balance) != "" || strings.TrimSpace(a.Error) != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // FilterAndSortAccounts applies hiddenAccounts and accountOrder (by StableKey / pin).
 func FilterAndSortAccounts(accounts []AccountQuota, hidden []string, order []string) []AccountQuota {
 	hiddenSet := make(map[string]struct{}, len(hidden))

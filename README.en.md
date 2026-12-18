@@ -157,7 +157,7 @@ Update the plugin with `magpie plugin update`.
 - **Cache vs live strictly separated**: background polling is 100% `GET /v1/magpie/quotas?kept=1`; only manual refresh calls `GET /v1/magpie/quotas`. Every request is recorded in `requests.jsonl` inside the state directory for audit.
 - **No credentials**: never reads or stores emails, API keys or tokens; the `accounts-index.json` / `knownAccounts` synced to the settings page contains display summaries only.
 - **Local state directory**: `%LOCALAPPDATA%\magpie-perch` by default (override with `MAGPIE_PERCH_STATE_DIR`):
-  - `config.json` — declarative preferences written by the plugin shell (hot-reloaded by the helper); `providerLogos` caches icon data URLs from Magpie’s `providers:list` (≤256 KiB each and in total, max 32, svg/png/jpeg/gif only)
+  - `config.json` — declarative preferences written by the plugin shell (hot-reloaded by the helper); `providerLogos` caches icon data URLs from Magpie’s `providers:list` (≤256 KiB each and in total, max 32, svg/png/jpeg/gif/ico only)
   - `state.json` — window position, lock, hidden flag and quick menu overrides
   - `accounts-index.json` — sanitized account summaries for the settings page
   - `requests.jsonl` — polling / manual refresh request log

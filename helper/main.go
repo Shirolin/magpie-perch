@@ -119,13 +119,20 @@ func resolvePort(flagPort, cfgPort int) int {
 	return DiscoverMagpiePort(cfgPort, os.Getenv, os.UserHomeDir)
 }
 
-// visibleAccountsLocked filters/sorts rawAccounts using either the plugin's own account
+// displayableAccountsLocked applies Magpie's tray panel rule of dropping
+// accounts with no quota data (no windows, balance, or error).
+func (a *perchApp) displayableAccountsLocked() []AccountQuota {
+	return FilterAccountsWithQuotaData(a.rawAccounts)
+}
+
+// visibleAccountsLocked filters/sorts displayable rawAccounts using either the plugin's own account
 // preferences or, when accountsFollow is on, Magpie's tray panel hidden list and usage order.
 func (a *perchApp) visibleAccountsLocked() []AccountQuota {
+	accounts := a.displayableAccountsLocked()
 	if a.cfg.AccountsFollow {
-		return FilterAndSortAccountsByProvider(a.rawAccounts, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
+		return FilterAndSortAccountsByProvider(accounts, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
 	}
-	return FilterAndSortAccounts(a.rawAccounts, a.cfg.HiddenAccounts, a.cfg.AccountOrder)
+	return FilterAndSortAccounts(accounts, a.cfg.HiddenAccounts, a.cfg.AccountOrder)
 }
 
 func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
@@ -151,7 +158,7 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 		ProviderIconMode:   a.cfg.ProviderIconMode,
 		ProviderIcons:      a.iconSet,
 		AccountsFollow:     a.cfg.AccountsFollow,
-		AccountEntries:     BuildAccountMenuEntries(a.rawAccounts, prefs, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder),
+		AccountEntries:     BuildAccountMenuEntries(a.displayableAccountsLocked(), prefs, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder),
 	}
 }
 
@@ -163,7 +170,7 @@ type helperOptionsPatch struct {
 }
 
 type helperMessage struct {
-	Type  string              `json:"type"`
+	Type  string             `json:"type"`
 	Patch helperOptionsPatch `json:"patch"`
 }
 
@@ -178,7 +185,7 @@ func (a *perchApp) emitOptionsPatch(patch helperOptionsPatch) {
 
 func (a *perchApp) handleAccountAction(action AccountAction) {
 	a.mu.Lock()
-	changed := ApplyActionToConfig(&a.cfg, action, a.rawAccounts, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
+	changed := ApplyActionToConfig(&a.cfg, action, a.displayableAccountsLocked(), a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
 	if !changed {
 		a.mu.Unlock()
 		return
@@ -433,10 +440,10 @@ func (a *perchApp) rebuildTrayMenu() {
 	}
 	sub := []*mygo.MenuItem{
 		{
-			Label: tr(m.Lang, "跟随 Magpie 托盘面板", "Follow Magpie tray panel"),
-			Type:  mygo.MenuItemCheckbox,
+			Label:   tr(m.Lang, "跟随 Magpie 托盘面板", "Follow Magpie tray panel"),
+			Type:    mygo.MenuItemCheckbox,
 			Checked: m.AccountsFollow,
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.handleAccountAction(AccountAction{Kind: followAction}) },
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.handleAccountAction(AccountAction{Kind: followAction}) },
 		},
 		mygo.Separator(),
 	}

@@ -159,7 +159,7 @@ magpie plugin list
 - **缓存与实时严格分离**：后台自动轮询 100% 走 `GET /v1/magpie/quotas?kept=1`；仅手动「立即刷新」触发无参 `GET /v1/magpie/quotas`。每次请求都写入状态目录的 `requests.jsonl`，可随时审计。
 - **零凭据**：不读取、不保存任何邮箱、API Key 或登录令牌；同步给设置页的 `accounts-index.json` / `knownAccounts` 只包含展示用账号摘要。
 - **本地状态目录**：默认 `%LOCALAPPDATA%\magpie-perch`（可用环境变量 `MAGPIE_PERCH_STATE_DIR` 覆盖）：
-  - `config.json` — 插件壳写入的声明式偏好（热更新给 helper）；其中 `providerLogos` 为从 Magpie `providers:list` 缓存的图标 data URL（单图与总量均 ≤256 KiB、最多 32 个，仅接受 svg/png/jpeg/gif）
+  - `config.json` — 插件壳写入的声明式偏好（热更新给 helper）；其中 `providerLogos` 为从 Magpie `providers:list` 缓存的图标 data URL（单图与总量均 ≤256 KiB、最多 32 个，仅接受 svg/png/jpeg/gif/ico）
   - `state.json` — 窗口位置、锁定、隐藏与右键菜单临时覆写
   - `accounts-index.json` — 脱敏账号摘要，供设置页账号显隐列表
   - `requests.jsonl` — 轮询 / 手动刷新请求日志

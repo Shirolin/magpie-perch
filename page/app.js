@@ -195,7 +195,7 @@
       if (!/^[a-z0-9._-]+$/.test(key)) continue;
       const val = raw[rawKey];
       if (!val || typeof val !== "object" || typeof val.src !== "string") continue;
-      if (!/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(val.src)) continue;
+      if (!/^data:image\/(svg\+xml|png|jpeg|gif|x-icon|vnd\.microsoft\.icon);base64,/.test(val.src)) continue;
       if (val.src.length > MAX_LOGO_CHARS || total + val.src.length > MAX_LOGO_TOTAL) continue;
       out[key] = val.mono === true ? { src: val.src, mono: true } : { src: val.src };
       total += val.src.length;
@@ -499,7 +499,7 @@
     let count = 0;
     for (const e of entries) {
       if (count >= MAX_LOGO_COUNT) break;
-      if (!/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(e.src)) continue;
+      if (!/^data:image\/(svg\+xml|png|jpeg|gif|x-icon|vnd\.microsoft\.icon);base64,/.test(e.src)) continue;
       if (e.src.length > MAX_LOGO_CHARS || total + e.src.length > MAX_LOGO_TOTAL) continue;
       next[e.id] = e.mono ? { src: e.src, mono: true } : { src: e.src };
       total += e.src.length;

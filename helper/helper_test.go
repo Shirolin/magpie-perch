@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -626,6 +627,22 @@ func TestApplyAccountPrefsFollowSnapshotAndNoOps(t *testing.T) {
 	}
 }
 
+func TestFilterAccountsWithQuotaDataMatchesPanel(t *testing.T) {
+	accounts := []AccountQuota{
+		{Provider: "opencode-zen-free", Pin: "opencode-zen-free/demo-1"},
+		{Provider: "codex", Pin: "codex/demo-1", Windows: []QuotaWindow{{Name: "5h", Used: 10}}},
+		{Provider: "openrouter", Pin: "openrouter/demo-1", Balance: "$12.00"},
+		{Provider: "qoder", Pin: "qoder/demo-1", Error: "boom"},
+	}
+	got := rawKeys(FilterAccountsWithQuotaData(accounts))
+	if strings.Join(got, ",") != "codex/demo-1,openrouter/demo-1,qoder/demo-1" {
+		t.Fatalf("expected accounts with data only, got %v", got)
+	}
+	if len(FilterAccountsWithQuotaData(nil)) != 0 {
+		t.Fatalf("nil input should stay empty")
+	}
+}
+
 func TestProviderIconNormalizationAndDecode(t *testing.T) {
 	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>`)
 	svgLogo := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
@@ -667,6 +684,29 @@ func TestProviderIconNormalizationAndDecode(t *testing.T) {
 		t.Fatalf("unsupported image type must fail")
 	}
 
+	// Magpie serves stored .ico provider logos labeled image/svg+xml; decode by
+	// bytes (32-bit BMP frame and PNG frame alike).
+	icoBMP := testBMPICO(2, 2)
+	icoBMPLogo := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(icoBMP)
+	asset, ok = decodeProviderIcon(ProviderLogo{Src: icoBMPLogo})
+	if !ok || asset.bitmap == nil || asset.svg != nil {
+		t.Fatalf("mislabeled bmp ico decode failed: ok=%v asset=%+v", ok, asset)
+	}
+	if w, h := asset.bitmap.Size(); w != 2 || h != 2 {
+		t.Fatalf("bmp ico size mismatch: %dx%d", w, h)
+	}
+	rawPNG, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(pngLogo, "data:image/png;base64,"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	icoPNGLogo := "data:image/x-icon;base64," + base64.StdEncoding.EncodeToString(testPNGICO(rawPNG))
+	if asset, ok = decodeProviderIcon(ProviderLogo{Src: icoPNGLogo}); !ok || asset.bitmap == nil {
+		t.Fatalf("png ico decode failed: ok=%v asset=%+v", ok, asset)
+	}
+	if _, ok := decodeProviderIcon(ProviderLogo{Src: "data:image/x-icon;base64," + base64.StdEncoding.EncodeToString([]byte{0, 0, 1, 0, 1, 0, 0})}); ok {
+		t.Fatalf("truncated ico must fail")
+	}
+
 	set := newProviderIconSet("logo", map[string]ProviderLogo{"codex": {Src: svgLogo, Mono: true}, "cursor": {Src: pngLogo}})
 	if len(set.assets) != 2 {
 		t.Fatalf("icon set should decode both logos, got %d", len(set.assets))
@@ -686,4 +726,42 @@ func TestProviderIconNormalizationAndDecode(t *testing.T) {
 	if cfg.ProviderIconMode != "logo" || cfg.ProviderLogos != nil {
 		t.Fatalf("config normalize should clean icon fields: %+v", cfg)
 	}
+}
+
+func testBMPICO(w, h int) []byte {
+	row := w * 4
+	maskRow := ((w + 31) / 32) * 4
+	frame := make([]byte, 40+row*h+maskRow*h)
+	binary.LittleEndian.PutUint32(frame[0:4], 40)
+	binary.LittleEndian.PutUint32(frame[4:8], uint32(w))
+	binary.LittleEndian.PutUint32(frame[8:12], uint32(h*2))
+	binary.LittleEndian.PutUint16(frame[12:14], 1)
+	binary.LittleEndian.PutUint16(frame[14:16], 32)
+	for y := 0; y < h; y++ {
+		o := 40 + y*row
+		frame[o], frame[o+1], frame[o+2], frame[o+3] = 10, 20, 30, 255
+	}
+	ico := make([]byte, 22+len(frame))
+	binary.LittleEndian.PutUint16(ico[2:4], 1)
+	binary.LittleEndian.PutUint16(ico[4:6], 1)
+	ico[6], ico[7] = byte(w), byte(h)
+	binary.LittleEndian.PutUint16(ico[10:12], 1)
+	binary.LittleEndian.PutUint16(ico[12:14], 32)
+	binary.LittleEndian.PutUint32(ico[14:18], uint32(len(frame)))
+	binary.LittleEndian.PutUint32(ico[18:22], 22)
+	copy(ico[22:], frame)
+	return ico
+}
+
+func testPNGICO(png []byte) []byte {
+	ico := make([]byte, 22+len(png))
+	binary.LittleEndian.PutUint16(ico[2:4], 1)
+	binary.LittleEndian.PutUint16(ico[4:6], 1)
+	ico[6], ico[7] = 1, 1
+	binary.LittleEndian.PutUint16(ico[10:12], 1)
+	binary.LittleEndian.PutUint16(ico[12:14], 32)
+	binary.LittleEndian.PutUint32(ico[14:18], uint32(len(png)))
+	binary.LittleEndian.PutUint32(ico[18:22], 22)
+	copy(ico[22:], png)
+	return ico
 }

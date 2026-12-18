@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/binary"
+	"image"
+	"image/color"
 	"sort"
 	"strings"
 	"unicode"
@@ -81,6 +84,8 @@ func validDataURL(src string) bool {
 		"data:image/png;base64,",
 		"data:image/jpeg;base64,",
 		"data:image/gif;base64,",
+		"data:image/x-icon;base64,",
+		"data:image/vnd.microsoft.icon;base64,",
 	} {
 		if strings.HasPrefix(src, prefix) {
 			return true
@@ -143,6 +148,22 @@ func decodeProviderIcon(logo ProviderLogo) (*providerIconAsset, bool) {
 	if err != nil || len(raw) == 0 || len(raw) > maxProviderLogoBytes {
 		return nil, false
 	}
+	// Magpie's providers:list types a stored .ico icon as image/svg+xml, so
+	// pick the decoder from the bytes rather than trusting the MIME label.
+	if isICO(raw) {
+		bmp, ok := decodeICO(raw)
+		if !ok {
+			return nil, false
+		}
+		return &providerIconAsset{bitmap: bmp}, true
+	}
+	if isRasterImage(raw) {
+		bmp, err := ui.DecodeBitmap(raw)
+		if err != nil {
+			return nil, false
+		}
+		return &providerIconAsset{bitmap: bmp}, true
+	}
 	switch mime {
 	case "image/svg+xml":
 		svg, err := ui.ParseSVG(raw)
@@ -150,7 +171,7 @@ func decodeProviderIcon(logo ProviderLogo) (*providerIconAsset, bool) {
 			return nil, false
 		}
 		return &providerIconAsset{svg: svg, mono: logo.Mono}, true
-	case "image/png", "image/jpeg", "image/gif":
+	case "image/png", "image/jpeg", "image/gif", "image/x-icon", "image/vnd.microsoft.icon":
 		bmp, err := ui.DecodeBitmap(raw)
 		if err != nil {
 			return nil, false
@@ -159,6 +180,129 @@ func decodeProviderIcon(logo ProviderLogo) (*providerIconAsset, bool) {
 	default:
 		return nil, false
 	}
+}
+
+func isICO(b []byte) bool {
+	return len(b) >= 6 && b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0 && b[4] != 0
+}
+
+func isRasterImage(b []byte) bool {
+	if len(b) < 4 {
+		return false
+	}
+	switch {
+	case b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G':
+		return true
+	case b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF:
+		return true
+	case b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8':
+		return true
+	}
+	return false
+}
+
+// decodeICO decodes the largest frame of an ICO file into a bitmap. Frames may
+// hold a PNG (passed straight to MyGo) or a 32-bit BMP DIB with an AND mask.
+func decodeICO(raw []byte) (*ui.Bitmap, bool) {
+	count := int(binary.LittleEndian.Uint16(raw[4:6]))
+	bestOff, bestSize, bestScore := 0, 0, -1
+	for i := 0; i < count; i++ {
+		entry := 6 + i*16
+		if entry+16 > len(raw) {
+			break
+		}
+		w, h := int(raw[entry]), int(raw[entry+1])
+		if w == 0 {
+			w = 256
+		}
+		if h == 0 {
+			h = 256
+		}
+		bpp := int(binary.LittleEndian.Uint16(raw[entry+6 : entry+8]))
+		size := int(binary.LittleEndian.Uint32(raw[entry+8 : entry+12]))
+		off := int(binary.LittleEndian.Uint32(raw[entry+12 : entry+16]))
+		if size <= 0 || off < 0 || off+size > len(raw) {
+			continue
+		}
+		score := w * h * (bpp + 1)
+		if score > bestScore {
+			bestOff, bestSize, bestScore = off, size, score
+		}
+	}
+	if bestScore < 0 {
+		return nil, false
+	}
+	frame := raw[bestOff : bestOff+bestSize]
+	if isRasterImage(frame) {
+		bmp, err := ui.DecodeBitmap(frame)
+		if err != nil {
+			return nil, false
+		}
+		return bmp, true
+	}
+	return decodeICODIB(frame)
+}
+
+func decodeICODIB(frame []byte) (*ui.Bitmap, bool) {
+	if len(frame) < 40 {
+		return nil, false
+	}
+	headerSize := int(binary.LittleEndian.Uint32(frame[0:4]))
+	if headerSize < 40 || headerSize > len(frame) {
+		return nil, false
+	}
+	width := int(int32(binary.LittleEndian.Uint32(frame[4:8])))
+	doubleHeight := int(int32(binary.LittleEndian.Uint32(frame[8:12])))
+	bpp := int(binary.LittleEndian.Uint16(frame[14:16]))
+	compression := binary.LittleEndian.Uint32(frame[16:20])
+	if width <= 0 || width > 512 || doubleHeight <= 0 || doubleHeight > 1024 {
+		return nil, false
+	}
+	height := doubleHeight / 2
+	if bpp != 32 || (compression != 0 && compression != 3) {
+		return nil, false
+	}
+	rowSize := width * 4
+	if headerSize+rowSize*height > len(frame) {
+		return nil, false
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	hasAlpha := false
+	for y := 0; y < height; y++ {
+		src := headerSize + (height-1-y)*rowSize
+		for x := 0; x < width; x++ {
+			o := src + x*4
+			a := frame[o+3]
+			if a != 0 {
+				hasAlpha = true
+			}
+			img.SetNRGBA(x, y, color.NRGBA{R: frame[o+2], G: frame[o+1], B: frame[o], A: a})
+		}
+	}
+	if !hasAlpha {
+		// No alpha channel: the 1-bit AND mask says what is transparent.
+		maskStart := headerSize + rowSize*height
+		maskRow := ((width + 31) / 32) * 4
+		if maskStart+maskRow*height <= len(frame) {
+			for y := 0; y < height; y++ {
+				mask := maskStart + (height-1-y)*maskRow
+				for x := 0; x < width; x++ {
+					c := img.NRGBAAt(x, y)
+					if frame[mask+x/8]&(0x80>>uint(x%8)) != 0 {
+						c.A = 0
+					} else {
+						c.A = 255
+					}
+					img.SetNRGBA(x, y, c)
+				}
+			}
+		} else {
+			for i := 3; i < len(img.Pix); i += 4 {
+				img.Pix[i] = 255
+			}
+		}
+	}
+	return ui.NewBitmap(img), true
 }
 
 func providerAccentPalette(provider string) (light [3]uint8, dark [3]uint8) {
