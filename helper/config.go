@@ -58,8 +58,8 @@ func (c *Config) Normalize() {
 		c.WarnThresholdPct = 80
 	} else if c.WarnThresholdPct < 50 {
 		c.WarnThresholdPct = 50
-	} else if c.WarnThresholdPct > 99 {
-		c.WarnThresholdPct = 99
+	} else if c.WarnThresholdPct > 95 {
+		c.WarnThresholdPct = 95
 	}
 	if c.Port < 0 || c.Port >= 65536 {
 		c.Port = 0

@@ -30,6 +30,8 @@
   let saveTimer = null;
   let saving = false;
   let pendingSave = false;
+  let resetArmed = false;
+  let resetTimer = null;
 
   const bridge = typeof magpie !== "undefined" ? magpie : null;
 
@@ -55,7 +57,7 @@
     if (!Number.isFinite(warnThresholdPct) || warnThresholdPct <= 0) {
       warnThresholdPct = DEFAULTS.warnThresholdPct;
     }
-    warnThresholdPct = Math.max(50, Math.min(99, Math.round(warnThresholdPct)));
+    warnThresholdPct = Math.max(50, Math.min(95, Math.round(warnThresholdPct)));
 
     let port = Number(src.port);
     if (!Number.isInteger(port) || port < 0 || port >= 65536) port = 0;
@@ -84,6 +86,14 @@
     };
   }
 
+  function syncSliderFill(input) {
+    const min = Number(input.min);
+    const max = Number(input.max);
+    const val = Number(input.value);
+    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    input.style.setProperty("--fill", pct.toFixed(2) + "%");
+  }
+
   function render() {
     for (const label of styleOptions) {
       const radio = label.querySelector('input[type="radio"]');
@@ -95,9 +105,11 @@
     const opPct = Math.round(state.opacity * 100);
     opacityInput.value = String(opPct);
     opacityVal.textContent = opPct + "%";
+    syncSliderFill(opacityInput);
 
     warnInput.value = String(state.warnThresholdPct);
     warnVal.textContent = state.warnThresholdPct + "%";
+    syncSliderFill(warnInput);
 
     for (const btn of intervalBtns) {
       btn.classList.toggle("active", Number(btn.dataset.sec) === state.refreshIntervalSec);
@@ -112,6 +124,9 @@
     accountsList.textContent = "";
     const hiddenSet = new Set(state.hiddenAccounts);
     const list = state.knownAccounts;
+
+    btnShowAll.disabled = !list.length || list.every((a) => !hiddenSet.has(a.pin));
+    btnHideAll.disabled = !list.length || list.every((a) => hiddenSet.has(a.pin));
 
     if (!list.length) {
       const empty = document.createElement("div");
@@ -234,6 +249,7 @@
       const pct = Number(opacityInput.value);
       state.opacity = Math.max(0.3, Math.min(1.0, pct / 100));
       opacityVal.textContent = pct + "%";
+      syncSliderFill(opacityInput);
       scheduleSave();
     });
 
@@ -241,6 +257,7 @@
       const pct = Number(warnInput.value);
       state.warnThresholdPct = Math.max(50, Math.min(95, pct));
       warnVal.textContent = pct + "%";
+      syncSliderFill(warnInput);
       scheduleSave();
     });
 
@@ -272,7 +289,25 @@
       scheduleSave();
     });
 
+    const disarmReset = () => {
+      resetArmed = false;
+      btnReset.textContent = "恢复默认设置";
+      btnReset.classList.remove("confirm");
+      if (resetTimer) {
+        clearTimeout(resetTimer);
+        resetTimer = null;
+      }
+    };
+
     btnReset.addEventListener("click", () => {
+      if (!resetArmed) {
+        resetArmed = true;
+        btnReset.textContent = "再次点击确认恢复";
+        btnReset.classList.add("confirm");
+        resetTimer = setTimeout(disarmReset, 3500);
+        return;
+      }
+      disarmReset();
       state = {
         ...DEFAULTS,
         knownAccounts: state.knownAccounts,
