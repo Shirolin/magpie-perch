@@ -35,7 +35,7 @@
 
 - **Always visible, never steals focus**: `WS_EX_NOACTIVATE` window — clicking, dragging and the context menu never interrupt typing; hidden from the taskbar; position is remembered and clamped back on screen when monitors change.
 - **Two styles, live opacity**: Windows 11 system Acrylic cards with progress bars and reset countdowns (Glass), or an ultra-compact percentage list (Numbers). The opacity slider only tunes the background veil, keeping real-time system blur intact.
-- **Cache-only polling**: background polling requests **only** `GET /v1/magpie/quotas?kept=1`; only a manual **Refresh now** triggers `GET /v1/magpie/quotas`.
+- **Cache-only polling**: background polling requests **only** `GET /v1/magpie/quotas?kept=1`; only a manual **Refresh now** calls Magpie's refresh endpoint `POST /v1/magpie/quotas/refresh` (plus per-card refreshes for providers Magpie reads only when asked, such as agy-cli / agy-tui) and then reads the fresh snapshot.
 - **Honest states**: errors show “unknown” instead of faking 0%; stale data gets a “stale” pill; `$0.00` is neutral-colored; `text` / `balance` / `unlimited` / `credits` windows are rendered as they are.
 
 ## Features
@@ -115,7 +115,7 @@ Update the plugin with `magpie plugin update`.
 
 | Item | Description |
 | --- | --- |
-| Refresh now | Calls the live endpoint `GET /v1/magpie/quotas` (guarded by a lock; shows “refreshing…” and disables while running) |
+| Refresh now | Calls Magpie's per-card refresh endpoint `POST /v1/magpie/quotas/refresh?provider=...` concurrently for every distinct provider (including read-when-asked cards such as agy-tui), then reads the fresh snapshot (guarded by a lock; shows “refreshing…” and disables while running) |
 | Switch style | Temporarily overrides Glass ↔ Numbers, stored separately from the settings page option |
 | Opacity ▸ | `100%`, `85%` (recommended), `65%`, `45%` |
 | Account visibility & order ▸ | “Follow Magpie tray panel” toggle, per-account visibility checkboxes, show all accounts, reset account order |
@@ -154,7 +154,7 @@ Update the plugin with `magpie plugin update`.
 
 - **Loopback only**: talks only to the local Magpie gateway on `127.0.0.1`; no outbound requests, no telemetry, no account uploads.
 - **Never rewrites Magpie config**: `~/.config/magpie/settings.json` is only read for `lang` / `theme` / `accent` / `quotaLeft` / `port` / `trayUsageEvery` / `usageOrder` / `panelUsageHidden`, and `gateway.json` only for `addr`.
-- **Cache vs live strictly separated**: background polling is 100% `GET /v1/magpie/quotas?kept=1`; only manual refresh calls `GET /v1/magpie/quotas`. Every request is recorded in `requests.jsonl` inside the state directory for audit.
+- **Cache vs live strictly separated**: background polling is 100% `GET /v1/magpie/quotas?kept=1`; only manual refresh calls `POST /v1/magpie/quotas/refresh?provider=...` per distinct provider and then reads the kept snapshot. Every request is recorded in `requests.jsonl` inside the state directory for audit.
 - **No credentials**: never reads or stores emails, API keys or tokens; the `accounts-index.json` / `knownAccounts` synced to the settings page contains display summaries only.
 - **Local state directory**: `%LOCALAPPDATA%\magpie-perch` by default (override with `MAGPIE_PERCH_STATE_DIR`):
   - `config.json` — declarative preferences written by the plugin shell (hot-reloaded by the helper); `providerLogos` caches icon data URLs from Magpie’s `providers:list` (≤256 KiB each and in total, max 32, svg/png/jpeg/gif/ico only)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,7 +20,7 @@ import (
 const (
 	defaultMagpiePort = 3425
 	keptTimeout       = 5 * time.Second
-	liveTimeout       = 15 * time.Second
+	liveTimeout       = 35 * time.Second
 )
 
 // QuotaWindow models one usage/rate-limit window returned by Magpie's /v1/magpie/quotas API.
@@ -500,7 +501,7 @@ func ShortWindowLabel(name, lang string) string {
 type RequestLogEntry struct {
 	Time       string `json:"time"`
 	Path       string `json:"path"`
-	Mode       string `json:"mode"` // "poll-kept" | "manual-live" | "hello"
+	Mode       string `json:"mode"` // "poll-kept" | "manual-refresh" | "manual-kept" | "hello"
 	Status     int    `json:"status,omitempty"`
 	DurationMs int64  `json:"durationMs"`
 	Error      string `json:"error,omitempty"`
@@ -565,11 +566,108 @@ func (c *QuotasClient) FetchKept(ctx context.Context) ([]AccountQuota, error) {
 	return c.fetchQuotas(tctx, "/v1/magpie/quotas?kept=1", "poll-kept")
 }
 
-// FetchLive calls GET /v1/magpie/quotas (without kept) ONLY on explicit manual refresh.
-func (c *QuotasClient) FetchLive(ctx context.Context) ([]AccountQuota, error) {
+// DistinctProviders returns the distinct, non-empty providers in accounts.
+func DistinctProviders(accounts []AccountQuota) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range accounts {
+		p := strings.TrimSpace(a.Provider)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// RefreshLive triggers Magpie's per-card live reads on an explicit manual
+// refresh. Calling Magpie's card refresh for each provider (rather than
+// relying on GET /quotas or a single whole-page refresh) also reads providers
+// Magpie only reads when asked, such as agy-tui. The refreshed cards are then
+// read from the kept snapshot.
+func (c *QuotasClient) RefreshLive(ctx context.Context, providers []string) ([]AccountQuota, error) {
 	tctx, cancel := context.WithTimeout(ctx, liveTimeout)
 	defer cancel()
-	return c.fetchQuotas(tctx, "/v1/magpie/quotas", "manual-live")
+
+	buildPaths := func(list []string) []string {
+		var out []string
+		seen := map[string]bool{}
+		for _, provider := range list {
+			p := strings.TrimSpace(provider)
+			if p == "" || seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, "/v1/magpie/quotas/refresh?provider="+url.QueryEscape(p))
+		}
+		return out
+	}
+	paths := buildPaths(providers)
+	if len(paths) == 0 {
+		// Refresh clicked before the first kept poll populated the provider list.
+		// Discover providers from the cached snapshot; a provider-less refresh
+		// skips read-when-asked cards such as agy-tui.
+		if accounts, err := c.fetchQuotas(tctx, "/v1/magpie/quotas?kept=1", "manual-kept"); err == nil {
+			paths = buildPaths(DistinctProviders(accounts))
+		}
+	}
+	if len(paths) == 0 {
+		paths = append(paths, "/v1/magpie/quotas/refresh")
+	}
+	var wg sync.WaitGroup
+	for _, path := range paths {
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			_ = c.postRefresh(tctx, path)
+		}(path)
+	}
+	wg.Wait()
+
+	return c.fetchQuotas(tctx, "/v1/magpie/quotas?kept=1", "manual-kept")
+}
+
+func (c *QuotasClient) postRefresh(ctx context.Context, path string) error {
+	start := time.Now()
+	base := strings.TrimRight(c.BaseURL, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "MagpiePerch/0.1")
+
+	httpClient := c.HTTP
+	if httpClient == nil {
+		httpClient = &http.Client{}
+	}
+	resp, err := httpClient.Do(req)
+	dur := time.Since(start).Milliseconds()
+	if err != nil {
+		c.Logger.Log(RequestLogEntry{
+			Time:       start.UTC().Format(time.RFC3339),
+			Path:       path,
+			Mode:       "manual-refresh",
+			DurationMs: dur,
+			Error:      "unreachable",
+		})
+		return fmt.Errorf("%w: %v", ErrGatewayOffline, err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<20))
+
+	c.Logger.Log(RequestLogEntry{
+		Time:       start.UTC().Format(time.RFC3339),
+		Path:       path,
+		Mode:       "manual-refresh",
+		Status:     resp.StatusCode,
+		DurationMs: dur,
+	})
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("magpie %s: HTTP %d", path, resp.StatusCode)
+	}
+	return nil
 }
 
 func (c *QuotasClient) fetchQuotas(ctx context.Context, path string, mode string) ([]AccountQuota, error) {

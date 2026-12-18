@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -159,10 +161,13 @@ func TestLoadMagpiePrefsAndResolvedModes(t *testing.T) {
 	}
 }
 
-func TestQuotasClientStrictKeptVsLiveAndLogging(t *testing.T) {
+func TestQuotasClientRefreshLiveUsesGatewayRefresh(t *testing.T) {
+	var mu sync.Mutex
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = append(seen, r.URL.RequestURI())
+		mu.Lock()
+		seen = append(seen, r.Method+" "+r.URL.RequestURI())
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"object":"list","data":[{"provider":"codex","name":"ChatGPT","kind":"subscription","pin":"codex/a1","windows":[{"name":"5 hours","used":40,"remaining":60}]}]}`))
 	}))
@@ -178,13 +183,21 @@ func TestQuotasClientStrictKeptVsLiveAndLogging(t *testing.T) {
 	if err != nil || len(gotKept) != 1 {
 		t.Fatalf("FetchKept failed: err=%v len=%d", err, len(gotKept))
 	}
-	gotLive, err := client.FetchLive(context.Background())
+	gotLive, err := client.RefreshLive(context.Background(), []string{"codex", "agy-tui", "codex"})
 	if err != nil || len(gotLive) != 1 {
-		t.Fatalf("FetchLive failed: err=%v len=%d", err, len(gotLive))
+		t.Fatalf("RefreshLive failed: err=%v len=%d", err, len(gotLive))
 	}
 
-	if len(seen) != 2 || seen[0] != "/v1/magpie/quotas?kept=1" || seen[1] != "/v1/magpie/quotas" {
-		t.Fatalf("unexpected request URIs: %#v", seen)
+	mu.Lock()
+	got := append([]string(nil), seen...)
+	mu.Unlock()
+	if len(got) != 4 || got[0] != "GET /v1/magpie/quotas?kept=1" || got[3] != "GET /v1/magpie/quotas?kept=1" {
+		t.Fatalf("unexpected requests: %#v", got)
+	}
+	middle := []string{got[1], got[2]}
+	sort.Strings(middle)
+	if middle[0] != "POST /v1/magpie/quotas/refresh?provider=agy-tui" || middle[1] != "POST /v1/magpie/quotas/refresh?provider=codex" {
+		t.Fatalf("unexpected refresh requests: %#v", got)
 	}
 
 	// Verify offline returns ErrGatewayOffline cleanly
@@ -199,14 +212,77 @@ func TestQuotasClientStrictKeptVsLiveAndLogging(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(rawLog)), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("expected 3 log lines, got %d:\n%s", len(lines), string(rawLog))
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 log lines, got %d:\n%s", len(lines), string(rawLog))
 	}
 	if !strings.Contains(lines[0], `"mode":"poll-kept"`) || !strings.Contains(lines[0], `?kept=1`) {
 		t.Fatalf("line 0 missing poll-kept: %s", lines[0])
 	}
-	if !strings.Contains(lines[1], `"mode":"manual-live"`) || strings.Contains(lines[1], `kept=1`) {
-		t.Fatalf("line 1 invalid manual-live: %s", lines[1])
+	manualRefresh, manualKept := 0, 0
+	for _, line := range lines[1:4] {
+		if strings.Contains(line, `"mode":"manual-refresh"`) {
+			manualRefresh++
+		} else if strings.Contains(line, `"mode":"manual-kept"`) {
+			manualKept++
+		}
+	}
+	if manualRefresh != 2 || manualKept != 1 {
+		t.Fatalf("expected 2 manual-refresh and 1 manual-kept lines, got %d/%d:\n%s", manualRefresh, manualKept, string(rawLog))
+	}
+	if !strings.Contains(lines[4], `"error":"unreachable"`) {
+		t.Fatalf("line 4 missing unreachable: %s", lines[4])
+	}
+}
+
+func TestRefreshLiveDiscoversProvidersWhenListEmpty(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Method+" "+r.URL.RequestURI())
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"provider":"agy-tui","name":"Antigravity (agy TUI)","kind":"subscription","windows":[{"name":"7 days","used":48,"remaining":52}]}]}`))
+	}))
+	defer srv.Close()
+
+	client := &QuotasClient{
+		BaseURL: srv.URL,
+		HTTP:    srv.Client(),
+		Logger:  NewRequestLogger(filepath.Join(t.TempDir(), "requests.jsonl")),
+	}
+	if _, err := client.RefreshLive(context.Background(), nil); err != nil {
+		t.Fatalf("RefreshLive failed: %v", err)
+	}
+	mu.Lock()
+	got := append([]string(nil), seen...)
+	mu.Unlock()
+	want := []string{
+		"GET /v1/magpie/quotas?kept=1",
+		"POST /v1/magpie/quotas/refresh?provider=agy-tui",
+		"GET /v1/magpie/quotas?kept=1",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("unexpected requests: %#v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("request %d = %q, want %q (all: %#v)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestDistinctProviders(t *testing.T) {
+	accounts := []AccountQuota{
+		{Provider: "agy-tui"},
+		{Provider: "agy-tui"},
+		{Provider: "codex"},
+		{Provider: " agy-cli "},
+		{Provider: ""},
+	}
+	got := DistinctProviders(accounts)
+	if len(got) != 3 || got[0] != "agy-cli" || got[1] != "agy-tui" || got[2] != "codex" {
+		t.Fatalf("unexpected providers: %#v", got)
 	}
 }
 

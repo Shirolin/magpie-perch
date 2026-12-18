@@ -622,6 +622,10 @@ func (a *perchApp) doFetch(live bool) {
 	}
 	a.refreshing = true
 	client := a.client
+	var providers []string
+	if live {
+		providers = DistinctProviders(a.rawAccounts)
+	}
 	a.mu.Unlock()
 
 	if live {
@@ -633,7 +637,7 @@ func (a *perchApp) doFetch(live bool) {
 		err  error
 	)
 	if live {
-		data, err = client.FetchLive(a.ctx)
+		data, err = client.RefreshLive(a.ctx, providers)
 	} else {
 		data, err = client.FetchKept(a.ctx)
 	}
