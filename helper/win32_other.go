@@ -16,3 +16,6 @@ func installActiveBackdropSubclass(_ uintptr) {}
 type Win32Probe struct{}
 
 func probeWindow(_ uintptr) Win32Probe { return Win32Probe{} }
+
+// systemLocale falls back to the POSIX locale environment variables off Windows.
+func systemLocale() string { return systemLocaleFallback() }

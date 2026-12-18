@@ -218,6 +218,48 @@ func FilterAndSortAccounts(accounts []AccountQuota, hidden []string, order []str
 	return out
 }
 
+// FilterAndSortAccountsByProvider follows Magpie's tray panel visibility (panelUsageHidden,
+// by provider id) and its Usage page order (usageOrder, by provider id), keeping the
+// original order within one provider and placing unranked providers last.
+func FilterAndSortAccountsByProvider(accounts []AccountQuota, hiddenProviders, providerOrder []string) []AccountQuota {
+	hidden := make(map[string]struct{}, len(hiddenProviders))
+	for _, p := range hiddenProviders {
+		if k := strings.ToLower(strings.TrimSpace(p)); k != "" {
+			hidden[k] = struct{}{}
+		}
+	}
+	out := make([]AccountQuota, 0, len(accounts))
+	for _, a := range accounts {
+		if _, skip := hidden[strings.ToLower(strings.TrimSpace(a.Provider))]; skip {
+			continue
+		}
+		out = append(out, a)
+	}
+	if len(providerOrder) > 0 && len(out) > 1 {
+		rank := make(map[string]int, len(providerOrder))
+		for i, p := range providerOrder {
+			if k := strings.ToLower(strings.TrimSpace(p)); k != "" {
+				if _, exists := rank[k]; !exists {
+					rank[k] = i
+				}
+			}
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			ri, oki := rank[strings.ToLower(strings.TrimSpace(out[i].Provider))]
+			rj, okj := rank[strings.ToLower(strings.TrimSpace(out[j].Provider))]
+			switch {
+			case oki && okj:
+				return ri < rj
+			case oki != okj:
+				return oki
+			default:
+				return false
+			}
+		})
+	}
+	return out
+}
+
 // TightestWindow describes the most constrained quota window for the tray tooltip.
 type TightestWindow struct {
 	AccountName string
@@ -229,7 +271,7 @@ type TightestWindow struct {
 }
 
 // FindTightestWindow picks the window with highest Used% across visible accounts.
-func FindTightestWindow(accounts []AccountQuota) TightestWindow {
+func FindTightestWindow(accounts []AccountQuota, lang string) TightestWindow {
 	var best TightestWindow
 	for _, a := range accounts {
 		if a.Error != "" {
@@ -243,7 +285,7 @@ func FindTightestWindow(accounts []AccountQuota) TightestWindow {
 			if !best.HasWindow || used > best.Used {
 				best = TightestWindow{
 					AccountName: a.DisplayTitle(),
-					WindowName:  ShortWindowLabel(w.Name),
+					WindowName:  ShortWindowLabel(w.Name, lang),
 					Used:        used,
 					Remaining:   w.ClampedRemaining(),
 					ResetsAt:    w.ResetsAt,
@@ -255,17 +297,85 @@ func FindTightestWindow(accounts []AccountQuota) TightestWindow {
 	return best
 }
 
+// QuotaAlert describes a threshold-crossing alert ready to be shown as a desktop notification.
+type QuotaAlert struct {
+	Key      string
+	Title    string
+	Body     string
+	Critical bool
+}
+
+// EvaluateQuotaAlerts tracks per-window over-threshold state and returns notifications for
+// newly crossed windows. The first call (prev == nil) seeds state without alerting so startup
+// stays quiet. mode is "off" | "warn" | "critical".
+func EvaluateQuotaAlerts(prev map[string]bool, accounts []AccountQuota, hidden []string, warnPct int, mode, lang string) (map[string]bool, []QuotaAlert) {
+	if mode != "warn" && mode != "critical" {
+		return nil, nil
+	}
+	if warnPct <= 0 {
+		warnPct = 80
+	}
+	seed := prev == nil
+	next := make(map[string]bool)
+	var alerts []QuotaAlert
+	for _, a := range FilterAndSortAccounts(accounts, hidden, nil) {
+		if strings.TrimSpace(a.Error) != "" {
+			continue
+		}
+		for _, w := range PrimaryWindows(a, 4) {
+			if !w.HasPercentBar() {
+				continue
+			}
+			key := a.StableKey() + "|" + strings.ToLower(strings.TrimSpace(w.Name))
+			used := w.ClampedUsed()
+			over := false
+			if mode == "critical" {
+				over = used >= 100
+			} else {
+				over = used >= float64(warnPct)
+			}
+			next[key] = over
+			if seed || !over || prev[key] {
+				continue
+			}
+			label := ShortWindowLabel(w.Name, lang)
+			critical := used >= 100
+			title := tr(lang, "栖木 · 额度提醒", "Perch · Quota alert")
+			body := tr(lang,
+				fmt.Sprintf("%s · %s 已用 %.0f%%（剩余 %.0f%%）", a.DisplayTitle(), label, used, w.ClampedRemaining()),
+				fmt.Sprintf("%s · %s used %.0f%% (%.0f%% left)", a.DisplayTitle(), label, used, w.ClampedRemaining()))
+			if critical {
+				title = tr(lang, "栖木 · 额度用尽", "Perch · Quota exhausted")
+				body = tr(lang,
+					fmt.Sprintf("%s · %s 已用尽（剩余 0%%）", a.DisplayTitle(), label),
+					fmt.Sprintf("%s · %s exhausted (0%% left)", a.DisplayTitle(), label))
+			}
+			alerts = append(alerts, QuotaAlert{
+				Key:      "magpie-perch-alert-" + key,
+				Title:    title,
+				Body:     body,
+				Critical: critical,
+			})
+		}
+	}
+	return next, alerts
+}
+
 // BuildTrayTooltip formats the system tray hover tooltip.
-func BuildTrayTooltip(connected bool, accounts []AccountQuota, now time.Time) string {
+func BuildTrayTooltip(connected bool, accounts []AccountQuota, now time.Time, lang string) string {
 	if !connected {
-		return "栖木 · Magpie 未运行"
+		return tr(lang, "栖木 · Magpie 未运行", "Perch · Magpie is not running")
 	}
-	t := FindTightestWindow(accounts)
+	t := FindTightestWindow(accounts, lang)
 	if !t.HasWindow {
-		return fmt.Sprintf("栖木 · %d 个账号在线", len(accounts))
+		return tr(lang,
+			fmt.Sprintf("栖木 · %d 个账号在线", len(accounts)),
+			fmt.Sprintf("Perch · %d accounts online", len(accounts)))
 	}
-	tip := fmt.Sprintf("栖木 · %s %s 剩 %.0f%%", t.AccountName, t.WindowName, t.Remaining)
-	if rs := FormatResetCountdown(t.ResetsAt, now); rs != "" {
+	tip := tr(lang,
+		fmt.Sprintf("栖木 · %s %s 剩 %.0f%%", t.AccountName, t.WindowName, t.Remaining),
+		fmt.Sprintf("Perch · %s %s %.0f%% left", t.AccountName, t.WindowName, t.Remaining))
+	if rs := FormatResetCountdown(t.ResetsAt, now, lang); rs != "" {
 		tip += " (" + rs + ")"
 	}
 	// Windows NOTIFYICONDATA.szTip limit is 127 UTF-16 chars; keep concise.
@@ -292,14 +402,14 @@ func ParseRFC3339(raw string) (time.Time, bool) {
 }
 
 // FormatResetCountdown formats resetsAt as concise countdown like "↻ 59m", "↻ 2h15m", "↻ 6d".
-func FormatResetCountdown(resetsAt string, now time.Time) string {
+func FormatResetCountdown(resetsAt string, now time.Time, lang string) string {
 	t, ok := ParseRFC3339(resetsAt)
 	if !ok {
 		return ""
 	}
 	d := t.Sub(now)
 	if d <= 0 {
-		return "↻ 即将重置"
+		return tr(lang, "↻ 即将重置", "↻ resets soon")
 	}
 	if d >= 24*time.Hour {
 		days := int(math.Floor(d.Hours() / 24))
@@ -322,7 +432,7 @@ func FormatResetCountdown(resetsAt string, now time.Time) string {
 }
 
 // FormatAgeShort formats elapsed time since a past timestamp (e.g. "刚刚", "3m前", "2h前").
-func FormatAgeShort(raw string, now time.Time) string {
+func FormatAgeShort(raw string, now time.Time, lang string) string {
 	t, ok := ParseRFC3339(raw)
 	if !ok {
 		return ""
@@ -333,18 +443,18 @@ func FormatAgeShort(raw string, now time.Time) string {
 	}
 	switch {
 	case d < time.Minute:
-		return "刚刚"
+		return tr(lang, "刚刚", "just now")
 	case d < time.Hour:
-		return fmt.Sprintf("%dm前", int(d.Minutes()))
+		return tr(lang, fmt.Sprintf("%dm前", int(d.Minutes())), fmt.Sprintf("%dm ago", int(d.Minutes())))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh前", int(d.Hours()))
+		return tr(lang, fmt.Sprintf("%dh前", int(d.Hours())), fmt.Sprintf("%dh ago", int(d.Hours())))
 	default:
-		return fmt.Sprintf("%dd前", int(d.Hours()/24))
+		return tr(lang, fmt.Sprintf("%dd前", int(d.Hours()/24)), fmt.Sprintf("%dd ago", int(d.Hours()/24)))
 	}
 }
 
 // ShortWindowLabel compacts common window titles for clean aligned rows.
-func ShortWindowLabel(name string) string {
+func ShortWindowLabel(name, lang string) string {
 	s := strings.TrimSpace(name)
 	low := strings.ToLower(s)
 	switch {
@@ -353,58 +463,25 @@ func ShortWindowLabel(name string) string {
 	case low == "7 days" || low == "weekly" || low == "week" || strings.Contains(low, "7 day"):
 		return "7d"
 	case low == "month" || low == "monthly" || strings.Contains(low, "30 day"):
-		return "月度"
+		return tr(lang, "月度", "Monthly")
 	case low == "total credits":
-		return "总积分"
+		return tr(lang, "总积分", "Total credits")
 	case low == "credits":
-		return "积分"
+		return tr(lang, "积分", "Credits")
 	case low == "cursor models":
 		return "Cursor"
 	case low == "other models":
-		return "其他模型"
+		return tr(lang, "其他模型", "Other models")
 	case low == "free models":
-		return "免费额度"
+		return tr(lang, "免费额度", "Free models")
 	case low == "free usage":
-		return "赠送"
+		return tr(lang, "赠送", "Free usage")
 	}
 	runes := []rune(s)
 	if len(runes) > 9 {
 		return string(runes[:8]) + "…"
 	}
 	return s
-}
-
-// DiscoverMagpiePort resolves the Magpie gateway port using the brief's priority:
-// explicit configPort (>0) -> $XDG_CONFIG_HOME/magpie/settings.json -> ~/.config/magpie/settings.json -> 3425.
-// Read-only: never writes Magpie's settings file.
-func DiscoverMagpiePort(configPort int, lookupEnv func(string) string, userHome func() (string, error)) int {
-	if configPort > 0 && configPort < 65536 {
-		return configPort
-	}
-	var candidates []string
-	if lookupEnv != nil {
-		if xdg := strings.TrimSpace(lookupEnv("XDG_CONFIG_HOME")); xdg != "" {
-			candidates = append(candidates, filepath.Join(xdg, "magpie", "settings.json"))
-		}
-	}
-	if userHome != nil {
-		if home, err := userHome(); err == nil && home != "" {
-			candidates = append(candidates, filepath.Join(home, ".config", "magpie", "settings.json"))
-		}
-	}
-	for _, p := range candidates {
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		var cfg struct {
-			Port int `json:"port"`
-		}
-		if err := json.Unmarshal(raw, &cfg); err == nil && cfg.Port > 0 && cfg.Port < 65536 {
-			return cfg.Port
-		}
-	}
-	return defaultMagpiePort
 }
 
 // RequestLogEntry records one HTTP call made by the helper (credential-free, PII-free).

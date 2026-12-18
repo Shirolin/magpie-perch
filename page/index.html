@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>栖木 · 额度悬浮窗</title>
+  <title>Magpie Perch · Quota HUD</title>
   <link rel="stylesheet" href="style.css">
   <script src="_magpie/bridge.js"></script>
+  <script src="i18n.js"></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -14,23 +15,23 @@
       <div class="hero-title">
         <span class="brand-dot" aria-hidden="true"></span>
         <div>
-          <h1>栖木 · 额度悬浮窗</h1>
-          <p class="subtitle">Windows 原生毛玻璃桌面悬浮窗，配置修改后自动热生效</p>
+          <h1 data-i18n="Magpie Perch · Quota HUD">Magpie Perch · Quota HUD</h1>
+          <p class="subtitle" data-i18n="Native Windows Acrylic floating HUD; changes apply live">Native Windows Acrylic floating HUD; changes apply live</p>
         </div>
       </div>
-      <div id="save-status" class="status-pill" aria-live="polite">正在读取设置…</div>
+      <div id="save-status" class="status-pill" aria-live="polite" data-i18n="Reading settings…">Reading settings…</div>
     </header>
 
     <section class="card" aria-labelledby="sec-style">
       <div class="card-head">
-        <h2 id="sec-style">外观样式</h2>
-        <span class="hint">右键悬浮窗或系统托盘也可随时切换</span>
+        <h2 id="sec-style" data-i18n="Appearance">Appearance</h2>
+        <span class="hint" data-i18n="Right-click the HUD or tray to switch anytime">Right-click the HUD or tray to switch anytime</span>
       </div>
-      <div class="style-grid" role="radiogroup" aria-label="悬浮窗样式">
+      <div class="style-grid" role="radiogroup" aria-label="HUD style" data-i18n-aria-label="HUD style">
         <label class="style-option" data-style="glass">
           <input type="radio" name="style" value="glass" checked>
           <div class="mini-preview mini-glass" aria-hidden="true">
-            <div class="mp-head"><span>栖木</span><span>11:30</span></div>
+            <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
             <div class="mp-card">
               <div class="mp-row"><span>ChatGPT</span><span>52%</span></div>
               <div class="mp-bar"><i class="fill-ok"></i></div>
@@ -41,30 +42,43 @@
             </div>
           </div>
           <div class="style-meta">
-            <strong>玻璃样式</strong>
-            <span>Win11 Acrylic 毛玻璃卡片、进度条与重置倒计时</span>
+            <strong data-i18n="Glass">Glass</strong>
+            <span data-i18n="Windows 11 Acrylic cards, progress bars and reset countdowns">Windows 11 Acrylic cards, progress bars and reset countdowns</span>
           </div>
         </label>
 
         <label class="style-option" data-style="numbers">
           <input type="radio" name="style" value="numbers">
           <div class="mini-preview mini-numbers" aria-hidden="true">
-            <div class="mp-head"><span>栖木</span><span>11:30</span></div>
+            <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
             <div class="mp-num-row"><span>ChatGPT</span><strong class="c-ok">52% 90%</strong></div>
             <div class="mp-num-row"><span>Cursor</span><strong class="c-warn">18% 79%</strong></div>
             <div class="mp-num-row"><span>WorkBuddy</span><strong class="c-err">0%</strong></div>
           </div>
           <div class="style-meta">
-            <strong>极简数值</strong>
-            <span>超紧凑单行列表，仅保留账号名与高对比剩余百分比</span>
+            <strong data-i18n="Numbers">Numbers</strong>
+            <span data-i18n="Ultra-compact single-row list with account names and high-contrast remaining percentages">Ultra-compact single-row list with account names and high-contrast remaining percentages</span>
           </div>
         </label>
       </div>
 
       <div class="control-row">
         <div class="control-label">
-          <label for="opacity">背景不透明度</label>
-          <span class="hint">调节磨砂着色层深度，保留系统级实时模糊</span>
+          <span data-i18n="Provider icons">Provider icons</span>
+          <span class="hint" data-i18n="Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons">Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons</span>
+        </div>
+        <div class="seg-group" id="icon-group" role="group" aria-label="Provider icons" data-i18n-aria-label="Provider icons">
+          <button type="button" class="seg-btn" data-icon="logo" data-i18n="Logo">Logo</button>
+          <button type="button" class="seg-btn" data-icon="monogram" data-i18n="Letter">Letter</button>
+          <button type="button" class="seg-btn" data-icon="dot" data-i18n="Dot">Dot</button>
+          <button type="button" class="seg-btn" data-icon="off" data-i18n="Off">Off</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="opacity" data-i18n="Background opacity">Background opacity</label>
+          <span class="hint" data-i18n="Adjusts the frosted tint depth while keeping live system blur">Adjusts the frosted tint depth while keeping live system blur</span>
         </div>
         <div class="slider-wrap">
           <input id="opacity" type="range" min="30" max="100" step="1" value="85">
@@ -74,28 +88,117 @@
 
       <div class="control-row">
         <div class="control-label">
-          <label for="warn-threshold">接近上限警戒阈值</label>
-          <span class="hint">用量达到该比例时进度条与数字转为琥珀色（100% 变红）</span>
+          <label for="warn-threshold" data-i18n="Warn threshold">Warn threshold</label>
+          <span class="hint" data-i18n="Turns bars and numbers amber at this level (red at 100%)">Turns bars and numbers amber at this level (red at 100%)</span>
         </div>
         <div class="slider-wrap">
           <input id="warn-threshold" type="range" min="50" max="95" step="5" value="80">
           <output id="warn-threshold-val" for="warn-threshold">80%</output>
         </div>
       </div>
-    </section>
 
-    <section class="card" aria-labelledby="sec-poll">
-      <div class="card-head">
-        <h2 id="sec-poll">轮询与网关</h2>
-        <span class="hint">后台轮询仅访问 ?kept=1 缓存接口，不触发厂商实时查询</span>
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Percent mode">Percent mode</span>
+          <span class="hint" data-i18n="Follows Magpie's &quot;quota left&quot; setting; choose Remaining or Used to override">Follows Magpie's "quota left" setting; choose Remaining or Used to override</span>
+        </div>
+        <div class="seg-group" id="percent-group" role="group" aria-label="Percent display mode" data-i18n-aria-label="Percent display mode">
+          <button type="button" class="seg-btn" data-percent="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+          <button type="button" class="seg-btn" data-percent="remaining" data-i18n="Remaining">Remaining</button>
+          <button type="button" class="seg-btn" data-percent="used" data-i18n="Used">Used</button>
+        </div>
       </div>
 
       <div class="control-row">
         <div class="control-label">
-          <span>缓存轮询间隔</span>
-          <span class="hint">建议 30–60 秒；右键「立即刷新」才触发实时接口</span>
+          <label for="show-header" data-i18n="Show header">Show header</label>
+          <span class="hint" data-i18n="Hides the Perch title and refresh clock, leaving only accounts">Hides the Perch title and refresh clock, leaving only accounts</span>
         </div>
-        <div class="seg-group" id="interval-group" role="group" aria-label="轮询间隔">
+        <label class="switch">
+          <input id="show-header" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="show-reset" data-i18n="Show reset countdown">Show reset countdown</label>
+          <span class="hint" data-i18n="The &quot;↻ 2h15m&quot; column in Glass style; the bar widens when off">The "↻ 2h15m" column in Glass style; the bar widens when off</span>
+        </div>
+        <label class="switch">
+          <input id="show-reset" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="show-plan" data-i18n="Show plan badge">Show plan badge</label>
+          <span class="hint" data-i18n="Plan pill next to account names in Glass style (e.g. Plus, Pro)">Plan pill next to account names in Glass style (e.g. Plus, Pro)</span>
+        </div>
+        <label class="switch">
+          <input id="show-plan" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="sec-window">
+      <div class="card-head">
+        <h2 id="sec-window" data-i18n="Window behavior">Window behavior</h2>
+        <span class="hint" data-i18n="Changes take effect immediately">Changes take effect immediately</span>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="always-on-top" data-i18n="Always on top">Always on top</label>
+          <span class="hint" data-i18n="Stays above other windows; when off, clicks can cover it">Stays above other windows; when off, clicks can cover it</span>
+        </div>
+        <label class="switch">
+          <input id="always-on-top" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="start-hidden" data-i18n="Start hidden in tray">Start hidden in tray</label>
+          <span class="hint" data-i18n="Starts the next session hidden; reveal via tray &quot;Show window&quot;">Starts the next session hidden; reveal via tray "Show window"</span>
+        </div>
+        <label class="switch">
+          <input id="start-hidden" type="checkbox">
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Initial position">Initial position</span>
+          <span class="hint" data-i18n="Picking a corner moves the HUD there on the primary screen right away; it stays draggable">Picking a corner moves the HUD there on the primary screen right away; it stays draggable</span>
+        </div>
+        <div class="seg-group" id="preset-group" role="group" aria-label="Initial HUD position" data-i18n-aria-label="Initial HUD position">
+          <button type="button" class="seg-btn" data-preset="free" data-i18n="Remember position">Remember position</button>
+          <button type="button" class="seg-btn" data-preset="top-right" data-i18n="Top right">Top right</button>
+          <button type="button" class="seg-btn" data-preset="top-left" data-i18n="Top left">Top left</button>
+          <button type="button" class="seg-btn" data-preset="bottom-right" data-i18n="Bottom right">Bottom right</button>
+          <button type="button" class="seg-btn" data-preset="bottom-left" data-i18n="Bottom left">Bottom left</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="sec-poll">
+      <div class="card-head">
+        <h2 id="sec-poll" data-i18n="Polling &amp; gateway">Polling &amp; gateway</h2>
+        <span class="hint" data-i18n="Background polling only hits the cached ?kept=1 endpoint">Background polling only hits the cached ?kept=1 endpoint</span>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Cache poll interval">Cache poll interval</span>
+          <span class="hint" data-i18n="30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only &quot;Refresh now&quot; hits the live endpoint">30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only "Refresh now" hits the live endpoint</span>
+        </div>
+        <div class="seg-group" id="interval-group" role="group" aria-label="Poll interval" data-i18n-aria-label="Poll interval">
+          <button type="button" class="seg-btn" data-sec="0" data-i18n="Follow Magpie">Follow Magpie</button>
           <button type="button" class="seg-btn" data-sec="15">15s</button>
           <button type="button" class="seg-btn" data-sec="30">30s</button>
           <button type="button" class="seg-btn" data-sec="45">45s</button>
@@ -106,11 +209,24 @@
 
       <div class="control-row">
         <div class="control-label">
-          <label for="port">Magpie 网关端口</label>
-          <span class="hint">留空或 0 表示自动读取 ~/.config/magpie/settings.json（默认 3425）</span>
+          <label for="port" data-i18n="Magpie gateway port">Magpie gateway port</label>
+          <span class="hint" data-i18n="Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)">Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)</span>
         </div>
         <div class="port-wrap">
-          <input id="port" type="number" min="0" max="65535" placeholder="自动 (3425)">
+          <input id="port" type="number" min="0" max="65535" placeholder="Auto (3425)" data-i18n-placeholder="Auto (3425)">
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Quota alert notifications">Quota alert notifications</span>
+          <span class="hint" data-i18n="Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications">Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications</span>
+        </div>
+        <div class="seg-group" id="alert-group" role="group" aria-label="Quota alerts" data-i18n-aria-label="Quota alerts">
+          <button type="button" class="seg-btn" data-alert="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+          <button type="button" class="seg-btn" data-alert="off" data-i18n="Off">Off</button>
+          <button type="button" class="seg-btn" data-alert="warn" data-i18n="At threshold">At threshold</button>
+          <button type="button" class="seg-btn" data-alert="critical" data-i18n="On exhaustion">On exhaustion</button>
         </div>
       </div>
     </section>
@@ -118,23 +234,34 @@
     <section class="card" aria-labelledby="sec-accounts">
       <div class="card-head">
         <div>
-          <h2 id="sec-accounts">账号显隐</h2>
-          <p class="hint">勾选需要在悬浮窗展示的账号（新接入账号默认显示）</p>
+          <h2 id="sec-accounts" data-i18n="Account visibility &amp; order">Account visibility &amp; order</h2>
+          <p class="hint" data-i18n="Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow). Right-click an account card, the HUD, or the tray icon for quick show/hide/reorder actions">Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow). Right-click an account card, the HUD, or the tray icon for quick show/hide/reorder actions</p>
         </div>
         <div class="head-actions">
-          <button type="button" id="btn-show-all" class="ghost-btn">全部显示</button>
-          <button type="button" id="btn-hide-all" class="ghost-btn">全部隐藏</button>
+          <button type="button" id="btn-show-all" class="ghost-btn" data-i18n="Show all">Show all</button>
+          <button type="button" id="btn-hide-all" class="ghost-btn" data-i18n="Hide all">Hide all</button>
         </div>
       </div>
 
+      <div class="control-row">
+        <div class="control-label">
+          <label for="accounts-follow" data-i18n="Follow Magpie tray panel">Follow Magpie tray panel</label>
+          <span class="hint" data-i18n="Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout">Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout</span>
+        </div>
+        <label class="switch">
+          <input id="accounts-follow" type="checkbox">
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
       <div id="accounts-list" class="accounts-list">
-        <div class="empty-accounts">正在等待悬浮窗同步账号清单…</div>
+        <div class="empty-accounts" data-i18n="Waiting for the HUD to sync accounts…">Waiting for the HUD to sync accounts…</div>
       </div>
     </section>
 
     <footer class="foot">
-      <span class="hint">拖动悬浮窗自动记住位置；托盘悬停显示最紧张的额度窗口。</span>
-      <button type="button" id="btn-reset" class="ghost-btn">恢复默认设置</button>
+      <span class="hint" data-i18n="Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.">Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.</span>
+      <button type="button" id="btn-reset" class="ghost-btn" data-i18n="Reset to defaults">Reset to defaults</button>
     </footer>
   </main>
 </body>

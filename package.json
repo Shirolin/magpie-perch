@@ -57,6 +57,9 @@
       "zh": "Windows 原生毛玻璃额度悬浮窗（玻璃 / 极简数值双样式、透明度可调、托盘与多屏位置记忆）",
       "en": "Native Windows glass floating quota HUD for Magpie with glass and minimal numbers styles"
     },
+    "permissions": [
+      "providers:list"
+    ],
     "page": {
       "title": "Magpie Perch",
       "titles": {

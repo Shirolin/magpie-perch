@@ -2,13 +2,51 @@
   const DEFAULTS = {
     style: "glass",
     opacity: 0.85,
-    refreshIntervalSec: 45,
+    refreshIntervalSec: 0,
     warnThresholdPct: 80,
     port: 0,
     hiddenAccounts: [],
     accountOrder: [],
+    percentMode: "follow",
+    showHeader: true,
+    showResetCountdown: true,
+    showPlanBadge: true,
+    alwaysOnTop: true,
+    startHidden: false,
+    positionPreset: "free",
+    alertMode: "follow",
+    accountsFollow: false,
+    providerIconMode: "logo",
+    providerLogos: {},
     knownAccounts: [],
   };
+
+  const POSITION_PRESETS = ["free", "top-right", "top-left", "bottom-right", "bottom-left"];
+  const ALERT_MODES = ["off", "follow", "warn", "critical"];
+  const PERCENT_MODES = ["follow", "remaining", "used"];
+  const ICON_MODES = ["logo", "monogram", "dot", "off"];
+  const USER_FIELDS = [
+    "style",
+    "opacity",
+    "refreshIntervalSec",
+    "warnThresholdPct",
+    "port",
+    "hiddenAccounts",
+    "accountOrder",
+    "percentMode",
+    "showHeader",
+    "showResetCountdown",
+    "showPlanBadge",
+    "alwaysOnTop",
+    "startHidden",
+    "positionPreset",
+    "alertMode",
+    "accountsFollow",
+    "providerIconMode",
+  ];
+  const MAX_LOGO_CHARS = 256 * 1024;
+  const MAX_LOGO_TOTAL = 256 * 1024;
+  const MAX_LOGO_COUNT = 32;
 
   const MIN_SAVE_GAP_MS = 1100; // Magpie enforces at most 1 options.set() call per second.
 
@@ -24,8 +62,22 @@
   const btnShowAll = document.getElementById("btn-show-all");
   const btnHideAll = document.getElementById("btn-hide-all");
   const btnReset = document.getElementById("btn-reset");
+  const percentBtns = Array.from(document.querySelectorAll("#percent-group .seg-btn"));
+  const presetBtns = Array.from(document.querySelectorAll("#preset-group .seg-btn"));
+  const alertBtns = Array.from(document.querySelectorAll("#alert-group .seg-btn"));
+  const iconBtns = Array.from(document.querySelectorAll("#icon-group .seg-btn"));
+  const showHeaderInput = document.getElementById("show-header");
+  const showResetInput = document.getElementById("show-reset");
+  const showPlanInput = document.getElementById("show-plan");
+  const alwaysOnTopInput = document.getElementById("always-on-top");
+  const startHiddenInput = document.getElementById("start-hidden");
+  const accountsFollowInput = document.getElementById("accounts-follow");
 
   let state = { ...DEFAULTS };
+  let rawOptions = {};
+  let lastSynced = null;
+  let logosDirty = false;
+  let knownProvidersSig = "";
   let lastSavedAt = 0;
   let saveTimer = null;
   let saving = false;
@@ -34,10 +86,32 @@
   let resetTimer = null;
 
   const bridge = typeof magpie !== "undefined" ? magpie : null;
+  const i18n = globalThis.PerchI18n;
+  const t = (text) => (i18n ? i18n.t(text) : text);
+
+  let status = ["Reading settings…", ""];
 
   function setStatus(text, kind) {
-    statusEl.textContent = text;
-    statusEl.className = "status-pill" + (kind ? " " + kind : "");
+    status = [text, kind || ""];
+    renderStatus();
+  }
+
+  function renderStatus() {
+    statusEl.textContent = t(status[0]);
+    statusEl.className = "status-pill" + (status[1] ? " " + status[1] : "");
+  }
+
+  function translateStatic() {
+    for (const node of document.querySelectorAll("[data-i18n]")) {
+      node.textContent = t(node.getAttribute("data-i18n"));
+    }
+    for (const node of document.querySelectorAll("[data-i18n-placeholder]")) {
+      node.placeholder = t(node.getAttribute("data-i18n-placeholder"));
+    }
+    for (const node of document.querySelectorAll("[data-i18n-aria-label]")) {
+      node.setAttribute("aria-label", t(node.getAttribute("data-i18n-aria-label")));
+    }
+    renderStatus();
   }
 
   function normalize(raw) {
@@ -49,9 +123,10 @@
 
     let refreshIntervalSec = Number(src.refreshIntervalSec);
     if (!Number.isFinite(refreshIntervalSec) || refreshIntervalSec <= 0) {
-      refreshIntervalSec = DEFAULTS.refreshIntervalSec;
+      refreshIntervalSec = 0;
+    } else {
+      refreshIntervalSec = Math.max(10, Math.min(300, Math.round(refreshIntervalSec)));
     }
-    refreshIntervalSec = Math.max(10, Math.min(300, Math.round(refreshIntervalSec)));
 
     let warnThresholdPct = Number(src.warnThresholdPct);
     if (!Number.isFinite(warnThresholdPct) || warnThresholdPct <= 0) {
@@ -74,6 +149,18 @@
       ? src.knownAccounts.filter((a) => a && typeof a.pin === "string" && a.pin.trim().length > 0)
       : [];
 
+    const percentMode = PERCENT_MODES.includes(src.percentMode) ? src.percentMode : "follow";
+    const showHeader = src.showHeader !== false;
+    const showResetCountdown = src.showResetCountdown !== false;
+    const showPlanBadge = src.showPlanBadge !== false;
+    const alwaysOnTop = src.alwaysOnTop !== false;
+    const startHidden = src.startHidden === true;
+    const positionPreset = POSITION_PRESETS.includes(src.positionPreset) ? src.positionPreset : "free";
+    const alertMode = ALERT_MODES.includes(src.alertMode) ? src.alertMode : "follow";
+    const accountsFollow = src.accountsFollow === true;
+    const providerIconMode = ICON_MODES.includes(src.providerIconMode) ? src.providerIconMode : "logo";
+    const providerLogos = normalizeProviderLogos(src.providerLogos);
+
     return {
       style,
       opacity,
@@ -82,8 +169,42 @@
       port,
       hiddenAccounts,
       accountOrder,
+      percentMode,
+      showHeader,
+      showResetCountdown,
+      showPlanBadge,
+      alwaysOnTop,
+      startHidden,
+      positionPreset,
+      alertMode,
+      accountsFollow,
+      providerIconMode,
+      providerLogos,
       knownAccounts,
     };
+  }
+
+  function normalizeProviderLogos(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    const keys = Object.keys(raw).sort();
+    let total = 0;
+    for (const rawKey of keys) {
+      if (Object.keys(out).length >= MAX_LOGO_COUNT) break;
+      const key = rawKey.trim().toLowerCase();
+      if (!/^[a-z0-9._-]+$/.test(key)) continue;
+      const val = raw[rawKey];
+      if (!val || typeof val !== "object" || typeof val.src !== "string") continue;
+      if (!/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(val.src)) continue;
+      if (val.src.length > MAX_LOGO_CHARS || total + val.src.length > MAX_LOGO_TOTAL) continue;
+      out[key] = val.mono === true ? { src: val.src, mono: true } : { src: val.src };
+      total += val.src.length;
+    }
+    return out;
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
   }
 
   function syncSliderFill(input) {
@@ -115,38 +236,76 @@
       btn.classList.toggle("active", Number(btn.dataset.sec) === state.refreshIntervalSec);
     }
 
+    for (const btn of percentBtns) {
+      btn.classList.toggle("active", btn.dataset.percent === state.percentMode);
+    }
+
+    for (const btn of presetBtns) {
+      btn.classList.toggle("active", btn.dataset.preset === state.positionPreset);
+    }
+
+    for (const btn of alertBtns) {
+      btn.classList.toggle("active", btn.dataset.alert === state.alertMode);
+    }
+
+    for (const btn of iconBtns) {
+      btn.classList.toggle("active", btn.dataset.icon === state.providerIconMode);
+    }
+
+    showHeaderInput.checked = state.showHeader;
+    showResetInput.checked = state.showResetCountdown;
+    showPlanInput.checked = state.showPlanBadge;
+    alwaysOnTopInput.checked = state.alwaysOnTop;
+    startHiddenInput.checked = state.startHidden;
+    accountsFollowInput.checked = state.accountsFollow;
+
     portInput.value = state.port > 0 ? String(state.port) : "";
 
     renderAccounts();
   }
 
+  function orderedAccounts() {
+    const rank = new Map();
+    state.accountOrder.forEach((pin, i) => rank.set(pin, i));
+    return state.knownAccounts.slice().sort((a, b) => {
+      const ra = rank.has(a.pin) ? rank.get(a.pin) : Infinity;
+      const rb = rank.has(b.pin) ? rank.get(b.pin) : Infinity;
+      if (ra === rb) return 0;
+      return ra - rb;
+    });
+  }
+
   function renderAccounts() {
     accountsList.textContent = "";
     const hiddenSet = new Set(state.hiddenAccounts);
-    const list = state.knownAccounts;
+    const list = orderedAccounts();
+    const following = state.accountsFollow;
 
-    btnShowAll.disabled = !list.length || list.every((a) => !hiddenSet.has(a.pin));
-    btnHideAll.disabled = !list.length || list.every((a) => hiddenSet.has(a.pin));
+    accountsList.classList.toggle("following", following);
+    btnShowAll.disabled = following || !list.length || list.every((a) => !hiddenSet.has(a.pin));
+    btnHideAll.disabled = following || !list.length || list.every((a) => hiddenSet.has(a.pin));
 
     if (!list.length) {
       const empty = document.createElement("div");
       empty.className = "empty-accounts";
-      empty.textContent =
-        "暂未同步到账号列表。请确保 Magpie 与悬浮窗正在运行，重新打开本页即可看到全部账号开关。";
+      empty.textContent = t(
+        "No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle.",
+      );
       accountsList.appendChild(empty);
       return;
     }
 
-    for (const acct of list) {
-      const row = document.createElement("label");
+    list.forEach((acct, idx) => {
+      const row = document.createElement("div");
       row.className = "account-item";
 
-      const left = document.createElement("div");
-      left.className = "account-info";
+      const check = document.createElement("label");
+      check.className = "account-check";
 
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = !hiddenSet.has(acct.pin);
+      cb.disabled = following;
       cb.addEventListener("change", () => {
         const nextHidden = new Set(state.hiddenAccounts);
         if (cb.checked) {
@@ -162,38 +321,66 @@
       name.className = "account-name";
       name.textContent = acct.name || acct.provider;
 
-      left.appendChild(cb);
-      left.appendChild(name);
+      check.appendChild(cb);
+      check.appendChild(name);
 
       if (acct.plan) {
         const badge = document.createElement("span");
         badge.className = "badge";
         badge.textContent = acct.plan;
-        left.appendChild(badge);
+        check.appendChild(badge);
       }
 
       const kind = document.createElement("span");
       kind.className = "badge";
-      kind.textContent = acct.kind === "balance" ? "余额" : acct.kind === "plan" ? "套餐" : "订阅";
-      left.appendChild(kind);
+      kind.textContent = acct.kind === "balance" ? t("Balance") : acct.kind === "plan" ? t("Plan") : t("Subscription");
+      check.appendChild(kind);
 
       const pin = document.createElement("span");
       pin.className = "account-pin";
       pin.textContent = acct.pin;
 
-      row.appendChild(left);
+      const actions = document.createElement("div");
+      actions.className = "order-actions";
+
+      const makeOrderBtn = (label, delta, disabled) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "order-btn";
+        b.textContent = label;
+        b.disabled = following || disabled;
+        b.setAttribute("aria-label", (delta < 0 ? t("Move up ") : t("Move down ")) + (acct.name || acct.provider));
+        b.addEventListener("click", () => {
+          const next = list.slice();
+          const target = idx + delta;
+          if (target < 0 || target >= next.length) return;
+          const tmp = next[idx];
+          next[idx] = next[target];
+          next[target] = tmp;
+          state.accountOrder = next.map((a) => a.pin);
+          renderAccounts();
+          scheduleSave();
+        });
+        return b;
+      };
+
+      actions.appendChild(makeOrderBtn("↑", -1, idx === 0));
+      actions.appendChild(makeOrderBtn("↓", 1, idx === list.length - 1));
+
+      row.appendChild(check);
       row.appendChild(pin);
+      row.appendChild(actions);
       accountsList.appendChild(row);
-    }
+    });
   }
 
   function scheduleSave() {
     if (!bridge || !bridge.options || typeof bridge.options.set !== "function") {
-      setStatus("预览模式（未连接 Magpie）", "");
+      setStatus("Preview mode (Magpie not connected)", "");
       return;
     }
     pendingSave = true;
-    setStatus("正在保存…", "");
+    setStatus("Saving…", "");
     if (saveTimer || saving) return;
 
     const waitMs = Math.max(0, MIN_SAVE_GAP_MS - (Date.now() - lastSavedAt));
@@ -205,25 +392,52 @@
     if (!pendingSave || saving) return;
     pendingSave = false;
     saving = true;
+    const before = clone(state);
 
-    const payload = {
-      style: state.style,
-      opacity: state.opacity,
-      refreshIntervalSec: state.refreshIntervalSec,
-      warnThresholdPct: state.warnThresholdPct,
-      port: state.port,
-      hiddenAccounts: state.hiddenAccounts,
-      accountOrder: state.accountOrder,
-      knownAccounts: state.knownAccounts,
-      updatedAt: Date.now(),
-    };
+    let latest = rawOptions;
+    if (typeof bridge.options.get === "function") {
+      try {
+        const got = await bridge.options.get();
+        if (got && typeof got === "object") latest = got;
+      } catch {
+        /* fall back to last known options */
+      }
+    }
+    const base = lastSynced || normalize(latest);
+    const payload = { ...latest };
+    for (const key of USER_FIELDS) {
+      if (JSON.stringify(state[key]) !== JSON.stringify(base[key])) {
+        payload[key] = state[key];
+      }
+    }
+    if (logosDirty || JSON.stringify(state.providerLogos) !== JSON.stringify(base.providerLogos || {})) {
+      payload.providerLogos = state.providerLogos;
+    }
+    if (!("knownAccounts" in latest)) payload.knownAccounts = state.knownAccounts;
+    payload.updatedAt = Date.now();
 
     try {
-      await bridge.options.set(payload);
+      const saved = await bridge.options.set(payload);
+      rawOptions = saved && typeof saved === "object" ? saved : payload;
+      const next = normalize(rawOptions);
+      lastSynced = clone(next);
+      const merged = clone(next);
+      for (const key of USER_FIELDS) {
+        if (JSON.stringify(state[key]) !== JSON.stringify(before[key])) {
+          merged[key] = state[key];
+        }
+      }
+      if (logosDirty && JSON.stringify(merged.providerLogos) !== JSON.stringify(state.providerLogos)) {
+        merged.providerLogos = state.providerLogos;
+      } else {
+        logosDirty = false;
+      }
+      state = merged;
+      render();
       lastSavedAt = Date.now();
-      setStatus("已保存并同步", "saved");
+      setStatus("Saved and synced", "saved");
     } catch (err) {
-      setStatus("保存失败，稍后重试", "error");
+      setStatus("Save failed, retrying later", "error");
       console.error("[magpie-perch] options.set failed:", err);
     } finally {
       saving = false;
@@ -231,6 +445,82 @@
         saveTimer = setTimeout(flushSave, MIN_SAVE_GAP_MS);
       }
     }
+  }
+
+  // Pulls options changed elsewhere (e.g. quick actions from the HUD/tray) while
+  // preserving any unsaved fields the user is editing on this page.
+  async function refreshFromHost() {
+    if (!bridge || !bridge.options || typeof bridge.options.get !== "function") return;
+    let latest;
+    try {
+      latest = await bridge.options.get();
+    } catch {
+      return;
+    }
+    if (!latest || typeof latest !== "object") return;
+    const serverState = normalize(latest);
+    const base = lastSynced || serverState;
+    const cur = clone(state);
+    const next = clone(serverState);
+    for (const key of USER_FIELDS) {
+      if (JSON.stringify(cur[key]) !== JSON.stringify(base[key])) {
+        next[key] = cur[key];
+      }
+    }
+    if (logosDirty) next.providerLogos = cur.providerLogos;
+    state = next;
+    rawOptions = latest;
+    lastSynced = clone(serverState);
+    render();
+  }
+
+  async function refreshProviderLogos() {
+    if (!bridge || typeof bridge.read !== "function") return;
+    let list;
+    try {
+      list = await bridge.read("providers:list", {});
+    } catch {
+      return; // keep cached logos on older Magpie or denied read
+    }
+    if (!Array.isArray(list)) return;
+    const wanted = new Set(
+      state.knownAccounts.map((a) => String(a.provider || "").trim().toLowerCase()).filter(Boolean),
+    );
+    const entries = [];
+    for (const p of list) {
+      if (!p || typeof p.id !== "string" || !p.icon || typeof p.icon.src !== "string") continue;
+      const id = p.id.trim().toLowerCase();
+      if (wanted.size && !wanted.has(id)) continue;
+      entries.push({ id, src: p.icon.src, mono: p.icon.mono === true });
+    }
+    entries.sort((a, b) => a.id.localeCompare(b.id));
+    const next = {};
+    let total = 0;
+    let count = 0;
+    for (const e of entries) {
+      if (count >= MAX_LOGO_COUNT) break;
+      if (!/^data:image\/(svg\+xml|png|jpeg|gif);base64,/.test(e.src)) continue;
+      if (e.src.length > MAX_LOGO_CHARS || total + e.src.length > MAX_LOGO_TOTAL) continue;
+      next[e.id] = e.mono ? { src: e.src, mono: true } : { src: e.src };
+      total += e.src.length;
+      count++;
+    }
+    if (JSON.stringify(next) === JSON.stringify(state.providerLogos)) return;
+    state.providerLogos = next;
+    logosDirty = true;
+    render();
+    scheduleSave();
+  }
+
+  function maybeRefreshLogos() {
+    const sig = state.knownAccounts
+      .map((a) => String(a.provider || "").trim().toLowerCase())
+      .filter(Boolean)
+      .sort()
+      .join(",");
+    if (sig === knownProvidersSig && Object.keys(state.providerLogos).length > 0) return;
+    knownProvidersSig = sig;
+    refreshProviderLogos();
   }
 
   function bindEvents() {
@@ -263,7 +553,8 @@
 
     for (const btn of intervalBtns) {
       btn.addEventListener("click", () => {
-        state.refreshIntervalSec = Number(btn.dataset.sec) || 45;
+        const sec = Number(btn.dataset.sec);
+        state.refreshIntervalSec = sec > 0 ? Math.max(10, Math.min(300, sec)) : 0;
         render();
         scheduleSave();
       });
@@ -289,9 +580,59 @@
       scheduleSave();
     });
 
+    for (const btn of percentBtns) {
+      btn.addEventListener("click", () => {
+        state.percentMode = PERCENT_MODES.includes(btn.dataset.percent) ? btn.dataset.percent : "follow";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of presetBtns) {
+      btn.addEventListener("click", () => {
+        state.positionPreset = POSITION_PRESETS.includes(btn.dataset.preset) ? btn.dataset.preset : "free";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of alertBtns) {
+      btn.addEventListener("click", () => {
+        state.alertMode = ALERT_MODES.includes(btn.dataset.alert) ? btn.dataset.alert : "follow";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of iconBtns) {
+      btn.addEventListener("click", () => {
+        state.providerIconMode = ICON_MODES.includes(btn.dataset.icon) ? btn.dataset.icon : "logo";
+        render();
+        scheduleSave();
+      });
+    }
+
+    accountsFollowInput.addEventListener("change", () => {
+      state.accountsFollow = accountsFollowInput.checked;
+      renderAccounts();
+      scheduleSave();
+    });
+
+    const bindSwitch = (input, key) => {
+      input.addEventListener("change", () => {
+        state[key] = input.checked;
+        scheduleSave();
+      });
+    };
+    bindSwitch(showHeaderInput, "showHeader");
+    bindSwitch(showResetInput, "showResetCountdown");
+    bindSwitch(showPlanInput, "showPlanBadge");
+    bindSwitch(alwaysOnTopInput, "alwaysOnTop");
+    bindSwitch(startHiddenInput, "startHidden");
+
     const disarmReset = () => {
       resetArmed = false;
-      btnReset.textContent = "恢复默认设置";
+      btnReset.textContent = t("Reset to defaults");
       btnReset.classList.remove("confirm");
       if (resetTimer) {
         clearTimeout(resetTimer);
@@ -302,7 +643,7 @@
     btnReset.addEventListener("click", () => {
       if (!resetArmed) {
         resetArmed = true;
-        btnReset.textContent = "再次点击确认恢复";
+        btnReset.textContent = t("Click again to confirm reset");
         btnReset.classList.add("confirm");
         resetTimer = setTimeout(disarmReset, 3500);
         return;
@@ -311,6 +652,7 @@
       state = {
         ...DEFAULTS,
         knownAccounts: state.knownAccounts,
+        providerLogos: state.providerLogos,
       };
       render();
       scheduleSave();
@@ -318,29 +660,48 @@
   }
 
   async function init() {
+    translateStatic();
     bindEvents();
+    if (i18n) {
+      i18n.onChange(() => {
+        translateStatic();
+        render();
+      });
+    }
     if (!bridge) {
       render();
-      setStatus("离线预览模式", "");
+      setStatus("Offline preview mode", "");
       return;
     }
 
     try {
       await bridge.ready;
       if (typeof bridge.onTheme === "function") {
-        bridge.onTheme((t) => {
-          if (t && typeof t.dark === "boolean") {
-            document.documentElement.dataset.theme = t.dark ? "dark" : "light";
+        bridge.onTheme((theme) => {
+          if (theme && typeof theme.dark === "boolean") {
+            document.documentElement.dataset.theme = theme.dark ? "dark" : "light";
           }
         });
       }
       const saved = await bridge.options.get();
+      rawOptions = saved && typeof saved === "object" ? saved : {};
       state = normalize(saved);
+      lastSynced = clone(state);
       render();
-      setStatus("已就绪", "saved");
+      setStatus("Ready", "saved");
+      maybeRefreshLogos();
+      if (typeof bridge.onVisibility === "function") {
+        bridge.onVisibility((visible) => {
+          if (!visible) return;
+          refreshFromHost().then(() => {
+            knownProvidersSig = "";
+            maybeRefreshLogos();
+          });
+        });
+      }
     } catch (err) {
       render();
-      setStatus("读取设置失败", "error");
+      setStatus("Failed to read settings", "error");
       console.error("[magpie-perch] init error:", err);
     }
   }
