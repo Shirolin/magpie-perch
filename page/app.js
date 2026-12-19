@@ -1,6 +1,7 @@
 (() => {
   const DEFAULTS = {
     style: "glass",
+    barColorMode: "status",
     opacity: 0.85,
     refreshIntervalSec: 0,
     warnThresholdPct: 80,
@@ -24,12 +25,14 @@
   };
 
   const HUD_STYLES = ["glass", "rings", "numbers"];
+  const BAR_COLOR_MODES = ["status", "provider"];
   const POSITION_PRESETS = ["free", "top-right", "top-left", "bottom-right", "bottom-left"];
   const ALERT_MODES = ["off", "follow", "warn", "critical"];
   const PERCENT_MODES = ["follow", "remaining", "used"];
   const ICON_MODES = ["logo", "monogram", "dot", "off"];
   const USER_FIELDS = [
     "style",
+    "barColorMode",
     "opacity",
     "refreshIntervalSec",
     "warnThresholdPct",
@@ -71,6 +74,7 @@
   const presetBtns = Array.from(document.querySelectorAll("#preset-group .seg-btn"));
   const alertBtns = Array.from(document.querySelectorAll("#alert-group .seg-btn"));
   const iconBtns = Array.from(document.querySelectorAll("#icon-group .seg-btn"));
+  const barColorBtns = Array.from(document.querySelectorAll("#bar-color-group .seg-btn"));
   const showHeaderInput = document.getElementById("show-header");
   const showResetInput = document.getElementById("show-reset");
   const showPlanInput = document.getElementById("show-plan");
@@ -124,6 +128,7 @@
   function normalize(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     const style = HUD_STYLES.includes(src.style) ? src.style : src.style === "minimal" ? "numbers" : "glass";
+    const barColorMode = BAR_COLOR_MODES.includes(src.barColorMode) ? src.barColorMode : src.barColorMode === "brand" ? "provider" : "status";
     let opacity = Number(src.opacity);
     if (!Number.isFinite(opacity) || opacity <= 0) opacity = DEFAULTS.opacity;
     opacity = Math.max(0.3, Math.min(1.0, Math.round(opacity * 100) / 100));
@@ -172,6 +177,7 @@
 
     return {
       style,
+      barColorMode,
       opacity,
       refreshIntervalSec,
       warnThresholdPct,
@@ -261,6 +267,10 @@
 
     for (const btn of iconBtns) {
       btn.classList.toggle("active", btn.dataset.icon === state.providerIconMode);
+    }
+
+    for (const btn of barColorBtns) {
+      btn.classList.toggle("active", btn.dataset.barColor === state.barColorMode);
     }
 
     showHeaderInput.checked = state.showHeader;
@@ -620,6 +630,14 @@
     for (const btn of iconBtns) {
       btn.addEventListener("click", () => {
         state.providerIconMode = ICON_MODES.includes(btn.dataset.icon) ? btn.dataset.icon : "logo";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of barColorBtns) {
+      btn.addEventListener("click", () => {
+        state.barColorMode = BAR_COLOR_MODES.includes(btn.dataset.barColor) ? btn.dataset.barColor : "status";
         render();
         scheduleSave();
       });

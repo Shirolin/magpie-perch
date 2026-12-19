@@ -99,6 +99,17 @@
 
       <div class="control-row">
         <div class="control-label">
+          <span data-i18n="Bar colors">Bar colors</span>
+          <span class="hint" data-i18n="Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out">Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out</span>
+        </div>
+        <div class="seg-group" id="bar-color-group" role="group" aria-label="Bar color mode" data-i18n-aria-label="Bar color mode">
+          <button type="button" class="seg-btn" data-bar-color="status" data-i18n="Calm teal">Calm teal</button>
+          <button type="button" class="seg-btn" data-bar-color="provider" data-i18n="Provider brand">Provider brand</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
           <label for="opacity" data-i18n="Background opacity">Background opacity</label>
           <span class="hint" data-i18n="Adjusts the frosted tint depth while keeping live system blur">Adjusts the frosted tint depth while keeping live system blur</span>
         </div>
@@ -166,8 +177,8 @@
 
       <div class="control-row">
         <div class="control-label">
-          <label for="show-pace" data-i18n="Pace marks &amp; smart color">Pace marks &amp; smart color</label>
-          <span class="hint" data-i18n="Draws an even-pace tick on bars/rings, tints by burn rate, and warns with depletion ETA when burning fast">Draws an even-pace tick on bars/rings, tints by burn rate, and warns with depletion ETA when burning fast</span>
+          <label for="show-pace" data-i18n="Pace marks &amp; burn-rate hints">Pace marks &amp; burn-rate hints</label>
+          <span class="hint" data-i18n="Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast">Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast</span>
         </div>
         <label class="switch">
           <input id="show-pace" type="checkbox" checked>

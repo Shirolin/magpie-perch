@@ -120,6 +120,7 @@ describe("config-sync & plugins.json lifecycle", () => {
     }, 12345);
     expect(cfg).toEqual({
       style: "numbers",
+      barColorMode: "status",
       opacity: 0.3,
       refreshIntervalSec: 10,
       warnThresholdPct: 99,
@@ -144,6 +145,7 @@ describe("config-sync & plugins.json lifecycle", () => {
 
     const custom = normalizeHelperConfig({
       style: "rings",
+      barColorMode: "provider",
       percentMode: "used",
       showHeader: false,
       showResetCountdown: false,
@@ -157,6 +159,7 @@ describe("config-sync & plugins.json lifecycle", () => {
       accountsFollow: true,
     });
     expect(custom.style).toBe("rings");
+    expect(custom.barColorMode).toBe("provider");
     expect(custom.percentMode).toBe("used");
     expect(custom.showHeader).toBe(false);
     expect(custom.showResetCountdown).toBe(false);

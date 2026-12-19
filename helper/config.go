@@ -24,6 +24,7 @@ type Config struct {
 	ShowPlanBadge      bool                    `json:"showPlanBadge"`
 	ShowPaceMarks      bool                    `json:"showPaceMarks"`
 	ShowSparkline      bool                    `json:"showSparkline"`
+	BarColorMode       string                  `json:"barColorMode"`       // "status" | "provider"
 	AlwaysOnTop        bool                    `json:"alwaysOnTop"`
 	StartHidden        bool                    `json:"startHidden"`
 	PositionPreset     string                  `json:"positionPreset"` // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
@@ -47,6 +48,7 @@ func DefaultConfig() Config {
 		ShowPlanBadge:      true,
 		ShowPaceMarks:      true,
 		ShowSparkline:      true,
+		BarColorMode:       "status",
 		AlwaysOnTop:        true,
 		StartHidden:        false,
 		PositionPreset:     "free",
@@ -66,8 +68,18 @@ func normalizeStyleName(raw string) string {
 	}
 }
 
+func normalizeBarColorMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "provider", "brand":
+		return "provider"
+	default:
+		return "status"
+	}
+}
+
 func (c *Config) Normalize() {
 	c.Style = normalizeStyleName(c.Style)
+	c.BarColorMode = normalizeBarColorMode(c.BarColorMode)
 	if c.Opacity < 0.30 || c.Opacity > 1.0 {
 		if c.Opacity == 0 {
 			c.Opacity = 0.85
@@ -162,6 +174,7 @@ type WindowState struct {
 	ResetTimeAbsolute bool     `json:"resetTimeAbsolute,omitempty"`
 	AppliedPreset     string   `json:"appliedPreset,omitempty"`
 	StyleOverride     string   `json:"styleOverride,omitempty"`
+	BarColorOverride  string   `json:"barColorOverride,omitempty"`
 	PercentOverride   string   `json:"percentOverride,omitempty"`
 	OpacityOverride   *float64 `json:"opacityOverride,omitempty"`
 	OverrideAt        int64    `json:"overrideAt,omitempty"`
@@ -256,6 +269,14 @@ func EffectiveStyle(cfg Config, st WindowState) string {
 		return normalizeStyleName(st.StyleOverride)
 	}
 	return normalizeStyleName(cfg.Style)
+}
+
+// EffectiveBarColorMode resolves bar color mode between declarative config and local quick override.
+func EffectiveBarColorMode(cfg Config, st WindowState) string {
+	if st.BarColorOverride != "" && st.OverrideAt >= cfg.UpdatedAt {
+		return normalizeBarColorMode(st.BarColorOverride)
+	}
+	return normalizeBarColorMode(cfg.BarColorMode)
 }
 
 // EffectivePercentMode resolves remaining/used between declarative config, Magpie prefs, and quick HUD toggle.

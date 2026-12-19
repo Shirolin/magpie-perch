@@ -158,6 +158,41 @@ func (a AccountQuota) DisplayTitle() string {
 	return "Unknown"
 }
 
+// CompactDisplayTitle trims trailing parenthetical source/variant suffixes
+// (e.g. "Antigravity (agy TUI)" -> "Antigravity") so narrow HUD rows avoid ugly
+// "(a..." truncation. The full DisplayTitle stays in tooltips and expanded drawers.
+func (a AccountQuota) CompactDisplayTitle() string {
+	full := a.DisplayTitle()
+	for _, sep := range []string{" (", "（", "("} {
+		if idx := strings.LastIndex(full, sep); idx > 0 {
+			tail := strings.TrimSpace(full[idx:])
+			if strings.HasSuffix(tail, ")") || strings.HasSuffix(tail, "）") {
+				head := strings.TrimSpace(full[:idx])
+				if len([]rune(head)) >= 3 {
+					return head
+				}
+			}
+		}
+	}
+	return full
+}
+
+// ShortErrorReason returns a concise single-line sanitized reason for failed quota reads.
+func (a AccountQuota) ShortErrorReason(lang string) string {
+	raw := strings.TrimSpace(a.Error)
+	if raw == "" {
+		return ""
+	}
+	// Collapse whitespace/newlines into single spaces.
+	fields := strings.Fields(raw)
+	clean := strings.Join(fields, " ")
+	runes := []rune(clean)
+	if len(runes) > 56 {
+		return string(runes[:55]) + "…"
+	}
+	return clean
+}
+
 // HasPercentBar reports whether a window has a genuine 0..100 percentage bar.
 // Per brief: text/balance/unlimited/notReadSince windows must never synthesize a fake progress bar.
 func (w QuotaWindow) HasPercentBar() bool {
@@ -369,9 +404,9 @@ func FormatExpiryCountdown(runsOutAt, resetsAt string, now time.Time, lang strin
 	}
 	d := exp.Sub(now)
 	if d <= 0 {
-		return tr(lang, "⌛ 即将过期", "⌛ expiring"), true
+		return tr(lang, "即将过期", "expiring"), true
 	}
-	return tr(lang, "⌛ "+FormatDurationCompact(d)+"过期", "⌛ "+FormatDurationCompact(d)+" exp"), true
+	return tr(lang, FormatDurationCompact(d)+"过期", FormatDurationCompact(d)+" exp"), true
 }
 
 // AccountIndexEntry is a sanitized, PII-free summary written for the settings page.
@@ -638,34 +673,44 @@ func ParseRFC3339(raw string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// FormatResetCountdown formats resetsAt as concise countdown like "↻ 59m", "↻ 2h15m", "↻ 6d".
-func FormatResetCountdown(resetsAt string, now time.Time, lang string) string {
+// FormatResetCountdownText formats resetsAt without a leading glyph so UI views
+// can pair it with a crisp vector reset icon.
+func FormatResetCountdownText(resetsAt string, now time.Time, lang string) string {
 	t, ok := ParseRFC3339(resetsAt)
 	if !ok {
 		return ""
 	}
 	d := t.Sub(now)
 	if d <= 0 {
-		return tr(lang, "↻ 即将重置", "↻ resets soon")
+		return tr(lang, "即将重置", "resets soon")
 	}
 	if d >= 24*time.Hour {
 		days := int(math.Floor(d.Hours() / 24))
 		remHours := int(math.Floor(d.Hours())) % 24
 		if days < 7 && remHours > 0 {
-			return fmt.Sprintf("↻ %dd%dh", days, remHours)
+			return fmt.Sprintf("%dd%dh", days, remHours)
 		}
-		return fmt.Sprintf("↻ %dd", days)
+		return fmt.Sprintf("%dd", days)
 	}
 	if d >= time.Hour {
 		h := int(d.Hours())
 		m := int(d.Minutes()) % 60
 		if m == 0 {
-			return fmt.Sprintf("↻ %dh", h)
+			return fmt.Sprintf("%dh", h)
 		}
-		return fmt.Sprintf("↻ %dh%dm", h, m)
+		return fmt.Sprintf("%dh%dm", h, m)
 	}
 	mins := max(1, int(math.Ceil(d.Minutes())))
-	return fmt.Sprintf("↻ %dm", mins)
+	return fmt.Sprintf("%dm", mins)
+}
+
+// FormatResetCountdown formats resetsAt as concise countdown like "↻ 59m", "↻ 2h15m", "↻ 6d".
+func FormatResetCountdown(resetsAt string, now time.Time, lang string) string {
+	txt := FormatResetCountdownText(resetsAt, now, lang)
+	if txt == "" {
+		return ""
+	}
+	return "↻ " + txt
 }
 
 // FormatAgeShort formats elapsed time since a past timestamp (e.g. "刚刚", "3m前", "2h前").

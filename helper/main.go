@@ -23,8 +23,10 @@ type perchApp struct {
 	statePath   string
 	indexPath   string
 	fixturePath string
-	portFlag    int
-	styleFlag   string
+	portFlag     int
+	styleFlag    string
+	barColorFlag string
+	themeFlag    string
 
 	logger *RequestLogger
 
@@ -61,7 +63,7 @@ type perchApp struct {
 	keptRefreshNow chan struct{}
 }
 
-func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int, styleFlag string) *perchApp {
+func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int, styleFlag, barColorFlag, themeFlag string) *perchApp {
 	ctx, cancel := context.WithCancel(context.Background())
 	if stateDir == "" {
 		stateDir = DefaultStateDir()
@@ -77,14 +79,23 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 	if styleFlag == "glass" || styleFlag == "rings" || styleFlag == "numbers" {
 		cfg.Style = styleFlag
 	}
+	if barColorFlag == "status" || barColorFlag == "provider" {
+		cfg.BarColorMode = barColorFlag
+	}
 	st := LoadWindowState(filepath.Join(stateDir, "state.json"))
 	if styleFlag == "glass" || styleFlag == "rings" || styleFlag == "numbers" {
 		st.StyleOverride = ""
+	}
+	if barColorFlag == "status" || barColorFlag == "provider" {
+		st.BarColorOverride = ""
 	}
 
 	port := resolvePort(portFlag, cfg.Port)
 	logger := NewRequestLogger(logPath)
 	prefs := LoadMagpiePrefs(os.Getenv, os.UserHomeDir)
+	if themeFlag == "light" || themeFlag == "dark" {
+		prefs.Theme = themeFlag
+	}
 	historyPath := filepath.Join(stateDir, "history.json")
 	if fixturePath != "" {
 		historyPath = "" // keep fixture runs hermetic without touching real history
@@ -98,6 +109,8 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		fixturePath:    fixturePath,
 		portFlag:       portFlag,
 		styleFlag:      styleFlag,
+		barColorFlag:   barColorFlag,
+		themeFlag:      themeFlag,
 		logger:         logger,
 		cfg:            cfg,
 		cfgDigest:      digest,
@@ -150,6 +163,7 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 	prefs := AccountPrefsFromConfig(a.cfg)
 	return RenderModel{
 		Style:              EffectiveStyle(a.cfg, a.winState),
+		BarColorMode:       EffectiveBarColorMode(a.cfg, a.winState),
 		Opacity:            EffectiveOpacity(a.cfg, a.winState),
 		WarnThresholdPct:   a.cfg.WarnThresholdPct,
 		PercentMode:        EffectivePercentMode(a.cfg, a.winState, a.magpiePrefs),
@@ -333,6 +347,7 @@ func (a *perchApp) createWindow() {
 		OnRefresh:           a.triggerManualRefresh,
 		OnSetStyle:          a.setStyle,
 		OnToggleStyle:       a.toggleStyle,
+		OnSetBarColorMode:   a.setBarColorMode,
 		OnSetOpacity:        a.setLocalOpacity,
 		OnTogglePercentMode: a.togglePercentMode,
 		OnTogglePriority:    a.togglePrioritySort,
@@ -631,6 +646,16 @@ func (a *perchApp) togglePercentMode() {
 	a.pushModel(false)
 }
 
+func (a *perchApp) setBarColorMode(mode string) {
+	next := normalizeBarColorMode(mode)
+	a.mu.Lock()
+	a.winState.BarColorOverride = next
+	a.winState.OverrideAt = time.Now().UnixMilli()
+	a.persistStateLocked()
+	a.mu.Unlock()
+	a.pushModel(false)
+}
+
 func (a *perchApp) togglePrioritySort() {
 	a.mu.Lock()
 	a.winState.PrioritySort = !a.winState.PrioritySort
@@ -836,6 +861,9 @@ func (a *perchApp) reloadConfigIfChanged() {
 	if a.styleFlag == "glass" || a.styleFlag == "rings" || a.styleFlag == "numbers" {
 		cfg.Style = a.styleFlag
 	}
+	if a.barColorFlag == "status" || a.barColorFlag == "provider" {
+		cfg.BarColorMode = a.barColorFlag
+	}
 	oldCfg := a.cfg
 	oldPort := a.activePort
 	a.cfg = cfg
@@ -859,6 +887,9 @@ func (a *perchApp) reloadConfigIfChanged() {
 // reloadMagpiePrefsIfChanged re-reads Magpie's settings.json and applies language/theme/accent changes live.
 func (a *perchApp) reloadMagpiePrefsIfChanged() {
 	prefs := LoadMagpiePrefs(os.Getenv, os.UserHomeDir)
+	if a.themeFlag == "light" || a.themeFlag == "dark" {
+		prefs.Theme = a.themeFlag
+	}
 	a.mu.Lock()
 	if prefs.sameAs(a.magpiePrefs) {
 		a.mu.Unlock()
@@ -1042,6 +1073,8 @@ func main() {
 	fixturePath := flag.String("fixture", "", "offline quotas fixture JSON path")
 	portFlag := flag.Int("port", 0, "override Magpie gateway port")
 	styleFlag := flag.String("style", "", "override initial style: glass | rings | numbers")
+	barColorFlag := flag.String("bar-colors", "", "override bar color mode: status | provider")
+	themeFlag := flag.String("theme", "", "override UI theme: dark | light")
 	expandFlag := flag.String("expand", "", "optional account pin to start expanded (or 'first')")
 	stdinEOFExit := flag.Bool("stdin-eof-exit", false, "exit gracefully when stdin closes (used by plugin shell)")
 	probeOut := flag.String("probe-out", "", "optional diagnostic Win32 probe output JSON path")
@@ -1069,6 +1102,8 @@ func main() {
 		strings.TrimSpace(*fixturePath),
 		*portFlag,
 		strings.ToLower(strings.TrimSpace(*styleFlag)),
+		strings.ToLower(strings.TrimSpace(*barColorFlag)),
+		strings.ToLower(strings.TrimSpace(*themeFlag)),
 	)
 
 	mygo.Theme.SetSource(themeSourceFor(app.magpiePrefs.Theme))

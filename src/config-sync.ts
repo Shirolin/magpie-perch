@@ -18,6 +18,7 @@ export interface KnownAccount {
 }
 
 export type HudStyle = "glass" | "rings" | "numbers";
+export type BarColorMode = "status" | "provider";
 export type PercentMode = "follow" | "remaining" | "used";
 export type PositionPreset = "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left";
 export type AlertMode = "off" | "follow" | "warn" | "critical";
@@ -29,6 +30,7 @@ export interface ProviderLogo {
 }
 
 export const HUD_STYLES: readonly HudStyle[] = ["glass", "rings", "numbers"];
+export const BAR_COLOR_MODES: readonly BarColorMode[] = ["status", "provider"];
 export const POSITION_PRESETS: readonly PositionPreset[] = [
   "free",
   "top-right",
@@ -68,6 +70,7 @@ export function sanitizeProviderLogos(raw: unknown): Record<string, ProviderLogo
 
 export interface PluginOptions {
   style?: HudStyle;
+  barColorMode?: BarColorMode;
   opacity?: number;
   refreshIntervalSec?: number;
   warnThresholdPct?: number;
@@ -94,6 +97,7 @@ export interface PluginOptions {
 
 export interface HelperConfig {
   style: HudStyle;
+  barColorMode: BarColorMode;
   opacity: number;
   refreshIntervalSec: number;
   warnThresholdPct: number;
@@ -231,6 +235,8 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
       : rawStyle === "rings" || rawStyle === "ring"
         ? "rings"
         : "glass";
+  const rawBarColor = typeof options.barColorMode === "string" ? options.barColorMode.trim().toLowerCase() : "";
+  const barColorMode: BarColorMode = rawBarColor === "provider" || rawBarColor === "brand" ? "provider" : "status";
 
   let opacity = Number(options.opacity);
   if (!Number.isFinite(opacity) || opacity <= 0) opacity = 0.85;
@@ -289,6 +295,7 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
 
   return {
     style,
+    barColorMode,
     opacity,
     refreshIntervalSec,
     warnThresholdPct,

@@ -137,7 +137,7 @@ func ComputePace(w QuotaWindow, now time.Time, warnPct int) WindowPace {
 	switch {
 	case used >= 100:
 		wp.Zone = PaceDepleted
-	case projected > 100 && used > 0:
+	case projected > 100 && used >= 12:
 		wp.Zone = PaceHot
 		// Estimate ETA until remaining hits 0 at current average burn rate.
 		ratePerSec := used / elapsed.Seconds()
@@ -153,7 +153,7 @@ func ComputePace(w QuotaWindow, now time.Time, warnPct int) WindowPace {
 		}
 	case elapsedRatio >= 0.75 && rem >= 65:
 		wp.Zone = PaceSurplus
-	case projected >= 85 || used >= float64(warnPct):
+	case (projected >= 85 && used >= 12) || used >= float64(warnPct):
 		wp.Zone = PaceWarning
 	default:
 		wp.Zone = PaceOnTrack
@@ -203,12 +203,12 @@ func FormatDurationCompact(d time.Duration) string {
 	return fmt.Sprintf("%dm", mins)
 }
 
-// FormatRunsOutETA formats the projected depletion countdown, e.g. "⏳ 1h08m".
+// FormatRunsOutETA formats the projected depletion countdown concisely for pairing with a vector icon.
 func FormatRunsOutETA(d time.Duration, lang string) string {
 	if d <= 0 {
 		return ""
 	}
-	return "⏳ " + FormatDurationCompact(d)
+	return FormatDurationCompact(d)
 }
 
 // FormatPaceSummary returns a short human-readable pace verdict for card subtitles / detail drawers.
@@ -242,6 +242,89 @@ func FormatPaceSummary(p WindowPace, lang string) string {
 	default:
 		return ""
 	}
+}
+
+// FormatPaceVerdictCompact returns a crisp CodexBar-style right-column verdict
+// describing deficit/reserve and forecast without repeating the remaining%.
+func FormatPaceVerdictCompact(p WindowPace, lang string) string {
+	if !p.HasPace {
+		return ""
+	}
+	switch p.Zone {
+	case PaceHot:
+		deficit := math.Max(0, -p.DeltaPct)
+		if p.RunsOutIn > 0 {
+			if deficit >= 1 {
+				return tr(lang,
+					fmt.Sprintf("超支 %.0f%% · %s耗尽", deficit, FormatDurationCompact(p.RunsOutIn)),
+					fmt.Sprintf("%.0f%% deficit · out in %s", deficit, FormatDurationCompact(p.RunsOutIn)))
+			}
+			return tr(lang,
+				"预计 "+FormatDurationCompact(p.RunsOutIn)+" 耗尽",
+				"Out in "+FormatDurationCompact(p.RunsOutIn))
+		}
+		return tr(lang,
+			fmt.Sprintf("超支 %.0f%% · 提前耗尽", deficit),
+			fmt.Sprintf("%.0f%% deficit · runs out early", deficit))
+	case PaceWarning:
+		return tr(lang,
+			fmt.Sprintf("偏快 · 末期约 %.0f%%", math.Min(100, p.ProjectedUsed)),
+			fmt.Sprintf("Tight · ~%.0f%% at reset", math.Min(100, p.ProjectedUsed)))
+	case PaceSurplus:
+		return tr(lang,
+			fmt.Sprintf("富余 +%.0f%% · 可放心用", p.DeltaPct),
+			fmt.Sprintf("%.0f%% in reserve · use it", p.DeltaPct))
+	case PaceOnTrack:
+		if p.DeltaPct >= 8 {
+			return tr(lang,
+				fmt.Sprintf("富余 +%.0f%% · 稳健", p.DeltaPct),
+				fmt.Sprintf("%.0f%% in reserve · on pace", p.DeltaPct))
+		}
+		return tr(lang, "平稳 · 可持续至重置", "On pace · lasts until reset")
+	default:
+		return ""
+	}
+}
+
+// ComputeDailyTarget calculates the CodexBar-style daily budget for a monthly window:
+// remaining% divided by remaining local calendar days until reset (counting today and
+// any partial reset day, min 1; an exact midnight reset does not add an extra day).
+func ComputeDailyTarget(w QuotaWindow, now time.Time) (pctPerDay float64, daysLeft int, ok bool) {
+	if w.Text || w.Unlimited || w.Balance != nil || w.IsNotReadSinceReset() || w.ClampedUsed() >= 100 {
+		return 0, 0, false
+	}
+	resetsAt, parsed := ParseRFC3339(w.ResetsAt)
+	if !parsed || !resetsAt.After(now) {
+		return 0, 0, false
+	}
+	span := InferWindowSpan(w, now)
+	if span < 27*24*time.Hour {
+		return 0, 0, false
+	}
+	locNow := now.Local()
+	locEnd := resetsAt.Local()
+	startDay := time.Date(locNow.Year(), locNow.Month(), locNow.Day(), 0, 0, 0, 0, locNow.Location())
+	endDay := time.Date(locEnd.Year(), locEnd.Month(), locEnd.Day(), 0, 0, 0, 0, locEnd.Location())
+	days := int(math.Round(endDay.Sub(startDay).Hours() / 24))
+	// Include partial reset day; exact midnight (00:00:00) finishes at the previous day's end.
+	if locEnd.Hour() != 0 || locEnd.Minute() != 0 || locEnd.Second() != 0 {
+		days++
+	}
+	if days < 1 {
+		days = 1
+	}
+	rem := w.ClampedRemaining()
+	return rem / float64(days), days, true
+}
+
+// FindMonthlyDailyTarget finds the first monthly primary window in an account with a valid daily target.
+func FindMonthlyDailyTarget(a AccountQuota, now time.Time) (QuotaWindow, float64, int, bool) {
+	for _, w := range PrimaryWindows(a, 4) {
+		if perDay, days, ok := ComputeDailyTarget(w, now); ok {
+			return w, perDay, days, true
+		}
+	}
+	return QuotaWindow{}, 0, 0, false
 }
 
 // FormatResetAbsolute formats a reset timestamp as concise local wall-clock time,

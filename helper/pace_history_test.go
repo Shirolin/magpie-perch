@@ -36,6 +36,17 @@ func TestComputePaceZonesAndGuards(t *testing.T) {
 		t.Fatalf("expected no pace on unread window, got %+v", p)
 	}
 
+	// 2b. Guard: small consumption right after start (e.g. 6% used at 3% elapsed) must not flash red PaceHot
+	earlySmall := QuotaWindow{
+		Name:      "5 hours",
+		Used:      6,
+		Remaining: 94,
+		ResetsAt:  now.Add(4*time.Hour + 50*time.Minute).Format(time.RFC3339),
+	}
+	if esp := ComputePace(earlySmall, now, 80); !esp.HasPace || esp.Zone != PaceOnTrack {
+		t.Fatalf("expected early 6%% used to stay PaceOnTrack (no false red), got %+v", esp)
+	}
+
 	// 3. Hot zone: 1h elapsed of 5h (20%), 50% used -> projected 250%, runs out in ~1h
 	hot := QuotaWindow{
 		Name:      "5 hours",
@@ -268,5 +279,80 @@ func TestComputeWindowSizeAllStylesAndExpanded(t *testing.T) {
 		if w2 != w1 || h2 <= h1 {
 			t.Fatalf("style %s expanded should grow height: base=%dx%d exp=%dx%d", style, w1, h1, w2, h2)
 		}
+	}
+}
+
+func TestCompactTitleDailyTargetAndBarColorMode(t *testing.T) {
+	// 1. CompactDisplayTitle strips parenthetical runtime suffixes without hurting plain names
+	agy := AccountQuota{Name: "Antigravity (agy TUI)", Provider: "agy-tui"}
+	if got := agy.CompactDisplayTitle(); got != "Antigravity" {
+		t.Fatalf("expected Antigravity, got %q", got)
+	}
+	zh := AccountQuota{Name: "WorkBuddy（体验版）", Provider: "workbuddy"}
+	if got := zh.CompactDisplayTitle(); got != "WorkBuddy" {
+		t.Fatalf("expected WorkBuddy, got %q", got)
+	}
+	plain := AccountQuota{Name: "OpenCode Go", Provider: "opencode-go"}
+	if got := plain.CompactDisplayTitle(); got != "OpenCode Go" {
+		t.Fatalf("expected OpenCode Go, got %q", got)
+	}
+
+	// 2. ShortErrorReason collapses newlines and caps long messages
+	errAcct := AccountQuota{Error: "HTTP 401:\n  token   expired\tplease re-login via CLI command"}
+	gotErr := errAcct.ShortErrorReason("en")
+	if strings.Contains(gotErr, "\n") || strings.Contains(gotErr, "  ") || !strings.Contains(gotErr, "token expired") {
+		t.Fatalf("unexpected short error: %q", gotErr)
+	}
+
+	// 3. Monthly DailyTarget (including exact midnight edge case)
+	loc := time.FixedZone("UTC+8", 8*3600)
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, loc)
+	monthWin := QuotaWindow{
+		Name:      "Month",
+		Used:      40,
+		Remaining: 60,
+		ResetsAt:  time.Date(2026, 12, 20, 12, 0, 0, 0, loc).Format(time.RFC3339),
+	}
+	perDay, days, ok := ComputeDailyTarget(monthWin, now)
+	if !ok || days != 11 || perDay < 5.4 || perDay > 5.5 {
+		t.Fatalf("monthly daily target mismatch: ok=%v days=%d perDay=%v", ok, days, perDay)
+	}
+	// Exact midnight reset does not add an extra calendar day
+	midnightWin := monthWin
+	midnightWin.ResetsAt = time.Date(2026, 12, 20, 0, 0, 0, 0, loc).Format(time.RFC3339)
+	_, daysMid, okMid := ComputeDailyTarget(midnightWin, now)
+	if !okMid || daysMid != 10 {
+		t.Fatalf("exact midnight reset should be 10 days, got ok=%v days=%d", okMid, daysMid)
+	}
+	// 5h window is not a monthly daily target
+	shortWin := QuotaWindow{Name: "5 hours", Used: 20, Remaining: 80, ResetsAt: now.Add(3 * time.Hour).Format(time.RFC3339)}
+	if _, _, ok := ComputeDailyTarget(shortWin, now); ok {
+		t.Fatal("5h window must not produce monthly daily target")
+	}
+
+	// 4. BarColorMode normalization & override precedence
+	cfg := DefaultConfig()
+	if cfg.BarColorMode != "status" {
+		t.Fatalf("default BarColorMode want status, got %q", cfg.BarColorMode)
+	}
+	cfg.UpdatedAt = 100
+	st := WindowState{BarColorOverride: "provider", OverrideAt: 200}
+	if got := EffectiveBarColorMode(cfg, st); got != "provider" {
+		t.Fatalf("expected override provider, got %q", got)
+	}
+	cfg.UpdatedAt = 300
+	if got := EffectiveBarColorMode(cfg, st); got != "status" {
+		t.Fatalf("newer config should beat stale override, got %q", got)
+	}
+
+	// 5. Collapsed ring verdict hidden on quiet on-track or stale cards
+	if showsCollapsedRingVerdict(WindowPace{HasPace: true, Zone: PaceOnTrack}, true, false) {
+		t.Fatal("on-track ring card must stay quiet")
+	}
+	if showsCollapsedRingVerdict(WindowPace{HasPace: true, Zone: PaceHot}, true, true) {
+		t.Fatal("stale ring card must not show hot pace verdict")
+	}
+	if !showsCollapsedRingVerdict(WindowPace{HasPace: true, Zone: PaceHot}, true, false) {
+		t.Fatal("fresh hot ring card must show verdict")
 	}
 }

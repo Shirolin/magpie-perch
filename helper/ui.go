@@ -11,18 +11,19 @@ import (
 )
 
 const (
-	glassWindowWidth   = 324
-	ringsWindowWidth   = 346
-	numbersWindowWidth = 286
-	offlineWindowWidth = 268
-	maxWindowHeight    = 640
-	winCornerRadius    = 8
+	glassWindowWidth   = 328
+	ringsWindowWidth   = 358
+	numbersWindowWidth = 288
+	offlineWindowWidth = 272
+	maxWindowHeight    = 760
+	winCornerRadius    = 10
 )
 
 // RenderModel is an immutable UI snapshot fed into reactive signals so every change
 // re-renders cleanly on the main thread without partial-state races.
 type RenderModel struct {
 	Style              string // "glass" | "rings" | "numbers"
+	BarColorMode       string // "status" | "provider"
 	Opacity            float64
 	WarnThresholdPct   int
 	PercentMode        string // effective: "remaining" | "used"
@@ -57,10 +58,26 @@ func primaryLimitForStyle(style string) int {
 	return 4
 }
 
+func showsCollapsedRingVerdict(pace WindowPace, showPace bool, stale bool) bool {
+	if !showPace || stale || !pace.HasPace {
+		return false
+	}
+	return pace.Zone == PaceHot || pace.Zone == PaceWarning || pace.Zone == PaceSurplus
+}
+
 func detailDrawerHeight(a AccountQuota, m RenderModel) int {
-	h := 16 // top divider + padding
+	h := 16 // top hairline + padding
+	if a.DisplayTitle() != a.CompactDisplayTitle() {
+		h += 15
+	}
+	if strings.TrimSpace(a.Error) != "" {
+		h += 16
+	}
 	if _, pace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && pace.HasPace {
-		h += 56 // sparkline label + 36px chart + gap
+		h += 48 // 2-col header + 30px chart + gaps
+	}
+	if _, _, _, ok := FindMonthlyDailyTarget(a, m.Now); ok {
+		h += 17
 	}
 	if FormatAccountCostSummary(a, m.Lang) != "" {
 		h += 17
@@ -91,15 +108,15 @@ func hasAccountMetaLine(a AccountQuota, now time.Time) bool {
 	return false
 }
 
-// ComputeWindowSize estimates a snug window size (DIPs) that never clips account cards,
-// capping at maxWindowHeight (with inner scrolling enabled when exceeded).
+// ComputeWindowSize estimates a snug window size (DIPs) that never clips account cards
+// and keeps top and bottom margins balanced across all 3 styles.
 func ComputeWindowSize(m RenderModel) (int, int) {
 	headerH := 0
 	if m.ShowHeader {
-		headerH = 22
+		headerH = 26 // 18px header + 8px gap
 	}
 	if !m.Connected {
-		return offlineWindowWidth, 128 - 22 + headerH
+		return offlineWindowWidth, 102 + headerH
 	}
 	width := glassWindowWidth
 	switch m.Style {
@@ -109,76 +126,80 @@ func ComputeWindowSize(m RenderModel) (int, int) {
 		width = ringsWindowWidth
 	}
 	if len(m.Accounts) == 0 {
-		return width, 86 - 22 + headerH
+		return width, 64 + headerH
 	}
 
 	if m.Style == "numbers" {
-		h := 28 + headerH
+		// 2px border + 10px top pad + 10px bottom pad = 22px
+		h := 22 + headerH
 		for i, a := range m.Accounts {
 			if i > 0 {
-				h += 4
+				h += 5 // hairline divider gap
 			}
-			h += 29
+			h += 25
 			if m.ExpandedPin != "" && a.StableKey() == m.ExpandedPin {
 				h += detailDrawerHeight(a, m) + 4
 			}
 		}
-		return numbersWindowWidth, clampInt(h, 74-22+headerH, maxWindowHeight)
+		return numbersWindowWidth, clampInt(h, 52+headerH, maxWindowHeight)
 	}
 
 	if m.Style == "rings" {
-		h := 28 + headerH
+		h := 22 + headerH
 		for i, a := range m.Accounts {
 			if i > 0 {
 				h += 7
 			}
 			expanded := m.ExpandedPin != "" && a.StableKey() == m.ExpandedPin
+			stale := a.StaleTimestamp() != ""
 			wins := PrimaryWindows(a, 4)
-			cardH := 64
+			urgentW, urgentPace, hasUrgent := MostUrgentWindow(a, m.Now, m.WarnThresholdPct)
+
+			cardH := 61 // quiet compact ring card: pad(16) + 2 left rows / 39px ring + label
 			if a.Error != "" || (len(wins) == 0 && strings.TrimSpace(a.Balance) != "") {
-				cardH = 48
+				cardH = 52
+			} else if showsCollapsedRingVerdict(urgentPace, m.ShowPaceMarks, stale) || stale {
+				cardH += 16
 			}
 			if AccountSubtitle(a, m.Accounts) != "" {
-				cardH += 13
+				cardH += 14
 			}
-			if !expanded && m.ShowSparkline {
-				if _, pace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && pace.HasPace {
-					cardH += 25
-				}
+			if !expanded && m.ShowSparkline && hasUrgent && urgentPace.HasPace && urgentW.Name != "" {
+				cardH += 23
 			}
 			if expanded {
 				cardH += detailDrawerHeight(a, m)
 			}
 			h += cardH
 		}
-		return ringsWindowWidth, clampInt(h, 102-22+headerH, maxWindowHeight)
+		return ringsWindowWidth, clampInt(h, 76+headerH, maxWindowHeight)
 	}
 
 	// Glass style
-	h := 28 + headerH
+	h := 22 + headerH
 	for i, a := range m.Accounts {
 		if i > 0 {
 			h += 7
 		}
-		cardH := 32 // card padding + title line
+		cardH := 33 // Padding(8,10) + title line
 		switch {
 		case a.Error != "":
-			cardH += 20
+			cardH += 19
 		case a.Kind == "balance" && strings.TrimSpace(a.Balance) != "":
 			wins := PrimaryWindows(a, 2)
-			cardH += len(wins) * 20
+			cardH += len(wins) * 19
 			if len(a.BalanceSplit) > 0 && strings.TrimSpace(a.BalanceSplit[0].Label) != "" {
-				cardH += 18
+				cardH += 17
 			}
 		default:
-			cardH += len(PrimaryWindows(a, 4)) * 20
+			cardH += len(PrimaryWindows(a, 4)) * 19
 		}
 		if m.ExpandedPin != "" && a.StableKey() == m.ExpandedPin {
 			cardH += detailDrawerHeight(a, m)
 		}
 		h += cardH
 	}
-	return glassWindowWidth, clampInt(h, 98-22+headerH, maxWindowHeight)
+	return glassWindowWidth, clampInt(h, 76+headerH, maxWindowHeight)
 }
 
 func clampInt(v, lo, hi int) int {
@@ -199,60 +220,60 @@ func providerAccentColor(provider string) s.Color {
 	)
 }
 
-// balanceValueColor keeps positive credit balances green while zero/depleted
-// balances stay neutral so a "$0.00" wallet never reads as healthy.
+// balanceValueColor keeps positive balances in crisp calm primary ink and zero balances
+// muted gray so "$0.00" never reads as healthy and "$12.40" doesn't shout neon green.
 func balanceValueColor(balance string) s.Color {
 	numeric := strings.TrimSpace(balance)
 	numeric = strings.TrimLeft(numeric, "$¥€£₩ ")
 	numeric = strings.ReplaceAll(numeric, ",", "")
 	if v, err := strconv.ParseFloat(numeric, 64); err == nil && v <= 0 {
-		return s.LightDark(s.RGBA(20, 24, 34, 0.62), s.RGBA(206, 216, 236, 0.66))
+		return mutedInkColor()
 	}
-	return s.LightDark(s.RGB(8, 128, 76), s.RGB(52, 224, 148))
+	return primaryInkColor()
 }
 
 func accentColor(hex string) s.Color {
 	if r, g, b, ok := parseHexRGB(hex); ok {
 		return s.RGB(r, g, b)
 	}
-	return s.RGB(13, 148, 136) // Magpie's default teal accent
+	return s.RGB(42, 158, 138) // calm default teal accent
 }
 
 func accentTintColor(hex string) s.Color {
 	if r, g, b, ok := parseHexRGB(hex); ok {
-		return s.LightDark(s.RGBA(r, g, b, 0.14), s.RGBA(r, g, b, 0.22))
+		return s.LightDark(s.RGBA(r, g, b, 0.13), s.RGBA(r, g, b, 0.20))
 	}
-	return s.LightDark(s.RGBA(13, 148, 136, 0.14), s.RGBA(13, 148, 136, 0.24))
+	return s.LightDark(s.RGBA(42, 158, 138, 0.13), s.RGBA(42, 158, 138, 0.20))
 }
 
 func accentBorderColor(hex string) s.Color {
 	r, g, b, ok := parseHexRGB(hex)
 	if !ok {
-		return s.LightDark(s.RGBA(0, 0, 0, 0.10), s.RGBA(255, 255, 255, 0.15))
+		return s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(255, 255, 255, 0.10))
 	}
-	return s.LightDark(s.RGBA(r, g, b, 0.32), s.RGBA(r, g, b, 0.46))
+	return s.LightDark(s.RGBA(r, g, b, 0.14), s.RGBA(r, g, b, 0.18))
 }
 
+// quotaBarColor preserves compatibility for legacy callers; uses calm desaturated tones.
 func quotaBarColor(used float64, warnPct int, credits bool) s.Color {
 	if warnPct <= 0 {
 		warnPct = 80
 	}
 	if credits && used >= 100 {
-		return s.LightDark(s.RGB(10, 106, 176), s.RGB(82, 186, 255))
+		return s.LightDark(s.RGB(36, 128, 184), s.RGB(98, 180, 228))
 	}
 	switch {
 	case used >= 100:
-		return s.LightDark(s.RGB(214, 38, 48), s.RGB(255, 92, 92))
+		return s.LightDark(s.RGB(204, 58, 62), s.RGB(232, 104, 104))
 	case used >= float64(warnPct):
-		return s.LightDark(s.RGB(164, 94, 0), s.RGB(255, 186, 62))
+		return s.LightDark(s.RGB(178, 110, 20), s.RGB(230, 178, 82))
 	default:
-		return s.LightDark(s.RGB(8, 128, 76), s.RGB(52, 224, 148))
+		return s.LightDark(s.RGB(28, 140, 104), s.RGB(74, 196, 154))
 	}
 }
 
 // glassVeilColor maps user opacity slider (0.30..1.00) to the background veil alpha
-// painted over Windows 11 Acrylic while keeping window-level Opacity = 1.0 so DWM never
-// disables Acrylic blur.
+// painted over Windows 11 Acrylic while keeping window-level Opacity = 1.0.
 func glassVeilColor(styleMode string, opacity float64) s.Color {
 	t := float32((opacity - 0.30) / 0.70)
 	if t < 0 {
@@ -263,13 +284,13 @@ func glassVeilColor(styleMode string, opacity float64) s.Color {
 	}
 	if styleMode == "numbers" {
 		return s.LightDark(
-			s.RGBA(248, 250, 254, 0.34+0.54*t),
-			s.RGBA(16, 19, 27, 0.28+0.58*t),
+			s.RGBA(246, 248, 252, 0.76+0.20*t),
+			s.RGBA(16, 19, 26, 0.42+0.48*t),
 		)
 	}
 	return s.LightDark(
-		s.RGBA(248, 250, 255, 0.22+0.56*t),
-		s.RGBA(16, 19, 27, 0.16+0.56*t),
+		s.RGBA(244, 247, 251, 0.72+0.23*t),
+		s.RGBA(16, 19, 26, 0.34+0.48*t),
 	)
 }
 
@@ -277,6 +298,7 @@ type uiCallbacks struct {
 	OnRefresh           func()
 	OnSetStyle          func(string)
 	OnToggleStyle       func()
+	OnSetBarColorMode   func(string)
 	OnSetOpacity        func(float64)
 	OnTogglePercentMode func()
 	OnTogglePriority    func()
@@ -381,6 +403,23 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 			}
 		})
 
+		menu.Submenu(tr(m.Lang, "进度条配色", "Bar colors"), func(sm *ui.Menu) {
+			modes := []struct {
+				id, label string
+			}{
+				{"status", tr(m.Lang, "统一柔翠（静谧）", "Calm teal (unified)")},
+				{"provider", tr(m.Lang, "服务商品牌色", "By provider brand")},
+			}
+			for _, mode := range modes {
+				item := mode
+				sm.Item(item.label).Checked(normalizeBarColorMode(m.BarColorMode) == item.id).OnClick(func() {
+					if cb.OnSetBarColorMode != nil {
+						cb.OnSetBarColorMode(item.id)
+					}
+				})
+			}
+		})
+
 		menu.Submenu(tr(m.Lang, "透明度", "Opacity"), func(sm *ui.Menu) {
 			presets := []struct {
 				label string
@@ -442,9 +481,9 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 				TrackWidth:     10,
 				ThumbWidth:     4,
 				MaxLengthRatio: 0.45,
-				Thumb:          s.LightDark(s.RGBA(0, 0, 0, 0.20), s.RGBA(255, 255, 255, 0.22)),
-				Hover:          s.LightDark(s.RGBA(0, 0, 0, 0.34), s.RGBA(255, 255, 255, 0.38)),
-				Active:         s.LightDark(s.RGBA(0, 0, 0, 0.48), s.RGBA(255, 255, 255, 0.52)),
+				Thumb:          s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(255, 255, 255, 0.18)),
+				Hover:          s.LightDark(s.RGBA(0, 0, 0, 0.28), s.RGBA(255, 255, 255, 0.30)),
+				Active:         s.LightDark(s.RGBA(0, 0, 0, 0.40), s.RGBA(255, 255, 255, 0.42)),
 			}).ScrollbarInsets(s.Pad(2, 0, 8, 0))
 			body.Children(func() {
 				switch m.Style {
@@ -460,18 +499,18 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 	})
 }
 
-func renderHeaderPill(label string, active bool, accentHex string, tooltip string, onClick func()) {
-	bg := s.LightDark(s.RGBA(0, 0, 0, 0.055), s.RGBA(255, 255, 255, 0.08))
-	fg := s.LightDark(s.RGBA(20, 24, 34, 0.68), s.RGBA(210, 222, 242, 0.72))
+func renderGhostHeaderControl(label string, active bool, accentHex string, tooltip string, onClick func()) {
+	bg := s.Transparent
+	fg := mutedInkColor()
 	if active {
 		bg = accentTintColor(accentHex)
 		fg = accentColor(accentHex)
 	}
 	el := ui.Box().Style(
-		s.Padding(1.5, 5.5),
+		s.Padding(1, 4.5),
 		s.Radius(4),
 		s.Background(bg),
-		s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.10), s.RGBA(255, 255, 255, 0.15)))),
+		s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.09)))),
 	).OnClick(func() {
 		if onClick != nil {
 			onClick()
@@ -480,6 +519,7 @@ func renderHeaderPill(label string, active bool, accentHex string, tooltip strin
 		ui.Text(label).Style(
 			s.FontSize(9),
 			s.FontWeight(s.Medium),
+			s.FontFeatures("tnum"),
 			s.SingleLine(true),
 			s.TextColor(fg),
 		)
@@ -489,10 +529,17 @@ func renderHeaderPill(label string, active bool, accentHex string, tooltip strin
 	}
 }
 
+func renderHeaderDotSep() {
+	ui.Text("·").Style(
+		s.FontSize(9),
+		s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.24), s.RGBA(200, 212, 232, 0.26))),
+	)
+}
+
 func renderHeader(m RenderModel, cb uiCallbacks) {
 	ui.Row().Style(
 		s.Width(s.Fill),
-		s.Padding(0, 11),
+		s.Padding(0, 12),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
 		s.Gap(6),
@@ -500,13 +547,13 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			dotColor := accentColor(m.Accent)
 			if !m.Connected {
-				dotColor = s.LightDark(s.RGB(214, 48, 58), s.RGB(255, 96, 96))
+				dotColor = s.LightDark(s.RGB(204, 58, 62), s.RGB(238, 108, 108))
 			} else if m.Refreshing {
-				dotColor = s.LightDark(s.RGB(206, 128, 0), s.RGB(255, 190, 64))
+				dotColor = s.LightDark(s.RGB(182, 112, 18), s.RGB(236, 184, 84))
 			}
 			ui.Box().Style(
-				s.Width(s.Px(6)),
-				s.Height(s.Px(6)),
+				s.Width(s.Px(5.5)),
+				s.Height(s.Px(5.5)),
 				s.Radius(3),
 				s.Background(dotColor),
 			)
@@ -517,38 +564,39 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 			ui.Text(title).Style(
 				s.FontSize(11),
 				s.FontWeight(s.Semibold),
-				s.TextColor(s.LightDark(s.RGBA(18, 22, 30, 0.86), s.RGBA(240, 244, 255, 0.88))),
+				s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.84), s.RGBA(236, 240, 248, 0.86))),
 			)
 			if m.Locked {
 				ui.Text(tr(m.Lang, "锁", "Lock")).Style(
 					s.FontSize(8.5),
-					s.Padding(1, 4),
+					s.Padding(0.5, 3.5),
 					s.Radius(3),
-					s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.10))),
-					s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.62), s.RGBA(214, 224, 242, 0.70))),
+					s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.08))),
+					s.TextColor(secondaryInkColor()),
 				)
 			}
 		})
 
-		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(1.5)).Children(func() {
 			if m.Connected && len(m.Accounts) > 0 {
 				prioLabel := tr(m.Lang, "全部", "All")
 				if m.PrioritySort {
 					prioLabel = tr(m.Lang, "优先", "Prio")
 				}
-				renderHeaderPill(
+				renderGhostHeaderControl(
 					prioLabel,
 					m.PrioritySort,
 					m.Accent,
 					tr(m.Lang, "点击切换：按紧迫度优先排序 / 默认顺序", "Toggle priority sort vs default order"),
 					cb.OnTogglePriority,
 				)
+				renderHeaderDotSep()
 
 				modeLabel := tr(m.Lang, "剩余", "Left")
 				if m.PercentMode == "used" {
 					modeLabel = tr(m.Lang, "已用", "Used")
 				}
-				renderHeaderPill(
+				renderGhostHeaderControl(
 					modeLabel,
 					false,
 					m.Accent,
@@ -569,51 +617,67 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 				rightTip = tr(m.Lang, "更新于 ", "Updated ") + m.UpdatedAt.Local().Format("15:04:05") + tr(m.Lang, " · 点击刷新", " · click to refresh")
 			}
 			if rightText != "" {
-				el := ui.Box().Style(
-					s.Padding(1.5, 3),
-					s.Radius(4),
-					s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.10)))),
-				).OnClick(func() {
-					if cb.OnRefresh != nil && !m.Refreshing {
-						cb.OnRefresh()
-					}
-				}).Children(func() {
-					ui.Text(rightText).Style(
-						s.FontSize(9),
-						s.FontFeatures("tnum"),
-						s.SingleLine(true),
-						s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.58), s.RGBA(205, 215, 235, 0.64))),
-					)
-				})
-				el.Tooltip(rightTip)
+				if m.Connected && len(m.Accounts) > 0 {
+					renderHeaderDotSep()
+				}
+				renderGhostHeaderControl(
+					rightText,
+					false,
+					m.Accent,
+					rightTip,
+					func() {
+						if cb.OnRefresh != nil && !m.Refreshing {
+							cb.OnRefresh()
+						}
+					},
+				)
 			}
 		})
 	})
 }
 
 func renderOfflineCard(m RenderModel) {
+	errInk := s.LightDark(s.RGB(190, 44, 50), s.RGB(242, 118, 118))
+	errBg := s.LightDark(s.RGBA(204, 58, 62, 0.10), s.RGBA(242, 108, 108, 0.14))
 	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 11, 10, 11)).Children(func() {
 		ui.Column().Style(
 			s.Width(s.Fill),
-			s.Padding(12, 12),
-			s.Gap(4),
+			s.Padding(14, 14),
+			s.Gap(6),
 			s.Radius(8),
 			s.Align(s.Center),
-			s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(255, 255, 255, 0.06))),
+			s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.80), s.RGBA(255, 255, 255, 0.045))),
 			s.BorderWidth(1),
-			s.BorderColor(s.LightDark(s.RGBA(214, 48, 58, 0.22), s.RGBA(255, 96, 96, 0.24))),
+			s.BorderColor(s.LightDark(s.RGBA(15, 23, 42, 0.06), s.RGBA(255, 255, 255, 0.06))),
 		).Children(func() {
-			ui.Text(tr(m.Lang, "Magpie 未运行", "Magpie is not running")).Style(
-				s.FontSize(12.5),
-				s.FontWeight(s.Semibold),
-				s.TextColor(s.LightDark(s.RGB(190, 34, 44), s.RGB(255, 118, 118))),
-			)
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Box().Style(
+					s.Width(s.Px(18)),
+					s.Height(s.Px(18)),
+					s.Radius(9),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.Background(errBg),
+				).Children(func() {
+					ui.Box().Style(
+						s.Width(s.Px(6)),
+						s.Height(s.Px(6)),
+						s.Radius(3),
+						s.Background(errInk),
+					)
+				})
+				ui.Text(tr(m.Lang, "Magpie 未运行", "Magpie is not running")).Style(
+					s.FontSize(11.5),
+					s.FontWeight(s.Semibold),
+					s.TextColor(primaryInkColor()),
+				)
+			})
 			ui.Text(tr(m.Lang,
 				fmt.Sprintf("127.0.0.1:%d · 正在自动重连…", m.GatewayPort),
 				fmt.Sprintf("127.0.0.1:%d · reconnecting…", m.GatewayPort))).Style(
-				s.FontSize(10),
+				s.FontSize(9.5),
 				s.FontFeatures("tnum"),
-				s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.62), s.RGBA(212, 222, 240, 0.64))),
+				s.TextColor(secondaryInkColor()),
 			)
 		})
 	})
@@ -626,11 +690,11 @@ func renderEmptyCard(m RenderModel) {
 			s.Padding(12, 12),
 			s.Radius(8),
 			s.Align(s.Center),
-			s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.42), s.RGBA(255, 255, 255, 0.05))),
+			s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(255, 255, 255, 0.04))),
 		).Children(func() {
 			ui.Text(tr(m.Lang, "暂无可展示的额度账号", "No quota accounts to show")).Style(
 				s.FontSize(11),
-				s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.62), s.RGBA(212, 222, 240, 0.64))),
+				s.TextColor(secondaryInkColor()),
 			)
 		})
 	})
@@ -648,87 +712,157 @@ func renderResetsBadge(a AccountQuota, now time.Time, lang string) {
 			tip += tr(lang, " · "+FormatDurationCompact(d)+"后到期", " · expires in "+FormatDurationCompact(d))
 		}
 	}
-	bg := s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.09))
-	fg := s.LightDark(s.RGBA(24, 28, 38, 0.68), s.RGBA(206, 220, 242, 0.78))
+	bg := s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.07))
+	fg := secondaryInkColor()
 	if urgent {
-		bg = s.LightDark(s.RGBA(206, 128, 0, 0.14), s.RGBA(255, 190, 64, 0.20))
-		fg = s.LightDark(s.RGB(162, 90, 6), s.RGB(255, 196, 86))
+		bg = s.LightDark(s.RGBA(196, 118, 12, 0.12), s.RGBA(238, 182, 74, 0.16))
+		fg = s.LightDark(s.RGB(168, 96, 12), s.RGB(240, 192, 92))
 	}
-	ui.Text(fmt.Sprintf("↻%d", a.Resets.Total())).Style(
-		s.FontSize(8.5),
-		s.FontWeight(s.Semibold),
-		s.FontFeatures("tnum"),
-		s.SingleLine(true),
+	ui.Row().Style(
+		s.Align(s.Center),
+		s.Gap(2),
 		s.NoShrink(true),
 		s.Padding(1, 4),
 		s.Radius(4),
 		s.Background(bg),
-		s.TextColor(fg),
-	).Tooltip(tip)
+	).Tooltip(tip).Children(func() {
+		renderResetIcon(9, fg)
+		ui.Text(fmt.Sprintf("%d", a.Resets.Total())).Style(
+			s.FontSize(8.5),
+			s.FontWeight(s.Semibold),
+			s.FontFeatures("tnum"),
+			s.SingleLine(true),
+			s.TextColor(fg),
+		)
+	})
 }
 
-func formatWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel) (text string, col s.Color, tip string) {
-	muted := s.LightDark(s.RGBA(20, 24, 34, 0.62), s.RGBA(204, 216, 236, 0.66))
-	if w.IsNotReadSinceReset() {
-		return tr(m.Lang, "已重置", "Reset"), muted, tr(m.Lang, "窗口已过重置时间，尚未重新读取", "Window reset passed; not read since")
-	}
-	if m.ShowPaceMarks && pace.HasPace && pace.Zone == PaceHot && pace.RunsOutIn > 0 {
-		hotCol := s.LightDark(s.RGB(214, 38, 48), s.RGB(255, 108, 108))
-		resetDesc := FormatResetCountdown(w.ResetsAt, m.Now, m.Lang)
+// renderWindowTimeSlot renders countdown / exact time / depletion ETA with crisp vector icons.
+func renderWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel, stale bool, onClick func()) {
+	muted := mutedInkColor()
+	iconKind := "reset" // "reset" | "hourglass" | "none"
+	text := "—"
+	col := secondaryInkColor()
+	tip := ""
+
+	switch {
+	case w.IsNotReadSinceReset():
+		iconKind = "none"
+		text = tr(m.Lang, "已重置", "Reset")
+		col = muted
+		tip = tr(m.Lang, "窗口已过重置时间，尚未重新读取", "Window reset passed; not read since")
+	case !stale && m.ShowPaceMarks && pace.HasPace && pace.Zone == PaceHot && pace.RunsOutIn > 0:
+		iconKind = "hourglass"
+		text = FormatRunsOutETA(pace.RunsOutIn, m.Lang)
+		col = paceAccentColor(PaceHot)
+		resetDesc := FormatResetCountdownText(w.ResetsAt, m.Now, m.Lang)
 		if resetDesc != "" {
-			tip = tr(m.Lang, "按当前速度预计提前耗尽 · 原重置 ", "Projected to run out early · resets ") + resetDesc
+			tip = tr(m.Lang, "按当前速度预计提前耗尽 · 原重置 ", "Projected to run out early · resets in ") + resetDesc
 		}
-		return FormatRunsOutETA(pace.RunsOutIn, m.Lang), hotCol, tip
-	}
-	if expTxt, ok := FormatExpiryCountdown(w.RunsOutAt, w.ResetsAt, m.Now, m.Lang); ok {
-		warnCol := s.LightDark(s.RGB(164, 94, 0), s.RGB(255, 190, 74))
-		return expTxt, warnCol, tr(m.Lang, "积分包早于重置时间过期", "Credit package expires before reset")
-	}
-	if m.ResetTimeAbsolute {
-		abs := FormatResetAbsolute(w.ResetsAt, m.Now, m.Lang)
-		if abs == "" {
-			return "—", muted, ""
+	default:
+		if expTxt, ok := FormatExpiryCountdown(w.RunsOutAt, w.ResetsAt, m.Now, m.Lang); ok {
+			iconKind = "hourglass"
+			text = expTxt
+			col = paceAccentColor(PaceWarning)
+			tip = tr(m.Lang, "积分包早于重置时间过期", "Credit package expires before reset")
+		} else if m.ResetTimeAbsolute {
+			iconKind = "none"
+			abs := FormatResetAbsolute(w.ResetsAt, m.Now, m.Lang)
+			if abs != "" {
+				text = abs
+				tip = tr(m.Lang, "点击切换为倒计时", "Click for countdown")
+			}
+		} else {
+			rs := FormatResetCountdownText(w.ResetsAt, m.Now, m.Lang)
+			if rs != "" {
+				text = rs
+				tip = tr(m.Lang, "点击切换为绝对时刻", "Click for exact time")
+			} else {
+				iconKind = "none"
+			}
 		}
-		return abs, muted, tr(m.Lang, "点击切换为倒计时", "Click for countdown")
 	}
-	rs := FormatResetCountdown(w.ResetsAt, m.Now, m.Lang)
-	if rs == "" {
-		return "—", muted, ""
+
+	el := ui.Row().Style(
+		s.Width(s.Px(64)),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Justify(s.End),
+		s.Gap(3),
+		s.Padding(0.5, 2),
+		s.Radius(3),
+		s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.07)))),
+	).OnClick(func() {
+		if onClick != nil {
+			onClick()
+		}
+	}).Children(func() {
+		if iconKind == "hourglass" {
+			renderHourglassIcon(9.5, col)
+		} else if iconKind == "reset" {
+			renderResetIcon(9, col)
+		}
+		ui.Text(text).Style(
+			s.TextAlign(s.End),
+			s.FontSize(9.2),
+			s.FontFeatures("tnum"),
+			s.SingleLine(true),
+			s.TextColor(col),
+		)
+	})
+	if tip != "" {
+		el.Tooltip(tip)
 	}
-	return rs, muted, tr(m.Lang, "点击切换为绝对时刻", "Click for exact time")
 }
 
-func cardSurfaceStyle(a AccountQuota, m RenderModel, expanded bool) []s.Attr {
-	bg := s.LightDark(s.RGBA(255, 255, 255, 0.52), s.RGBA(255, 255, 255, 0.055))
-	border := s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.09))
+// cardSurfaceStyle implements de-boxed surface elevation:
+// whisper-light frosted cards on light glass, soft translucent lift on dark glass, subtle hairline when expanded.
+func cardSurfaceStyle(m RenderModel, expanded bool) []s.Attr {
+	bg := s.LightDark(s.RGBA(255, 255, 255, 0.76), s.RGBA(255, 255, 255, 0.045))
+	hoverBg := s.LightDark(s.RGBA(255, 255, 255, 0.90), s.RGBA(255, 255, 255, 0.072))
+	border := s.LightDark(s.RGBA(15, 23, 42, 0.05), s.Transparent)
+	borderW := float32(1)
 	if expanded {
-		bg = s.LightDark(s.RGBA(255, 255, 255, 0.66), s.RGBA(255, 255, 255, 0.085))
-		border = accentBorderColor(m.Accent)
-	} else if a.Last {
-		border = accentBorderColor(m.Accent)
+		bg = s.LightDark(s.RGBA(255, 255, 255, 0.94), s.RGBA(255, 255, 255, 0.078))
+		hoverBg = bg
+		border = s.LightDark(s.RGBA(15, 23, 42, 0.11), s.RGBA(255, 255, 255, 0.12))
 	}
 	return []s.Attr{
 		s.Width(s.Fill),
-		s.Gap(5),
-		s.Padding(7, 9),
+		s.Gap(4.5),
+		s.Padding(8, 10, 8, 4),
 		s.Radius(8),
 		s.Background(bg),
-		s.BorderWidth(1),
+		s.Hover(s.Background(hoverBg)),
+		s.BorderWidth(borderW),
 		s.BorderColor(border),
 	}
 }
 
-func renderActiveAccentEdge(a AccountQuota, m RenderModel) {
-	if !a.Last {
-		return
+// renderActiveGutter reserves a fixed 6px left slot (paired with 4px card left padding = 10px total)
+// so every provider icon stays on the exact 10px vertical axis while the active account gets a 2.2px pill.
+func renderActiveGutter(a AccountQuota, m RenderModel, pillH float32) {
+	col := s.Transparent
+	if a.Last {
+		col = accentColor(m.Accent)
 	}
-	ui.Box().Style(
-		s.Width(s.Px(2.5)),
-		s.Height(s.Px(12)),
-		s.Radius(1.5),
+	el := ui.Box().Style(
+		s.Width(s.Px(6)),
+		s.Height(s.Px(pillH)),
+		s.Align(s.Center),
+		s.Justify(s.Start),
 		s.NoShrink(true),
-		s.Background(accentColor(m.Accent)),
-	).Tooltip(tr(m.Lang, "最近路由账号", "Most recently routed account"))
+	).Children(func() {
+		ui.Box().Style(
+			s.Width(s.Px(2.2)),
+			s.Height(s.Px(pillH)),
+			s.Radius(1.2),
+			s.Background(col),
+		)
+	})
+	if a.Last {
+		el.Tooltip(tr(m.Lang, "最近路由账号", "Most recently routed account"))
+	}
 }
 
 func renderGlassCards(m RenderModel, cb uiCallbacks) {
@@ -739,14 +873,16 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 			cardTotal := len(m.Accounts)
 			pin := a.StableKey()
 			expanded := m.ExpandedPin != "" && m.ExpandedPin == pin
+			staleStr := a.StaleTimestamp()
+			stale := staleStr != ""
 
-			ui.Column().Style(cardSurfaceStyle(a, m, expanded)...).ContextMenu(func(menu *ui.Menu) {
+			ui.Column().Style(cardSurfaceStyle(m, expanded)...).ContextMenu(func(menu *ui.Menu) {
 				buildAccountCardMenu(menu, m, cb, a, cardIdx, cardTotal)
 			}).Children(func() {
 				wins := PrimaryWindows(a, 4)
+				displayName := a.CompactDisplayTitle()
 
-				// Clickable account title row (toggles detail drawer without blocking drag elsewhere)
-				ui.Row().Style(
+				titleRow := ui.Row().Style(
 					s.Width(s.Fill),
 					s.Align(s.Center),
 					s.Justify(s.SpaceBetween),
@@ -756,47 +892,53 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 						cb.OnToggleExpand(pin)
 					}
 				}).Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Grow(1)).Children(func() {
-						renderActiveAccentEdge(a, m)
-						providerIconElement(m, a, 15, 6)
-						ui.Text(a.DisplayTitle()).Style(
-							s.FontSize(11.5),
-							s.FontWeight(s.Semibold),
-							s.SingleLine(true),
-							s.TextColor(s.LightDark(s.RGB(18, 22, 30), s.RGB(244, 247, 255))),
-						)
-						if sub := AccountSubtitle(a, m.Accounts); sub != "" {
-							ui.Text(sub).Style(
-								s.FontSize(9),
+					ui.Row().Style(s.Align(s.Center), s.Gap(0), s.Grow(1)).Children(func() {
+						renderActiveGutter(a, m, 12)
+						ui.Row().Style(s.Align(s.Center), s.Gap(5.5), s.Grow(1)).Children(func() {
+							providerIconElement(m, a, 15, 6)
+							ui.Text(displayName).Style(
+								s.FontSize(11.5),
+								s.FontWeight(s.Semibold),
 								s.SingleLine(true),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.54), s.RGBA(198, 210, 232, 0.58))),
+								s.TextColor(primaryInkColor()),
 							)
-						}
-						if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, a.DisplayTitle()) {
-							ui.Text(plan).Style(
-								s.FontSize(8.5),
-								s.SingleLine(true),
-								s.NoShrink(true),
-								s.Padding(1, 5),
-								s.Radius(4),
-								s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.09))),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.62), s.RGBA(212, 222, 242, 0.68))),
-							)
-						}
-						renderResetsBadge(a, m.Now, m.Lang)
+							if sub := AccountSubtitle(a, m.Accounts); sub != "" {
+								ui.Text(sub).Style(
+									s.FontSize(9),
+									s.SingleLine(true),
+									s.TextColor(mutedInkColor()),
+								)
+							}
+							if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, displayName) {
+								ui.Text(plan).Style(
+									s.FontSize(8.2),
+									s.SingleLine(true),
+									s.NoShrink(true),
+									s.Padding(0.5, 4.5),
+									s.Radius(4),
+									s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.07))),
+									s.TextColor(secondaryInkColor()),
+								)
+							}
+							renderResetsBadge(a, m.Now, m.Lang)
+						})
 					})
 
-					ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.NoShrink(true)).Children(func() {
 						if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
+							balCol := balanceValueColor(a.Balance)
+							if stale {
+								balCol = mutedInkColor()
+							}
 							ui.Text(a.Balance).Style(
 								s.FontSize(11.5),
 								s.FontWeight(s.Semibold),
 								s.FontFeatures("tnum"),
 								s.NoShrink(true),
-								s.TextColor(balanceValueColor(a.Balance)),
+								s.TextColor(balCol),
 							)
-						} else if stale := a.StaleTimestamp(); stale != "" {
-							age := FormatAgeShort(stale, m.Now, m.Lang)
+						} else if stale {
+							age := FormatAgeShort(staleStr, m.Now, m.Lang)
 							if age == "" {
 								age = tr(m.Lang, "旧数据", "Stale")
 							} else {
@@ -806,50 +948,43 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 								s.FontSize(8.5),
 								s.FontFeatures("tnum"),
 								s.NoShrink(true),
-								s.Padding(1, 4),
+								s.Padding(0.5, 4),
 								s.Radius(4),
-								s.Background(s.LightDark(s.RGBA(206, 128, 0, 0.12), s.RGBA(255, 190, 64, 0.16))),
-								s.TextColor(s.LightDark(s.RGB(152, 86, 12), s.RGB(255, 198, 90))),
+								s.Background(s.LightDark(s.RGBA(188, 114, 16, 0.10), s.RGBA(236, 178, 72, 0.13))),
+								s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 							)
 						} else if len(wins) == 0 && strings.TrimSpace(a.Error) == "" {
 							ui.Text(tr(m.Lang, "暂无用量窗口", "No usage windows")).Style(
 								s.FontSize(9.5),
 								s.SingleLine(true),
 								s.NoShrink(true),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.62), s.RGBA(200, 212, 232, 0.62))),
+								s.TextColor(mutedInkColor()),
 							)
 						}
-
-						chev := "›"
-						if expanded {
-							chev = "▾"
-						}
-						ui.Text(chev).Style(
-							s.FontSize(10),
-							s.NoShrink(true),
-							s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.36), s.RGBA(200, 214, 238, 0.40))),
-						)
+						renderChevronIcon(9, expanded, mutedInkColor())
 					})
 				})
+				if a.DisplayTitle() != displayName {
+					titleRow.Tooltip(a.DisplayTitle())
+				}
 
-				// Error state (unknown != exhausted)
 				if strings.TrimSpace(a.Error) != "" {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(0, 0, 0, 6)).Children(func() {
 						ui.Text(tr(m.Lang, "无法读取额度", "Could not read quota")).Style(
 							s.FontSize(10),
-							s.TextColor(s.LightDark(s.RGB(152, 86, 12), s.RGB(255, 186, 92))),
+							s.TextColor(mutedInkColor()),
 						)
 						ui.Text(tr(m.Lang, "未知", "Unknown")).Style(
-							s.FontSize(9),
+							s.FontSize(8.5),
 							s.FontWeight(s.Semibold),
-							s.Padding(1, 6),
+							s.Padding(1, 5.5),
 							s.Radius(4),
-							s.Background(s.LightDark(s.RGBA(168, 96, 20, 0.10), s.RGBA(255, 186, 92, 0.15))),
-							s.TextColor(s.LightDark(s.RGB(152, 86, 12), s.RGB(255, 186, 92))),
+							s.Background(s.LightDark(s.RGBA(168, 96, 20, 0.08), s.RGBA(236, 180, 82, 0.12))),
+							s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 						)
 					})
 					if expanded {
-						renderAccountDetailDrawer(a, m, cb)
+						renderAccountDetailDrawer(a, m, stale)
 					}
 					return
 				}
@@ -857,15 +992,17 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 				if len(wins) == 0 {
 					if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
 						if len(a.BalanceSplit) > 0 && strings.TrimSpace(a.BalanceSplit[0].Label) != "" {
-							ui.Text(a.BalanceSplit[0].Label).Style(
-								s.FontSize(9.5),
-								s.SingleLine(true),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.60), s.RGBA(200, 212, 232, 0.60))),
-							)
+							ui.Box().Style(s.Padding(0, 0, 0, 6)).Children(func() {
+								ui.Text(a.BalanceSplit[0].Label).Style(
+									s.FontSize(9.2),
+									s.SingleLine(true),
+									s.TextColor(mutedInkColor()),
+								)
+							})
 						}
 					}
 					if expanded {
-						renderAccountDetailDrawer(a, m, cb)
+						renderAccountDetailDrawer(a, m, stale)
 					}
 					return
 				}
@@ -873,13 +1010,13 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 				for _, w := range wins {
 					winItem := w
 					pace := ComputePace(winItem, m.Now, m.WarnThresholdPct)
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.Padding(0, 0, 0, 6)).Children(func() {
 						ui.Text(ShortWindowLabel(winItem.Name, m.Lang)).Style(
 							s.Width(s.Px(50)),
 							s.NoShrink(true),
-							s.FontSize(10),
+							s.FontSize(9.8),
 							s.SingleLine(true),
-							s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.66), s.RGBA(210, 220, 240, 0.68))),
+							s.TextColor(secondaryInkColor()),
 						)
 
 						switch {
@@ -887,13 +1024,13 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							ui.Text(tr(m.Lang, "已重置 · 待重读", "Reset · unread")).Style(
 								s.Grow(1),
 								s.FontSize(9.5),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.56), s.RGBA(196, 210, 232, 0.60))),
+								s.TextColor(mutedInkColor()),
 							)
 						case winItem.Unlimited:
 							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(
 								s.Grow(1),
-								s.FontSize(10),
-								s.TextColor(s.LightDark(s.RGB(8, 128, 76), s.RGB(52, 224, 148))),
+								s.FontSize(9.8),
+								s.TextColor(secondaryInkColor()),
 							)
 						case winItem.Text:
 							txt := strings.TrimSpace(winItem.Display)
@@ -902,9 +1039,9 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							}
 							ui.Text(txt).Style(
 								s.Grow(1),
-								s.FontSize(10),
+								s.FontSize(9.8),
 								s.SingleLine(true),
-								s.TextColor(s.LightDark(s.RGB(32, 36, 46), s.RGB(224, 232, 245))),
+								s.TextColor(primaryInkColor()),
 							)
 						case winItem.Balance != nil:
 							txt := strings.TrimSpace(winItem.BalanceText)
@@ -913,14 +1050,15 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							}
 							ui.Text(strings.TrimSpace(txt)).Style(
 								s.Grow(1),
-								s.FontSize(10),
+								s.FontSize(9.8),
 								s.FontFeatures("tnum"),
-								s.TextColor(s.LightDark(s.RGB(8, 128, 76), s.RGB(52, 224, 148))),
+								s.TextColor(primaryInkColor()),
 							)
 						default:
 							used := winItem.ClampedUsed()
 							rem := winItem.ClampedRemaining()
-							col := quotaSmartColor(winItem, pace, m.WarnThresholdPct, m.ShowPaceMarks)
+							barCol := quotaVisualColor(a.Provider, winItem, m.WarnThresholdPct, m.BarColorMode, stale)
+							numCol := quotaNumberColor(winItem, m.WarnThresholdPct, stale)
 
 							fillPct := rem
 							pctText := fmt.Sprintf("%.0f%%", rem)
@@ -932,7 +1070,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 								pctText = tr(m.Lang, "赠额", "Bonus")
 							}
 
-							renderPaceBar(fillPct, col, pace, m.PercentMode, m.ShowPaceMarks, 6, s.Grow(1))
+							renderPaceBar(fillPct, barCol, pace, m.PercentMode, m.ShowPaceMarks, stale, 5.0, s.Grow(1))
 
 							ui.Text(pctText).Style(
 								s.Width(s.Px(33)),
@@ -941,48 +1079,30 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 								s.FontSize(10.5),
 								s.FontWeight(s.Semibold),
 								s.FontFeatures("tnum"),
-								s.TextColor(col),
+								s.TextColor(numCol),
 							)
 
 							if m.ShowResetCountdown {
-								ts, tCol, tTip := formatWindowTimeSlot(winItem, pace, m)
-								timeEl := ui.Box().Style(
-									s.Width(s.Px(64)),
-									s.NoShrink(true),
-									s.Align(s.End),
-									s.Radius(3),
-									s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.08)))),
-								).OnClick(func() {
-									if cb.OnToggleResetTime != nil {
-										cb.OnToggleResetTime()
-									}
-								}).Children(func() {
-									ui.Text(ts).Style(
-										s.TextAlign(s.End),
-										s.FontSize(9.5),
-										s.FontFeatures("tnum"),
-										s.SingleLine(true),
-										s.TextColor(tCol),
-									)
-								})
-								if tTip != "" {
-									timeEl.Tooltip(tTip)
-								}
+								renderWindowTimeSlot(winItem, pace, m, stale, cb.OnToggleResetTime)
 							}
 						}
 					})
 				}
 
 				if expanded {
-					renderAccountDetailDrawer(a, m, cb)
+					renderAccountDetailDrawer(a, m, stale)
 				}
 			})
 		}
 	})
 }
 
-func formatMergedResetLine(wins []QuotaWindow, m RenderModel) string {
-	var parts []string
+func renderMergedResetLine(wins []QuotaWindow, m RenderModel) {
+	type resetSeg struct {
+		prefix string
+		val    string
+	}
+	var segs []resetSeg
 	seen := map[string]bool{}
 	for i, w := range wins {
 		if i >= 2 || strings.TrimSpace(w.ResetsAt) == "" {
@@ -992,23 +1112,40 @@ func formatMergedResetLine(wins []QuotaWindow, m RenderModel) string {
 		if m.ResetTimeAbsolute {
 			val = FormatResetAbsolute(w.ResetsAt, m.Now, m.Lang)
 		} else {
-			val = FormatResetCountdown(w.ResetsAt, m.Now, m.Lang)
+			val = FormatResetCountdownText(w.ResetsAt, m.Now, m.Lang)
 		}
 		if val == "" || seen[val] {
 			continue
 		}
 		seen[val] = true
-		if i == 0 {
-			if m.ResetTimeAbsolute {
-				parts = append(parts, tr(m.Lang, "重置 ", "Resets ")+val)
-			} else {
-				parts = append(parts, val)
-			}
-		} else {
-			parts = append(parts, MicroWindowLabel(w.Name, m.Lang)+" "+val)
+		prefix := ""
+		if i == 0 && m.ResetTimeAbsolute {
+			prefix = tr(m.Lang, "重置 ", "Resets ")
+		} else if i > 0 {
+			prefix = MicroWindowLabel(w.Name, m.Lang) + " "
 		}
+		segs = append(segs, resetSeg{prefix: prefix, val: val})
 	}
-	return strings.Join(parts, " · ")
+	if len(segs) == 0 {
+		return
+	}
+	muted := mutedInkColor()
+	ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+		if !m.ResetTimeAbsolute {
+			renderResetIcon(8.5, muted)
+		}
+		for i, seg := range segs {
+			if i > 0 {
+				ui.Text("·").Style(s.FontSize(8.8), s.TextColor(muted))
+			}
+			ui.Text(seg.prefix + seg.val).Style(
+				s.FontSize(8.8),
+				s.FontFeatures("tnum"),
+				s.SingleLine(true),
+				s.TextColor(muted),
+			)
+		}
+	})
 }
 
 func renderRingsCards(m RenderModel, cb uiCallbacks) {
@@ -1019,141 +1156,152 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 			cardTotal := len(m.Accounts)
 			pin := a.StableKey()
 			expanded := m.ExpandedPin != "" && m.ExpandedPin == pin
+			staleStr := a.StaleTimestamp()
+			stale := staleStr != ""
+			displayName := a.CompactDisplayTitle()
 
-			ui.Column().Style(cardSurfaceStyle(a, m, expanded)...).ContextMenu(func(menu *ui.Menu) {
+			ui.Column().Style(cardSurfaceStyle(m, expanded)...).ContextMenu(func(menu *ui.Menu) {
 				buildAccountCardMenu(menu, m, cb, a, cardIdx, cardTotal)
 			}).Children(func() {
 				wins := PrimaryWindows(a, 4)
 				urgentW, urgentPace, hasUrgent := MostUrgentWindow(a, m.Now, m.WarnThresholdPct)
 
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-					// Left column: clickable title + meta + reset line + pace verdict
-					ui.Column().Style(s.Grow(1), s.Gap(2.5)).OnClick(func() {
+					// Left column: clickable title + reset line + conditional pace verdict (only on hot/warning/surplus)
+					leftCol := ui.Column().Style(s.Grow(1), s.Gap(2)).OnClick(func() {
 						if cb.OnToggleExpand != nil {
 							cb.OnToggleExpand(pin)
 						}
 					}).Children(func() {
-						ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
-							renderActiveAccentEdge(a, m)
-							providerIconElement(m, a, 15, 6)
-							ui.Text(a.DisplayTitle()).Style(
-								s.FontSize(11.5),
-								s.FontWeight(s.Semibold),
-								s.SingleLine(true),
-								s.TextColor(s.LightDark(s.RGB(18, 22, 30), s.RGB(244, 247, 255))),
-							)
-							if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, a.DisplayTitle()) {
-								ui.Text(plan).Style(
-									s.FontSize(8.5),
+						ui.Row().Style(s.Align(s.Center), s.Gap(0)).Children(func() {
+							renderActiveGutter(a, m, 12)
+							ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+								providerIconElement(m, a, 15, 6)
+								ui.Text(displayName).Style(
+									s.FontSize(11.5),
+									s.FontWeight(s.Semibold),
 									s.SingleLine(true),
-									s.NoShrink(true),
-									s.Padding(1, 4.5),
-									s.Radius(4),
-									s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.09))),
-									s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.62), s.RGBA(212, 222, 242, 0.68))),
+									s.TextColor(primaryInkColor()),
 								)
-							}
-							renderResetsBadge(a, m.Now, m.Lang)
-							chev := "›"
-							if expanded {
-								chev = "▾"
-							}
-							ui.Text(chev).Style(
-								s.FontSize(9.5),
-								s.NoShrink(true),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.36), s.RGBA(200, 214, 238, 0.40))),
-							)
+								if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, displayName) {
+									ui.Text(plan).Style(
+										s.FontSize(8.2),
+										s.SingleLine(true),
+										s.NoShrink(true),
+										s.Padding(0.5, 4.5),
+										s.Radius(4),
+										s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.07))),
+										s.TextColor(secondaryInkColor()),
+									)
+								}
+								renderResetsBadge(a, m.Now, m.Lang)
+							})
 						})
 
-						if sub := AccountSubtitle(a, m.Accounts); sub != "" {
-							ui.Text(sub).Style(
-								s.FontSize(9),
-								s.SingleLine(true),
-								s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.54), s.RGBA(198, 210, 232, 0.58))),
-							)
-						}
-
-						switch {
-						case strings.TrimSpace(a.Error) != "":
-							ui.Text(tr(m.Lang, "无法读取额度 · 未知", "Could not read · Unknown")).Style(
-								s.FontSize(9.5),
-								s.TextColor(s.LightDark(s.RGB(152, 86, 12), s.RGB(255, 186, 92))),
-							)
-						case len(wins) == 0 && a.Kind == "balance":
-							if len(a.BalanceSplit) > 0 && strings.TrimSpace(a.BalanceSplit[0].Label) != "" {
-								ui.Text(a.BalanceSplit[0].Label).Style(
-									s.FontSize(9.5),
+						ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 0, 0, 6)).Children(func() {
+							if sub := AccountSubtitle(a, m.Accounts); sub != "" {
+								ui.Text(sub).Style(
+									s.FontSize(8.8),
 									s.SingleLine(true),
-									s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.58), s.RGBA(200, 212, 232, 0.60))),
+									s.TextColor(mutedInkColor()),
 								)
 							}
-						default:
-							if m.ShowResetCountdown {
-								if rl := formatMergedResetLine(wins, m); rl != "" {
-									ui.Text(rl).Style(
-										s.FontSize(9),
-										s.FontFeatures("tnum"),
-										s.SingleLine(true),
-										s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.60), s.RGBA(202, 214, 236, 0.64))),
-									)
-								}
-							}
-							if hasUrgent && m.ShowPaceMarks && urgentPace.HasPace {
-								if summary := FormatPaceSummary(urgentPace, m.Lang); summary != "" {
-									ui.Text(summary).Style(
-										s.FontSize(9),
-										s.FontWeight(s.Medium),
-										s.SingleLine(true),
-										s.TextColor(quotaSmartColor(urgentW, urgentPace, m.WarnThresholdPct, true)),
-									)
-								}
-							} else if stale := a.StaleTimestamp(); stale != "" {
-								ui.Text(tr(m.Lang, "旧数据 · ", "Stale · ") + FormatAgeShort(stale, m.Now, m.Lang)).Style(
-									s.FontSize(9),
-									s.SingleLine(true),
-									s.TextColor(s.LightDark(s.RGB(152, 86, 12), s.RGB(255, 198, 90))),
-								)
-							}
-						}
-					})
 
-					// Right side: crisp circular rings (or balance readout)
-					if a.Error == "" {
-						if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" && len(wins) == 0 {
-							ui.Text(a.Balance).Style(
-								s.FontSize(13),
-								s.FontWeight(s.Bold),
-								s.FontFeatures("tnum"),
-								s.NoShrink(true),
-								s.TextColor(balanceValueColor(a.Balance)),
-							)
-						} else if len(wins) > 0 {
-							ringSize := float32(40)
-							if len(wins) >= 4 {
-								ringSize = 35
-							}
-							ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
-								for _, w := range wins {
-									winItem := w
-									if winItem.Text {
-										continue
+							switch {
+							case strings.TrimSpace(a.Error) != "":
+								ui.Text(tr(m.Lang, "无法读取额度 · 未知", "Could not read · Unknown")).Style(
+									s.FontSize(9.2),
+									s.TextColor(mutedInkColor()),
+								)
+							case len(wins) == 0 && a.Kind == "balance":
+								if len(a.BalanceSplit) > 0 && strings.TrimSpace(a.BalanceSplit[0].Label) != "" {
+									ui.Text(a.BalanceSplit[0].Label).Style(
+										s.FontSize(9.2),
+										s.SingleLine(true),
+										s.TextColor(mutedInkColor()),
+									)
+								}
+							default:
+								if m.ShowResetCountdown {
+									renderMergedResetLine(wins, m)
+								}
+								if stale {
+									ui.Text(tr(m.Lang, "旧数据 · ", "Stale · ") + FormatAgeShort(staleStr, m.Now, m.Lang)).Style(
+										s.FontSize(8.8),
+										s.SingleLine(true),
+										s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
+									)
+								} else if showsCollapsedRingVerdict(urgentPace, m.ShowPaceMarks, stale) {
+									if summary := FormatPaceVerdictCompact(urgentPace, m.Lang); summary != "" {
+										ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+											if urgentPace.Zone == PaceHot {
+												renderHourglassIcon(8.5, paceAccentColor(urgentPace.Zone))
+											}
+											ui.Text(summary).Style(
+												s.FontSize(8.8),
+												s.FontWeight(s.Medium),
+												s.SingleLine(true),
+												s.TextColor(paceAccentColor(urgentPace.Zone)),
+											)
+										})
 									}
-									pace := ComputePace(winItem, m.Now, m.WarnThresholdPct)
-									renderQuotaRing(winItem, pace, m, ringSize)
 								}
-							})
-						}
+							}
+						})
+					})
+					if a.DisplayTitle() != displayName {
+						leftCol.Tooltip(a.DisplayTitle())
 					}
+
+					// Right side: crisp 2.8px circular rings (or calm balance readout) + aligned disclosure chevron
+					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.NoShrink(true)).OnClick(func() {
+						if cb.OnToggleExpand != nil {
+							cb.OnToggleExpand(pin)
+						}
+					}).Children(func() {
+						if a.Error == "" {
+							if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" && len(wins) == 0 {
+								balCol := balanceValueColor(a.Balance)
+								if stale {
+									balCol = mutedInkColor()
+								}
+								ui.Text(a.Balance).Style(
+									s.FontSize(12.5),
+									s.FontWeight(s.Semibold),
+									s.FontFeatures("tnum"),
+									s.NoShrink(true),
+									s.TextColor(balCol),
+								)
+							} else if len(wins) > 0 {
+								ringSize := float32(39)
+								if len(wins) >= 4 {
+									ringSize = 35
+								}
+								ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+									for _, w := range wins {
+										winItem := w
+										if winItem.Text {
+											continue
+										}
+										pace := ComputePace(winItem, m.Now, m.WarnThresholdPct)
+										renderQuotaRing(a.Provider, winItem, pace, m, stale, ringSize)
+									}
+								})
+							}
+						}
+						renderChevronIcon(8.5, expanded, mutedInkColor())
+					})
 				})
 
-				// Compact inline burn-down sparkline when collapsed (matches Magpie native tray panel)
 				if !expanded && m.ShowSparkline && hasUrgent && urgentPace.HasPace {
 					hist := m.History[HistoryKey(pin, urgentW.Name)]
-					renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, 22)
+					ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 0, 6)).Children(func() {
+						renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, stale, 18)
+					})
 				}
 
 				if expanded {
-					renderAccountDetailDrawer(a, m, cb)
+					renderAccountDetailDrawer(a, m, stale)
 				}
 			})
 		}
@@ -1161,26 +1309,38 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 }
 
 func renderNumbersList(m RenderModel, cb uiCallbacks) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+	dividerCol := s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.05))
+	ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
 		for idx, acct := range m.Accounts {
 			a := acct
 			rowIdx := idx
 			rowTotal := len(m.Accounts)
 			pin := a.StableKey()
 			expanded := m.ExpandedPin != "" && m.ExpandedPin == pin
+			stale := a.StaleTimestamp() != ""
+			displayName := a.CompactDisplayTitle()
+
+			prevExpanded := idx > 0 && m.ExpandedPin != "" && m.Accounts[idx-1].StableKey() == m.ExpandedPin
+			if idx > 0 && !expanded && !prevExpanded {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Px(1)), s.Background(dividerCol))
+			}
 
 			rowBg := s.Transparent
+			rowBorder := s.Transparent
 			if expanded {
-				rowBg = s.LightDark(s.RGBA(255, 255, 255, 0.56), s.RGBA(255, 255, 255, 0.08))
+				rowBg = s.LightDark(s.RGBA(255, 255, 255, 0.90), s.RGBA(255, 255, 255, 0.072))
+				rowBorder = s.LightDark(s.RGBA(15, 23, 42, 0.08), s.RGBA(255, 255, 255, 0.10))
 			}
 
 			ui.Column().Style(
 				s.Width(s.Fill),
-				s.Radius(6),
-				s.Padding(3, 5),
+				s.Radius(7),
+				s.Padding(4.5, 6, 4.5, 2),
 				s.Gap(4),
 				s.Background(rowBg),
-				s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.06)))),
+				s.BorderWidth(1),
+				s.BorderColor(rowBorder),
+				s.Hover(s.Background(s.LightDark(s.RGBA(15, 23, 42, 0.04), s.RGBA(255, 255, 255, 0.055)))),
 			).ContextMenu(func(menu *ui.Menu) {
 				buildAccountCardMenu(menu, m, cb, a, rowIdx, rowTotal)
 			}).Children(func() {
@@ -1190,57 +1350,61 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 					s.Justify(s.SpaceBetween),
 					s.Gap(6),
 				).Children(func() {
-					// Left clickable account label (toggles detail drawer)
-					ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Grow(1)).OnClick(func() {
+					labelRow := ui.Row().Style(s.Align(s.Center), s.Gap(0), s.Grow(1)).OnClick(func() {
 						if cb.OnToggleExpand != nil {
 							cb.OnToggleExpand(pin)
 						}
 					}).Children(func() {
-						renderActiveAccentEdge(a, m)
-						providerIconElement(m, a, 14, 5)
-						ui.Text(a.DisplayTitle()).Style(
-							s.FontSize(11),
-							s.FontWeight(s.Medium),
-							s.SingleLine(true),
-							s.TextColor(s.LightDark(s.RGB(20, 24, 32), s.RGB(238, 242, 252))),
-						)
+						renderActiveGutter(a, m, 11)
+						ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Grow(1)).Children(func() {
+							providerIconElement(m, a, 14, 5)
+							ui.Text(displayName).Style(
+								s.FontSize(11),
+								s.FontWeight(s.Medium),
+								s.SingleLine(true),
+								s.TextColor(primaryInkColor()),
+							)
+						})
 					})
+					if a.DisplayTitle() != displayName {
+						labelRow.Tooltip(a.DisplayTitle())
+					}
 
-					// Right micro-dashboard cells
 					ui.Row().Style(s.Align(s.Center), s.Gap(7), s.NoShrink(true)).Children(func() {
 						if strings.TrimSpace(a.Error) != "" {
 							ui.Text(tr(m.Lang, "未知", "Unknown")).Style(
 								s.FontSize(10),
-								s.FontWeight(s.Semibold),
-								s.TextColor(s.LightDark(s.RGB(168, 96, 20), s.RGB(255, 190, 82))),
+								s.FontWeight(s.Medium),
+								s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 							)
 							return
 						}
-						if a.StaleTimestamp() != "" {
+						if stale {
 							ui.Text(tr(m.Lang, "旧", "Stale")).Style(
 								s.FontSize(8),
-								s.FontWeight(s.Semibold),
+								s.FontWeight(s.Medium),
 								s.Padding(0, 3.5),
 								s.Radius(3),
-								s.Background(s.LightDark(s.RGBA(206, 128, 0, 0.12), s.RGBA(255, 190, 64, 0.16))),
-								s.TextColor(s.LightDark(s.RGB(152, 86, 12), s.RGB(255, 198, 90))),
+								s.Background(s.LightDark(s.RGBA(188, 114, 16, 0.10), s.RGBA(236, 178, 72, 0.13))),
+								s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 							)
 						}
 						if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
+							balCol := balanceValueColor(a.Balance)
+							if stale {
+								balCol = mutedInkColor()
+							}
 							ui.Text(a.Balance).Style(
 								s.FontSize(11),
 								s.FontWeight(s.Semibold),
 								s.FontFeatures("tnum"),
-								s.TextColor(balanceValueColor(a.Balance)),
+								s.TextColor(balCol),
 							)
 							return
 						}
 						wins := PrimaryWindows(a, 3)
 						if len(wins) == 0 {
-							ui.Text("—").Style(
-								s.FontSize(11),
-								s.TextColor(s.LightDark(s.RGBA(20, 24, 32, 0.58), s.RGBA(200, 212, 232, 0.56))),
-							)
+							ui.Text("—").Style(s.FontSize(11), s.TextColor(mutedInkColor()))
 							return
 						}
 						for _, w := range wins {
@@ -1253,23 +1417,24 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 									s.TextAlign(s.Center),
 									s.FontSize(10.5),
 									s.FontWeight(s.Semibold),
-									s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.54), s.RGBA(198, 210, 232, 0.58))),
+									s.TextColor(mutedInkColor()),
 								)
 							case winItem.Unlimited:
 								ui.Text("∞").Style(
 									s.FontSize(11.5),
 									s.FontWeight(s.Bold),
-									s.TextColor(s.LightDark(s.RGB(8, 128, 76), s.RGB(52, 224, 148))),
+									s.TextColor(secondaryInkColor()),
 								)
 							case winItem.Text:
 								if strings.TrimSpace(winItem.Display) != "" {
 									ui.Text(winItem.Display).Style(
 										s.FontSize(9.5),
-										s.TextColor(s.LightDark(s.RGB(36, 40, 50), s.RGB(216, 226, 242))),
+										s.TextColor(secondaryInkColor()),
 									)
 								}
 							default:
-								col := quotaSmartColor(winItem, pace, m.WarnThresholdPct, m.ShowPaceMarks)
+								barCol := quotaVisualColor(a.Provider, winItem, m.WarnThresholdPct, m.BarColorMode, stale)
+								numCol := quotaNumberColor(winItem, m.WarnThresholdPct, stale)
 								pct := winItem.ClampedRemaining()
 								if m.PercentMode == "used" {
 									pct = winItem.ClampedUsed()
@@ -1280,20 +1445,31 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 								}
 								ui.Column().Style(s.Width(s.Px(44)), s.Align(s.Center), s.Gap(1.5), s.NoShrink(true)).Children(func() {
 									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(2)).Children(func() {
-										ui.Text(MicroWindowLabel(winItem.Name, m.Lang)).Style(
-											s.FontSize(7.5),
-											s.SingleLine(true),
-											s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.50), s.RGBA(196, 210, 234, 0.54))),
-										)
+										ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+											ui.Text(MicroWindowLabel(winItem.Name, m.Lang)).Style(
+												s.FontSize(7.5),
+												s.SingleLine(true),
+												s.TextColor(mutedInkColor()),
+											)
+											if !stale && m.ShowPaceMarks && pace.HasPace && (pace.Zone == PaceHot || pace.Zone == PaceSurplus) {
+												ui.Box().Style(
+													s.Width(s.Px(3.5)),
+													s.Height(s.Px(3.5)),
+													s.Radius(2),
+													s.NoShrink(true),
+													s.Background(paceTickColor(pace.Zone)),
+												)
+											}
+										})
 										ui.Text(txt).Style(
 											s.FontSize(10),
-											s.FontWeight(s.Bold),
+											s.FontWeight(s.Semibold),
 											s.FontFeatures("tnum"),
 											s.SingleLine(true),
-											s.TextColor(col),
+											s.TextColor(numCol),
 										)
 									})
-									renderPaceBar(pct, col, pace, m.PercentMode, m.ShowPaceMarks, 2.2, s.Width(s.Fill))
+									renderPaceBar(pct, barCol, pace, m.PercentMode, m.ShowPaceMarks, stale, 2.2, s.Width(s.Fill))
 								})
 							}
 						}
@@ -1301,55 +1477,110 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 				})
 
 				if expanded {
-					renderAccountDetailDrawer(a, m, cb)
+					renderAccountDetailDrawer(a, m, stale)
 				}
 			})
 		}
 	})
 }
 
-// renderAccountDetailDrawer renders the progressive-disclosure inline detail drawer
-// (burn-down chart, routed cost/tokens summary, secondary/aside windows, and account metadata).
-func renderAccountDetailDrawer(a AccountQuota, m RenderModel, cb uiCallbacks) {
-	dividerCol := s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(255, 255, 255, 0.10))
-	mutedCol := s.LightDark(s.RGBA(20, 24, 34, 0.62), s.RGBA(202, 214, 236, 0.66))
-	valCol := s.LightDark(s.RGB(24, 28, 38), s.RGB(232, 238, 250))
+// renderAccountDetailDrawer implements the CodexBar-inspired progressive-disclosure drawer:
+//   - full title (when compact title stripped a parenthetical suffix) & short error reason
+//   - 2-column primary window header (left objective fact, right pace verdict) + burn-down chart
+//   - monthly daily budget target when applicable
+//   - routed cost/tokens summary, secondary/aside windows, and metadata footer.
+func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
+	dividerCol := s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(255, 255, 255, 0.08))
+	secCol := secondaryInkColor()
+	valCol := primaryInkColor()
 
-	ui.Column().Style(
-		s.Width(s.Fill),
-		s.Gap(5),
-		s.Padding(6, 2, 1, 2),
-		s.BorderWidth(1, 0, 0, 0),
-		s.BorderColor(dividerCol),
-	).Children(func() {
-		// 1. Burn-down pace chart for the most urgent paced window
+	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 0, 6)).Children(func() {
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Gap(4.5),
+			s.Padding(7, 0, 1, 0),
+			s.BorderWidth(1, 0, 0, 0),
+			s.BorderColor(dividerCol),
+		).Children(func() {
+		if full := a.DisplayTitle(); full != a.CompactDisplayTitle() {
+			ui.Text(full).Style(
+				s.FontSize(9),
+				s.FontWeight(s.Medium),
+				s.SingleLine(true),
+				s.TextColor(secCol),
+			)
+		}
+
+		if errReason := a.ShortErrorReason(m.Lang); errReason != "" {
+			ui.Text(errReason).Style(
+				s.FontSize(8.8),
+				s.SingleLine(true),
+				s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
+			)
+		}
+
+		// 1. Primary window: CodexBar left-fact / right-verdict header + burn-down curve
 		if urgentW, urgentPace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && urgentPace.HasPace {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-					ui.Text(ShortWindowLabel(urgentW.Name, m.Lang) + " · " + tr(m.Lang, "消耗步调", "Burn pace")).Style(
-						s.FontSize(9),
-						s.FontWeight(s.Medium),
-						s.TextColor(mutedCol),
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2.5)).Children(func() {
+				leftParts := []string{ShortWindowLabel(urgentW.Name, m.Lang)}
+				if m.PercentMode == "used" {
+					leftParts = append(leftParts, fmt.Sprintf(tr(m.Lang, "已用 %.0f%%", "%.0f%% used"), urgentW.ClampedUsed()))
+				} else {
+					leftParts = append(leftParts, fmt.Sprintf(tr(m.Lang, "剩 %.0f%%", "%.0f%% left"), urgentW.ClampedRemaining()))
+				}
+				if abs := FormatResetAbsolute(urgentW.ResetsAt, m.Now, m.Lang); abs != "" {
+					leftParts = append(leftParts, tr(m.Lang, "重置 ", "↻ ")+abs)
+				}
+
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+					ui.Text(strings.Join(leftParts, " · ")).Style(
+						s.FontSize(8.8),
+						s.FontFeatures("tnum"),
+						s.SingleLine(true),
+						s.TextColor(secCol),
 					)
-					if sum := FormatPaceSummary(urgentPace, m.Lang); sum != "" {
-						ui.Text(sum).Style(
-							s.FontSize(9),
+					if verdict := FormatPaceVerdictCompact(urgentPace, m.Lang); verdict != "" {
+						vCol := secCol
+						if !stale && (urgentPace.Zone == PaceHot || urgentPace.Zone == PaceWarning || urgentPace.Zone == PaceSurplus) {
+							vCol = paceAccentColor(urgentPace.Zone)
+						}
+						ui.Text(verdict).Style(
+							s.FontSize(8.8),
 							s.FontWeight(s.Medium),
-							s.TextColor(quotaSmartColor(urgentW, urgentPace, m.WarnThresholdPct, true)),
+							s.FontFeatures("tnum"),
+							s.SingleLine(true),
+							s.TextColor(vCol),
 						)
 					}
 				})
 				hist := m.History[HistoryKey(a.StableKey(), urgentW.Name)]
-				renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, 36)
+				renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, stale, 30)
 			})
 		}
 
-		// 2. Routed usage / estimated cost from holds or spend
+		// 2. CodexBar-style Monthly Daily Target
+		if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text(ShortWindowLabel(mw.Name, m.Lang) + tr(m.Lang, " · 日均预算", " · Daily target")).Style(
+					s.FontSize(8.8),
+					s.TextColor(secCol),
+				)
+				ui.Text(tr(m.Lang,
+					fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
+					fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
+					s.FontSize(8.8),
+					s.FontFeatures("tnum"),
+					s.TextColor(valCol),
+				)
+			})
+		}
+
+		// 3. Routed usage / estimated cost from holds or spend
 		if costLine := FormatAccountCostSummary(a, m.Lang); costLine != "" {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(9), s.TextColor(mutedCol))
+				ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(8.8), s.TextColor(secCol))
 				ui.Text(costLine).Style(
-					s.FontSize(9),
+					s.FontSize(8.8),
 					s.FontFeatures("tnum"),
 					s.SingleLine(true),
 					s.TextColor(valCol),
@@ -1357,7 +1588,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, cb uiCallbacks) {
 			})
 		}
 
-		// 3. Secondary / aside windows (e.g. Cursor Grok Bot, Free usage +$70.74, WorkBuddy credit breakdown)
+		// 4. Secondary / aside windows
 		sec := SecondaryWindows(a, primaryLimitForStyle(m.Style))
 		if len(sec) > 0 {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
@@ -1365,21 +1596,17 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, cb uiCallbacks) {
 					item := sw
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
 						ui.Text(ShortWindowLabel(item.Name, m.Lang)).Style(
-							s.FontSize(9),
+							s.FontSize(8.8),
 							s.SingleLine(true),
-							s.TextColor(mutedCol),
+							s.TextColor(secCol),
 						)
 						switch {
 						case item.Text && strings.TrimSpace(item.Display) != "":
-							ui.Text(item.Display).Style(s.FontSize(9), s.FontWeight(s.Medium), s.TextColor(valCol))
+							ui.Text(item.Display).Style(s.FontSize(8.8), s.FontWeight(s.Medium), s.TextColor(valCol))
 						case item.Unlimited:
-							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(
-								s.FontSize(9),
-								s.TextColor(s.LightDark(s.RGB(8, 128, 76), s.RGB(52, 224, 148))),
-							)
+							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(8.8), s.TextColor(secCol))
 						default:
-							pace := ComputePace(item, m.Now, m.WarnThresholdPct)
-							col := quotaSmartColor(item, pace, m.WarnThresholdPct, m.ShowPaceMarks)
+							numCol := quotaNumberColor(item, m.WarnThresholdPct, stale)
 							pct := item.ClampedRemaining()
 							if m.PercentMode == "used" {
 								pct = item.ClampedUsed()
@@ -1388,14 +1615,14 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, cb uiCallbacks) {
 							if strings.TrimSpace(item.Display) != "" {
 								right = item.Display + " (" + right + ")"
 							}
-							if rs := FormatResetCountdown(item.ResetsAt, m.Now, m.Lang); rs != "" {
+							if rs := FormatResetCountdownText(item.ResetsAt, m.Now, m.Lang); rs != "" {
 								right += " · " + rs
 							}
 							ui.Text(right).Style(
-								s.FontSize(9),
+								s.FontSize(8.8),
 								s.FontFeatures("tnum"),
 								s.SingleLine(true),
-								s.TextColor(col),
+								s.TextColor(numCol),
 							)
 						}
 					})
@@ -1403,7 +1630,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, cb uiCallbacks) {
 			})
 		}
 
-		// 4. Metadata footer: masked account, last served, sign-in expiry, reset card expiry
+		// 5. Metadata footer
 		var metaParts []string
 		if masked := MaskIdentifier(a.User); masked != "" {
 			metaParts = append(metaParts, masked)
@@ -1423,11 +1650,12 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, cb uiCallbacks) {
 		}
 		if len(metaParts) > 0 {
 			ui.Text(strings.Join(metaParts, " · ")).Style(
-				s.FontSize(8.5),
+				s.FontSize(8.4),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
-				s.TextColor(mutedCol),
+				s.TextColor(mutedInkColor()),
 			)
 		}
+		})
 	})
 }
