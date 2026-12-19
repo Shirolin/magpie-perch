@@ -24,7 +24,7 @@
     knownAccounts: [],
   };
 
-  const HUD_STYLES = ["glass", "rings", "numbers"];
+  const HUD_STYLES = ["glass", "rings", "numbers", "tabs"];
   const BAR_COLOR_MODES = ["status", "provider"];
   const POSITION_PRESETS = ["free", "top-right", "top-left", "bottom-right", "bottom-left"];
   const ALERT_MODES = ["off", "follow", "warn", "critical"];
@@ -127,7 +127,7 @@
 
   function normalize(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
-    const style = HUD_STYLES.includes(src.style) ? src.style : src.style === "minimal" ? "numbers" : "glass";
+    const style = HUD_STYLES.includes(src.style) ? src.style : src.style === "minimal" ? "numbers" : src.style === "tab" || src.style === "codex" ? "tabs" : "glass";
     const barColorMode = BAR_COLOR_MODES.includes(src.barColorMode) ? src.barColorMode : src.barColorMode === "brand" ? "provider" : "status";
     let opacity = Number(src.opacity);
     if (!Number.isFinite(opacity) || opacity <= 0) opacity = DEFAULTS.opacity;

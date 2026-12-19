@@ -11,7 +11,7 @@ import (
 
 // Config holds declarative preferences written by the Magpie plugin shell/settings page.
 type Config struct {
-	Style              string                  `json:"style"`              // "glass" | "rings" | "numbers"
+	Style              string                  `json:"style"`              // "glass" | "rings" | "numbers" | "tabs"
 	Opacity            float64                 `json:"opacity"`            // 0.30..1.00 (controls glass tint/veil)
 	RefreshIntervalSec int                     `json:"refreshIntervalSec"` // 0 = follow Magpie trayUsageEvery; else 10..300
 	WarnThresholdPct   int                     `json:"warnThresholdPct"`   // 50..99, default 80
@@ -63,8 +63,19 @@ func normalizeStyleName(raw string) string {
 		return "numbers"
 	case "rings", "ring":
 		return "rings"
+	case "tabs", "tab", "codex":
+		return "tabs"
 	default:
 		return "glass"
+	}
+}
+
+func isHudStyle(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "glass", "rings", "ring", "numbers", "minimal", "tabs", "tab", "codex":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -178,6 +189,7 @@ type WindowState struct {
 	PercentOverride   string   `json:"percentOverride,omitempty"`
 	OpacityOverride   *float64 `json:"opacityOverride,omitempty"`
 	OverrideAt        int64    `json:"overrideAt,omitempty"`
+	FocusedPin        string   `json:"focusedPin,omitempty"`
 }
 
 // Rect2D is a lightweight platform-independent screen rectangle for multi-monitor clamping.

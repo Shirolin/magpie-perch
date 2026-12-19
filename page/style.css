@@ -372,6 +372,36 @@ h2 {
 :root[data-theme="light"] .c-warn { color: #ac660c; }
 :root[data-theme="light"] .c-err { color: #cc363a; }
 
+.mp-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.mp-tab {
+  flex: 1;
+  text-align: center;
+  font-size: 9px;
+  padding: 3px 0;
+  border-radius: 5px;
+  color: rgba(236, 240, 248, 0.48);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mp-tab.active {
+  color: #ecf0f8;
+  background: rgba(74, 196, 154, 0.22);
+}
+
+:root[data-theme="light"] .mp-tab {
+  color: rgba(24, 28, 36, 0.46);
+  background: rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .mp-tab.active {
+  color: #181c24;
+  background: rgba(28, 140, 104, 0.16);
+}
+
 .style-meta {
   display: flex;
   flex-direction: column;

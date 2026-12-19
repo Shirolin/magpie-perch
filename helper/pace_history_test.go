@@ -259,7 +259,7 @@ func TestComputeWindowSizeAllStylesAndExpanded(t *testing.T) {
 		},
 	}}
 
-	for _, style := range []string{"glass", "rings", "numbers"} {
+	for _, style := range []string{"glass", "rings", "numbers", "tabs"} {
 		base := RenderModel{
 			Style:         style,
 			ShowHeader:    true,
@@ -273,12 +273,50 @@ func TestComputeWindowSizeAllStylesAndExpanded(t *testing.T) {
 		if w1 < 240 || h1 < 60 {
 			t.Fatalf("style %s collapsed size too small: %dx%d", style, w1, h1)
 		}
+		if style == "tabs" {
+			if w1 != tabsWindowWidth {
+				t.Fatalf("tabs width want %d, got %d", tabsWindowWidth, w1)
+			}
+			bal := base
+			bal.Accounts = []AccountQuota{{
+				Provider: "openrouter",
+				Name:     "OpenRouter",
+				Pin:      "openrouter/1",
+				Kind:     "balance",
+				Balance:  "$12.40",
+				Windows: []QuotaWindow{{
+					Name: "Free models", Aside: true, Remaining: 100, Used: 0,
+					ResetsAt: now.Add(3 * time.Hour).Format(time.RFC3339),
+				}},
+			}}
+			_, hBal := ComputeWindowSize(bal)
+			if hBal >= h1 {
+				t.Fatalf("tabs balance card should be shorter than a 2-window card: bal=%d sub=%d", hBal, h1)
+			}
+			continue
+		}
 		exp := base
 		exp.ExpandedPin = "codex/1"
 		w2, h2 := ComputeWindowSize(exp)
 		if w2 != w1 || h2 <= h1 {
 			t.Fatalf("style %s expanded should grow height: base=%dx%d exp=%dx%d", style, w1, h1, w2, h2)
 		}
+	}
+}
+
+func TestResolveSelectedAccountPrefersPinThenLast(t *testing.T) {
+	accts := []AccountQuota{
+		{Provider: "codex", Name: "ChatGPT", Pin: "codex/1"},
+		{Provider: "cursor", Name: "Cursor", Pin: "cursor/1", Last: true},
+	}
+	if a, pin := ResolveSelectedAccount(accts, "codex/1"); pin != "codex/1" || a.Name != "ChatGPT" {
+		t.Fatalf("explicit pin should win: %+v %q", a, pin)
+	}
+	if _, pin := ResolveSelectedAccount(accts, "missing"); pin != "cursor/1" {
+		t.Fatalf("missing pin should fall back to last-routed, got %q", pin)
+	}
+	if _, pin := ResolveSelectedAccount(nil, "codex/1"); pin != "" {
+		t.Fatalf("empty accounts should yield empty pin, got %q", pin)
 	}
 }
 
@@ -328,6 +366,10 @@ func TestCompactTitleDailyTargetAndBarColorMode(t *testing.T) {
 	shortWin := QuotaWindow{Name: "5 hours", Used: 20, Remaining: 80, ResetsAt: now.Add(3 * time.Hour).Format(time.RFC3339)}
 	if _, _, ok := ComputeDailyTarget(shortWin, now); ok {
 		t.Fatal("5h window must not produce monthly daily target")
+	}
+
+	if got := normalizeStyleName("tabs"); got != "tabs" {
+		t.Fatalf("tabs style normalize mismatch: %q", got)
 	}
 
 	// 4. BarColorMode normalization & override precedence

@@ -20,6 +20,8 @@
     "Numbers": "极简微仪表",
     "Ultra-compact single-row list with account names and high-contrast remaining percentages": "超紧凑单行列表，仅保留账号名与高对比剩余百分比",
     "Ultra-compact single-row list with micro window labels and 2px pace underlines": "超紧凑单行列表，自带微周期标与 2px 步调底线",
+    "Tabs": "单账号卡",
+    "CodexBar-style top tabs with one spacious account card at a time": "类似 CodexBar 的顶部账号 Tab，一次只展开一张更舒展的单账号卡",
     "Provider icons": "品牌图标",
     "Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons": "复用 Magpie 各服务商的官方图标（自动缓存给悬浮窗）；「字母」显示首字母徽标，「圆点」显示彩色圆点，「关闭」不显示图标",
     "Logo": "图标",

@@ -34,7 +34,7 @@
 ## The 10-second pitch
 
 - **Always visible, never steals focus**: `WS_EX_NOACTIVATE` window — clicking, dragging and the context menu never interrupt typing; hidden from the taskbar; position is remembered and clamped back on screen when monitors change.
-- **Two styles, live opacity**: Windows 11 system Acrylic cards with progress bars and reset countdowns (Glass), or an ultra-compact percentage list (Numbers). The opacity slider only tunes the background veil, keeping real-time system blur intact.
+- **Several styles, live opacity**: Windows 11 Acrylic cards with progress bars and reset countdowns (Glass), compact rings, an ultra-compact percentage list (Numbers), or CodexBar-style top tabs with one spacious account card. The opacity slider only tunes the background veil, keeping real-time system blur intact.
 - **Cache-only polling**: background polling requests **only** `GET /v1/magpie/quotas?kept=1`; only a manual **Refresh now** calls Magpie's refresh endpoint `POST /v1/magpie/quotas/refresh` (plus per-card refreshes for providers Magpie reads only when asked, such as agy-cli / agy-tui) and then reads the fresh snapshot.
 - **Honest states**: errors show “unknown” instead of faking 0%; stale data gets a “stale” pill; `$0.00` is neutral-colored; `text` / `balance` / `unlimited` / `credits` windows are rendered as they are.
 
@@ -42,7 +42,7 @@
 
 | Capability | What it does |
 | --- | --- |
-| Two styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Numbers**: one compact row per account (name + remaining percentages). |
+| Several styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Rings**: compact horizontal ring cards. **Numbers**: one compact row per account. **Tabs**: top account tabs with one spacious card at a time. |
 | Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
 | System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, an account visibility & order submenu, and quit. |
 | Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), account visibility & order (right-click a card to hide that account or move it up/down), lock position, hide to tray, quit. |
@@ -123,7 +123,7 @@ Update the plugin with `magpie plugin update`.
 | Hide to tray | Hides the window; restore via the tray menu |
 | Quit | Ends this helper process (it restarts next time the plugin is enabled) |
 
-**Tray menu**: show/hide window, refresh now, switch style (Glass / Numbers), an account visibility & order submenu, quit.
+**Tray menu**: show/hide window, refresh now, switch style (Glass / Rings / Numbers / Tabs), an account visibility & order submenu, quit.
 
 > Manually hiding/showing/reordering from the HUD or tray while “Follow Magpie” is on first snapshots the currently displayed layout, turns follow off, and then applies the change — no accounts unexpectedly appear or vanish. Turning “Follow Magpie tray panel” off also takes a snapshot first.
 
@@ -131,7 +131,7 @@ Update the plugin with `magpie plugin update`.
 
 | Option | Range / default | Description |
 | --- | --- | --- |
-| Style | Glass (default) / Numbers | Radio cards with live miniature previews |
+| Style | Glass (default) / Rings / Numbers / Tabs | Radio cards with live miniature previews |
 | Provider icons | Logo (default) / Letter / Dot / Off | Reuses each provider’s official Magpie logo (cached for the HUD); Letter shows a first-letter badge, Dot shows a colored dot, Off hides icons |
 | Background opacity | 30%–100%, default 85% | Applies to the background veil in real time |
 | Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |

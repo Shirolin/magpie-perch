@@ -17,7 +17,7 @@ export interface KnownAccount {
   kind: string;
 }
 
-export type HudStyle = "glass" | "rings" | "numbers";
+export type HudStyle = "glass" | "rings" | "numbers" | "tabs";
 export type BarColorMode = "status" | "provider";
 export type PercentMode = "follow" | "remaining" | "used";
 export type PositionPreset = "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left";
@@ -29,7 +29,7 @@ export interface ProviderLogo {
   mono?: boolean;
 }
 
-export const HUD_STYLES: readonly HudStyle[] = ["glass", "rings", "numbers"];
+export const HUD_STYLES: readonly HudStyle[] = ["glass", "rings", "numbers", "tabs"];
 export const BAR_COLOR_MODES: readonly BarColorMode[] = ["status", "provider"];
 export const POSITION_PRESETS: readonly PositionPreset[] = [
   "free",
@@ -234,7 +234,9 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
       ? "numbers"
       : rawStyle === "rings" || rawStyle === "ring"
         ? "rings"
-        : "glass";
+        : rawStyle === "tabs" || rawStyle === "tab" || rawStyle === "codex"
+          ? "tabs"
+          : "glass";
   const rawBarColor = typeof options.barColorMode === "string" ? options.barColorMode.trim().toLowerCase() : "";
   const barColorMode: BarColorMode = rawBarColor === "provider" || rawBarColor === "brand" ? "provider" : "status";
 

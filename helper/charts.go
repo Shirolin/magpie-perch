@@ -352,55 +352,20 @@ func renderQuotaRing(provider string, w QuotaWindow, pace WindowPace, m RenderMo
 	})
 }
 
-// renderHourglassIcon draws a crisp monochrome vector hourglass replacing the colorful Windows emoji.
-func renderHourglassIcon(size float32, col s.Color) {
+func renderHUDIcon(size float32, d string, evenOdd bool, col s.Color) {
 	ui.Box().Style(s.Width(s.Px(size)), s.Height(s.Px(size)), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		pad := size * 0.14
-		left := r.X + pad
-		right := r.X + r.W - pad
-		top := r.Y + pad
-		bot := r.Y + r.H - pad
-		cx := r.X + r.W/2
-		cy := r.Y + r.H/2
-		sw := float32(1.1)
-
-		caps := (&ui.Path{}).
-			MoveTo(left, top).LineTo(right, top).
-			MoveTo(left, bot).LineTo(right, bot)
-		caps.Cap(ui.RoundCap)
-		p.StrokePath(caps, sw, col)
-
-		body := (&ui.Path{}).
-			MoveTo(left+sw*0.4, top).LineTo(cx, cy).LineTo(right-sw*0.4, top).
-			MoveTo(left+sw*0.4, bot).LineTo(cx, cy).LineTo(right-sw*0.4, bot)
-		body.Cap(ui.RoundCap)
-		p.StrokePath(body, sw*0.92, col)
+		p.FillPath(renderFluentIcon(r, d, evenOdd), col)
 	})
 }
 
-// renderResetIcon draws a crisp monochrome 270-degree circular reset arrow aligned with text baselines.
-func renderResetIcon(size float32, col s.Color) {
-	ui.Box().Style(s.Width(s.Px(size)), s.Height(s.Px(size)), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		cx := r.X + r.W/2
-		cy := r.Y + r.H/2
-		rad := min(r.W, r.H) * 0.36
-		sw := float32(1.05)
+// renderHourglassIcon draws the Fluent 12 regular hourglass, sized to the countdown text.
+func renderHourglassIcon(size float32, col s.Color) {
+	renderHUDIcon(size, fluentHourglass12, true, col)
+}
 
-		// Sweep clockwise from 12 o'clock (0.04) to 9 o'clock (0.78)
-		arc := buildClockwiseArcRangePath(cx, cy, rad, 0.06, 0.80, true)
-		if arc != nil {
-			p.StrokePath(arc, sw, col)
-		}
-		// Small arrowhead pointing toward 12 o'clock near start of arc
-		tipX := cx + rad*0.20
-		tipY := cy - rad*0.98
-		head := (&ui.Path{}).
-			MoveTo(tipX-size*0.20, tipY-size*0.04).
-			LineTo(tipX, tipY).
-			LineTo(tipX-size*0.05, tipY+size*0.21)
-		head.Cap(ui.RoundCap)
-		p.StrokePath(head, sw, col)
-	})
+// renderResetIcon draws the Fluent 12 regular clockwise arrow, sized to the countdown text.
+func renderResetIcon(size float32, col s.Color) {
+	renderHUDIcon(size, fluentRefresh12, false, col)
 }
 
 // renderChevronIcon draws a whisper-thin expand/collapse chevron.

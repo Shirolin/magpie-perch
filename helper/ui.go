@@ -14,6 +14,7 @@ const (
 	glassWindowWidth   = 328
 	ringsWindowWidth   = 358
 	numbersWindowWidth = 288
+	tabsWindowWidth    = 336
 	offlineWindowWidth = 272
 	maxWindowHeight    = 760
 	winCornerRadius    = 10
@@ -22,7 +23,7 @@ const (
 // RenderModel is an immutable UI snapshot fed into reactive signals so every change
 // re-renders cleanly on the main thread without partial-state races.
 type RenderModel struct {
-	Style              string // "glass" | "rings" | "numbers"
+	Style              string // "glass" | "rings" | "numbers" | "tabs"
 	BarColorMode       string // "status" | "provider"
 	Opacity            float64
 	WarnThresholdPct   int
@@ -37,6 +38,7 @@ type RenderModel struct {
 	PrioritySort       bool
 	ResetTimeAbsolute  bool
 	ExpandedPin        string
+	SelectedPin        string
 	Locked             bool
 	Connected          bool
 	Refreshing         bool
@@ -56,6 +58,41 @@ func primaryLimitForStyle(style string) int {
 		return 3
 	}
 	return 4
+}
+
+func tabsPerRow(n int) int {
+	if n <= 0 {
+		return 1
+	}
+	if n <= 4 {
+		return n
+	}
+	return 3
+}
+
+func selectedPinFor(accounts []AccountQuota, pin string) string {
+	_, key := ResolveSelectedAccount(accounts, pin)
+	return key
+}
+
+// ResolveSelectedAccount picks the focused tabs-mode account: remembered pin, else last-routed, else first visible.
+func ResolveSelectedAccount(accounts []AccountQuota, pin string) (AccountQuota, string) {
+	if len(accounts) == 0 {
+		return AccountQuota{}, ""
+	}
+	if pin != "" {
+		for _, a := range accounts {
+			if a.StableKey() == pin {
+				return a, pin
+			}
+		}
+	}
+	for _, a := range accounts {
+		if a.Last {
+			return a, a.StableKey()
+		}
+	}
+	return accounts[0], accounts[0].StableKey()
 }
 
 func showsCollapsedRingVerdict(pace WindowPace, showPace bool, stale bool) bool {
@@ -124,9 +161,27 @@ func ComputeWindowSize(m RenderModel) (int, int) {
 		width = numbersWindowWidth
 	case "rings":
 		width = ringsWindowWidth
+	case "tabs":
+		width = tabsWindowWidth
 	}
 	if len(m.Accounts) == 0 {
 		return width, 64 + headerH
+	}
+
+	if m.Style == "tabs" {
+		// Top pad 10 + bottom pad 10; header and tab strip sit above one spacious card.
+		h := 20 + headerH
+		n := len(m.Accounts)
+		per := tabsPerRow(n)
+		rows := (n + per - 1) / per
+		h += rows * 24
+		if rows > 1 {
+			h += (rows - 1) * 4
+		}
+		h += 8
+		a, _ := ResolveSelectedAccount(m.Accounts, m.SelectedPin)
+		h += tabsAccountCardHeight(a, m)
+		return tabsWindowWidth, clampInt(h, 96+headerH, maxWindowHeight)
 	}
 
 	if m.Style == "numbers" {
@@ -314,6 +369,7 @@ type uiCallbacks struct {
 	OnTogglePriority    func()
 	OnToggleResetTime   func()
 	OnToggleExpand      func(string)
+	OnSelectAccount     func(string)
 	OnToggleLock        func()
 	OnHide              func()
 	OnQuit              func()
@@ -402,6 +458,7 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 				{"glass", tr(m.Lang, "玻璃卡片（步调进度条）", "Glass (pace bars)")},
 				{"rings", tr(m.Lang, "紧凑圆环（Magpie 风格）", "Rings (Magpie style)")},
 				{"numbers", tr(m.Lang, "极简微仪表（超紧凑）", "Numbers (micro meters)")},
+				{"tabs", tr(m.Lang, "单账号卡（顶部 Tab）", "Tabs (single account)")},
 			}
 			for _, st := range styles {
 				item := st
@@ -505,6 +562,8 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 					renderNumbersList(m, cb)
 				case "rings":
 					renderRingsCards(m, cb)
+				case "tabs":
+					renderTabsView(m, cb)
 				default:
 					renderGlassCards(m, cb)
 				}
@@ -740,7 +799,7 @@ func renderResetsBadge(a AccountQuota, now time.Time, lang string) {
 		s.Radius(4),
 		s.Background(bg),
 	).Tooltip(tip).Children(func() {
-		renderResetIcon(9, fg)
+		renderResetIcon(11, fg)
 		ui.Text(fmt.Sprintf("%d", a.Resets.Total())).Style(
 			s.FontSize(8.5),
 			s.FontWeight(s.Semibold),
@@ -751,7 +810,7 @@ func renderResetsBadge(a AccountQuota, now time.Time, lang string) {
 	})
 }
 
-// renderWindowTimeSlot renders countdown / exact time / depletion ETA with crisp vector icons.
+// renderWindowTimeSlot renders countdown / exact time / depletion ETA with compact Fluent marks.
 func renderWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel, stale bool, onClick func()) {
 	muted := mutedInkColor()
 	iconKind := "reset" // "reset" | "hourglass" | "none"
@@ -798,7 +857,7 @@ func renderWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel, stale b
 	}
 
 	el := ui.Row().Style(
-		s.Width(s.Px(64)),
+		s.Width(s.Px(70)),
 		s.NoShrink(true),
 		s.Align(s.Center),
 		s.Justify(s.End),
@@ -812,9 +871,9 @@ func renderWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel, stale b
 		}
 	}).Children(func() {
 		if iconKind == "hourglass" {
-			renderHourglassIcon(9.5, col)
+			renderHourglassIcon(11, col)
 		} else if iconKind == "reset" {
-			renderResetIcon(9, col)
+			renderResetIcon(11, col)
 		}
 		ui.Text(text).Style(
 			s.TextAlign(s.End),
@@ -1146,7 +1205,7 @@ func renderMergedResetLine(wins []QuotaWindow, m RenderModel) {
 	muted := mutedInkColor()
 	ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 		if !m.ResetTimeAbsolute {
-			renderResetIcon(8.5, muted)
+			renderResetIcon(10.5, muted)
 		}
 		for i, seg := range segs {
 			if i > 0 {
@@ -1249,7 +1308,7 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 									if summary := FormatPaceVerdictCompact(urgentPace, m.Lang); summary != "" {
 										ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 											if urgentPace.Zone == PaceHot {
-												renderHourglassIcon(8.5, paceAccentColor(urgentPace.Zone))
+												renderHourglassIcon(11, paceAccentColor(urgentPace.Zone))
 											}
 											ui.Text(summary).Style(
 												s.FontSize(8.8),
@@ -1671,5 +1730,349 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 			)
 		}
 		})
+	})
+}
+
+func tabsWindowBlockHeight(w QuotaWindow) int {
+	if w.IsNotReadSinceReset() || w.Unlimited || w.Text {
+		return 32
+	}
+	return 48
+}
+
+func tabsAccountCardHeight(a AccountQuota, m RenderModel) int {
+	// Card chrome: 12px pad ×2 + 1px border ×2 + title/subtitle row.
+	h := 54
+	if strings.TrimSpace(a.Error) != "" {
+		return h + 22
+	}
+	wins := PrimaryWindows(a, 4)
+	for _, w := range wins {
+		h += 10 + tabsWindowBlockHeight(w)
+	}
+	if len(wins) > 0 && m.ShowSparkline {
+		if _, pace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && pace.HasPace {
+			h += 10 + 28 // gap + 28px burn-down chart
+		}
+	}
+	if _, _, _, ok := FindMonthlyDailyTarget(a, m.Now); ok {
+		h += 10 + 16
+	}
+	if FormatAccountCostSummary(a, m.Lang) != "" {
+		h += 10 + 16
+	}
+	sec := SecondaryWindows(a, primaryLimitForStyle(m.Style))
+	if len(sec) > 0 {
+		h += 10 + len(sec)*16
+		if len(sec) > 1 {
+			h += (len(sec) - 1) * 5
+		}
+	}
+	if hasAccountMetaLine(a, m.Now) {
+		h += 10 + 14
+	}
+	return h
+}
+
+func renderTabsView(m RenderModel, cb uiCallbacks) {
+	acct, selected := ResolveSelectedAccount(m.Accounts, m.SelectedPin)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		renderTabsStrip(m, cb, selected)
+		renderTabsAccountCard(acct, m, cb)
+	})
+}
+
+func renderTabsStrip(m RenderModel, cb uiCallbacks, selected string) {
+	n := len(m.Accounts)
+	per := tabsPerRow(n)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		for start := 0; start < n; start += per {
+			end := start + per
+			if end > n {
+				end = n
+			}
+			row := append([]AccountQuota(nil), m.Accounts[start:end]...)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				for _, raw := range row {
+					a := raw
+					pin := a.StableKey()
+					active := pin == selected
+					bg := s.LightDark(s.RGBA(15, 23, 42, 0.05), s.RGBA(255, 255, 255, 0.05))
+					fg := mutedInkColor()
+					if active {
+						bg = accentTintColor(m.Accent)
+						fg = primaryInkColor()
+					}
+					el := ui.Row().Style(
+						s.Grow(1),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+						s.Gap(4),
+						s.Padding(5, 6),
+						s.Radius(7),
+						s.Background(bg),
+						s.Hover(s.Background(s.LightDark(s.RGBA(15, 23, 42, 0.08), s.RGBA(255, 255, 255, 0.08)))),
+					).OnClick(func() {
+						if cb.OnSelectAccount != nil {
+							cb.OnSelectAccount(pin)
+						}
+					}).Children(func() {
+						providerIconElement(m, a, 13, 5)
+						ui.Text(a.CompactDisplayTitle()).Style(
+							s.FontSize(9.4),
+							s.FontWeight(s.Medium),
+							s.SingleLine(true),
+							s.TextColor(fg),
+						)
+					})
+					el.Tooltip(a.DisplayTitle())
+				}
+			})
+		}
+	})
+}
+
+func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
+	staleStr := a.StaleTimestamp()
+	stale := staleStr != ""
+	displayName := a.CompactDisplayTitle()
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Gap(10),
+		s.Padding(12, 12),
+		s.Radius(10),
+		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.82), s.RGBA(255, 255, 255, 0.05))),
+		s.BorderWidth(1),
+		s.BorderColor(s.LightDark(s.RGBA(15, 23, 42, 0.06), s.RGBA(255, 255, 255, 0.07))),
+	).ContextMenu(func(menu *ui.Menu) {
+		idx := 0
+		for i, other := range m.Accounts {
+			if other.StableKey() == a.StableKey() {
+				idx = i
+				break
+			}
+		}
+		buildAccountCardMenu(menu, m, cb, a, idx, len(m.Accounts))
+	}).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(7), s.Grow(1)).Children(func() {
+				providerIconElement(m, a, 18, 6)
+				ui.Column().Style(s.Gap(1), s.Grow(1)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						ui.Text(displayName).Style(
+							s.FontSize(14),
+							s.FontWeight(s.Semibold),
+							s.SingleLine(true),
+							s.TextColor(primaryInkColor()),
+						)
+						if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, displayName) {
+							ui.Text(plan).Style(
+								s.FontSize(9),
+								s.NoShrink(true),
+								s.Padding(1, 5),
+								s.Radius(4),
+								s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.07))),
+								s.TextColor(secondaryInkColor()),
+							)
+						}
+						renderResetsBadge(a, m.Now, m.Lang)
+					})
+					sub := tr(m.Lang, "刚刚更新", "Updated just now")
+					if age := FormatAgeShort(a.ReadAt, m.Now, m.Lang); age != "" {
+						sub = tr(m.Lang, "更新于 ", "Updated ") + age
+					} else if !m.UpdatedAt.IsZero() {
+						sub = tr(m.Lang, "更新于 ", "Updated ") + FormatAgeShort(m.UpdatedAt.UTC().Format(time.RFC3339), m.Now, m.Lang)
+					}
+					if extra := AccountSubtitle(a, m.Accounts); extra != "" {
+						sub += " · " + extra
+					}
+					ui.Text(sub).Style(
+						s.FontSize(10),
+						s.SingleLine(true),
+						s.TextColor(mutedInkColor()),
+					)
+				})
+			})
+			if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
+				balCol := balanceValueColor(a.Balance)
+				if stale {
+					balCol = mutedInkColor()
+				}
+				ui.Text(a.Balance).Style(
+					s.FontSize(16),
+					s.FontWeight(s.Semibold),
+					s.FontFeatures("tnum"),
+					s.NoShrink(true),
+					s.TextColor(balCol),
+				)
+			}
+		})
+
+		if strings.TrimSpace(a.Error) != "" {
+			ui.Text(tr(m.Lang, "无法读取额度 · ", "Could not read quota · ") + a.ShortErrorReason(m.Lang)).Style(
+				s.FontSize(11),
+				s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
+			)
+			return
+		}
+
+		wins := PrimaryWindows(a, 4)
+		for _, w := range wins {
+			renderTabsWindowBlock(a, w, m, stale, cb)
+		}
+
+		if m.ShowSparkline {
+			if urgentW, urgentPace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && urgentPace.HasPace {
+				hist := m.History[HistoryKey(a.StableKey(), urgentW.Name)]
+				renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, stale, 28)
+			}
+		}
+
+		if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text(ShortWindowLabel(mw.Name, m.Lang) + tr(m.Lang, " · 日均预算", " · Daily target")).Style(
+					s.FontSize(10.5),
+					s.TextColor(secondaryInkColor()),
+				)
+				ui.Text(tr(m.Lang,
+					fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
+					fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
+					s.FontSize(10.5),
+					s.FontFeatures("tnum"),
+					s.TextColor(primaryInkColor()),
+				)
+			})
+		}
+
+		if costLine := FormatAccountCostSummary(a, m.Lang); costLine != "" {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(10.5), s.TextColor(secondaryInkColor()))
+				ui.Text(costLine).Style(
+					s.FontSize(10.5),
+					s.FontFeatures("tnum"),
+					s.SingleLine(true),
+					s.TextColor(primaryInkColor()),
+				)
+			})
+		}
+
+		sec := SecondaryWindows(a, primaryLimitForStyle(m.Style))
+		if len(sec) > 0 {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+				for _, sw := range sec {
+					item := sw
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+						ui.Text(ShortWindowLabel(item.Name, m.Lang)).Style(
+							s.FontSize(10.5),
+							s.SingleLine(true),
+							s.TextColor(secondaryInkColor()),
+						)
+						switch {
+						case item.Text && strings.TrimSpace(item.Display) != "":
+							ui.Text(item.Display).Style(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
+						case item.Unlimited:
+							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(10.5), s.TextColor(secondaryInkColor()))
+						default:
+							numCol := quotaNumberColor(item, m.WarnThresholdPct, stale)
+							pct := item.ClampedRemaining()
+							if m.PercentMode == "used" {
+								pct = item.ClampedUsed()
+							}
+							right := fmt.Sprintf("%.0f%%", pct)
+							if strings.TrimSpace(item.Display) != "" {
+								right = item.Display + " (" + right + ")"
+							}
+							if rs := FormatResetCountdownText(item.ResetsAt, m.Now, m.Lang); rs != "" {
+								right += " · " + rs
+							}
+							ui.Text(right).Style(
+								s.FontSize(10.5),
+								s.FontFeatures("tnum"),
+								s.SingleLine(true),
+								s.TextColor(numCol),
+							)
+						}
+					})
+				}
+			})
+		}
+
+		var metaParts []string
+		if masked := MaskIdentifier(a.User); masked != "" {
+			metaParts = append(metaParts, masked)
+		}
+		if age := FormatAgeShort(a.LastServedAt, m.Now, m.Lang); age != "" {
+			metaParts = append(metaParts, tr(m.Lang, "最近路由 ", "Last routed ")+age)
+		}
+		if a.Resets != nil && a.Resets.Total() > 0 {
+			metaParts = append(metaParts, tr(m.Lang, fmt.Sprintf("重置卡×%d", a.Resets.Total()), fmt.Sprintf("%d resets", a.Resets.Total())))
+		}
+		if len(metaParts) > 0 {
+			ui.Text(strings.Join(metaParts, " · ")).Style(
+				s.FontSize(9.5),
+				s.FontFeatures("tnum"),
+				s.SingleLine(true),
+				s.TextColor(mutedInkColor()),
+			)
+		}
+	})
+}
+
+func renderTabsWindowBlock(a AccountQuota, w QuotaWindow, m RenderModel, stale bool, cb uiCallbacks) {
+	pace := ComputePace(w, m.Now, m.WarnThresholdPct)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+			ui.Text(ShortWindowLabel(w.Name, m.Lang)).Style(
+				s.FontSize(12),
+				s.FontWeight(s.Semibold),
+				s.SingleLine(true),
+				s.TextColor(primaryInkColor()),
+			)
+			if m.ShowResetCountdown {
+				renderWindowTimeSlot(w, pace, m, stale, cb.OnToggleResetTime)
+			}
+		})
+
+		switch {
+		case w.IsNotReadSinceReset():
+			ui.Text(tr(m.Lang, "已重置 · 待重读", "Reset · unread")).Style(s.FontSize(11), s.TextColor(mutedInkColor()))
+		case w.Unlimited:
+			ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(11), s.TextColor(secondaryInkColor()))
+		case w.Text:
+			txt := strings.TrimSpace(w.Display)
+			if txt == "" {
+				txt = "—"
+			}
+			ui.Text(txt).Style(s.FontSize(11), s.TextColor(primaryInkColor()))
+		default:
+			used := w.ClampedUsed()
+			rem := w.ClampedRemaining()
+			barCol := quotaVisualColor(a.Provider, w, m.WarnThresholdPct, m.BarColorMode, stale)
+			numCol := quotaNumberColor(w, m.WarnThresholdPct, stale)
+			fillPct := rem
+			pctText := fmt.Sprintf(tr(m.Lang, "剩 %.0f%%", "%.0f%% left"), rem)
+			if m.PercentMode == "used" {
+				fillPct = used
+				pctText = fmt.Sprintf(tr(m.Lang, "已用 %.0f%%", "%.0f%% used"), used)
+			}
+			renderPaceBar(fillPct, barCol, pace, m.PercentMode, m.ShowPaceMarks, stale, 6.0, s.Width(s.Fill))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+				ui.Text(pctText).Style(
+					s.FontSize(11.5),
+					s.FontWeight(s.Semibold),
+					s.FontFeatures("tnum"),
+					s.TextColor(numCol),
+				)
+				if m.ShowPaceMarks && pace.HasPace && !stale {
+					if verdict := FormatPaceVerdictCompact(pace, m.Lang); verdict != "" {
+						ui.Text(verdict).Style(
+							s.FontSize(10),
+							s.SingleLine(true),
+							s.TextColor(paceAccentColor(pace.Zone)),
+						)
+					}
+				}
+			})
+		}
 	})
 }

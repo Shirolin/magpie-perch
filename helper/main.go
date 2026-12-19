@@ -76,14 +76,14 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 	}
 
 	cfg, digest, _ := LoadConfig(configPath)
-	if styleFlag == "glass" || styleFlag == "rings" || styleFlag == "numbers" {
-		cfg.Style = styleFlag
+	if isHudStyle(styleFlag) {
+		cfg.Style = normalizeStyleName(styleFlag)
 	}
 	if barColorFlag == "status" || barColorFlag == "provider" {
 		cfg.BarColorMode = barColorFlag
 	}
 	st := LoadWindowState(filepath.Join(stateDir, "state.json"))
-	if styleFlag == "glass" || styleFlag == "rings" || styleFlag == "numbers" {
+	if isHudStyle(styleFlag) {
 		st.StyleOverride = ""
 	}
 	if barColorFlag == "status" || barColorFlag == "provider" {
@@ -177,6 +177,7 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 		PrioritySort:       a.winState.PrioritySort,
 		ResetTimeAbsolute:  a.winState.ResetTimeAbsolute,
 		ExpandedPin:        a.expandedPin,
+		SelectedPin:        selectedPinFor(a.visibleAccountsLocked(), a.winState.FocusedPin),
 		Locked:             a.winState.Locked,
 		Connected:          a.connected,
 		Refreshing:         a.refreshing,
@@ -353,6 +354,7 @@ func (a *perchApp) createWindow() {
 		OnTogglePriority:    a.togglePrioritySort,
 		OnToggleResetTime:   a.toggleResetTimeMode,
 		OnToggleExpand:      a.toggleExpandAccount,
+		OnSelectAccount:     a.selectFocusedAccount,
 		OnToggleLock:        a.toggleLock,
 		OnHide:              a.hideWindow,
 		OnQuit:              a.shutdown,
@@ -485,6 +487,12 @@ func (a *perchApp) rebuildTrayMenu() {
 			Type:    mygo.MenuItemCheckbox,
 			Checked: m.Style == "numbers",
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("numbers") },
+		},
+		{
+			Label:   tr(m.Lang, "单账号卡（顶部 Tab）", "Tabs (single account)"),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: m.Style == "tabs",
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("tabs") },
 		},
 	}
 	styleItem := &mygo.MenuItem{
@@ -622,6 +630,8 @@ func (a *perchApp) toggleStyle() {
 		next = "rings"
 	case "rings":
 		next = "numbers"
+	case "numbers":
+		next = "tabs"
 	default:
 		next = "glass"
 	}
@@ -679,6 +689,18 @@ func (a *perchApp) toggleExpandAccount(pin string) {
 	} else {
 		a.expandedPin = pin
 	}
+	a.mu.Unlock()
+	a.pushModel(true)
+}
+
+func (a *perchApp) selectFocusedAccount(pin string) {
+	pin = strings.TrimSpace(pin)
+	if pin == "" {
+		return
+	}
+	a.mu.Lock()
+	a.winState.FocusedPin = pin
+	a.persistStateLocked()
 	a.mu.Unlock()
 	a.pushModel(true)
 }
@@ -858,8 +880,8 @@ func (a *perchApp) reloadConfigIfChanged() {
 		a.mu.Unlock()
 		return
 	}
-	if a.styleFlag == "glass" || a.styleFlag == "rings" || a.styleFlag == "numbers" {
-		cfg.Style = a.styleFlag
+	if isHudStyle(a.styleFlag) {
+		cfg.Style = normalizeStyleName(a.styleFlag)
 	}
 	if a.barColorFlag == "status" || a.barColorFlag == "provider" {
 		cfg.BarColorMode = a.barColorFlag
@@ -1072,7 +1094,8 @@ func main() {
 	logPath := flag.String("log-requests", "", "path to JSONL HTTP request log")
 	fixturePath := flag.String("fixture", "", "offline quotas fixture JSON path")
 	portFlag := flag.Int("port", 0, "override Magpie gateway port")
-	styleFlag := flag.String("style", "", "override initial style: glass | rings | numbers")
+	styleFlag := flag.String("style", "", "override initial style: glass | rings | numbers | tabs")
+	tabFlag := flag.String("tab", "", "optional account pin to focus in tabs style (or 'first')")
 	barColorFlag := flag.String("bar-colors", "", "override bar color mode: status | provider")
 	themeFlag := flag.String("theme", "", "override UI theme: dark | light")
 	expandFlag := flag.String("expand", "", "optional account pin to start expanded (or 'first')")
@@ -1187,6 +1210,22 @@ func main() {
 					}
 				}
 				app.shutdown()
+			}()
+		}
+
+		if *tabFlag != "" {
+			tab := strings.TrimSpace(*tabFlag)
+			go func() {
+				time.Sleep(550 * time.Millisecond)
+				app.mu.Lock()
+				vis := app.visibleAccountsLocked()
+				if tab == "first" && len(vis) > 0 {
+					app.winState.FocusedPin = vis[0].StableKey()
+				} else {
+					app.winState.FocusedPin = tab
+				}
+				app.mu.Unlock()
+				app.pushModel(true)
 			}()
 		}
 

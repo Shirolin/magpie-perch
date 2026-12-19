@@ -56,8 +56,8 @@
     "name": "栖木 · Magpie Perch",
     "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/main/docs/icon.svg",
     "summary": {
-      "zh": "Windows 原生毛玻璃额度悬浮窗（玻璃 / 极简数值双样式、透明度可调、托盘与多屏位置记忆）",
-      "en": "Native Windows glass floating quota HUD for Magpie with glass and minimal numbers styles"
+      "zh": "Windows 原生毛玻璃额度悬浮窗（玻璃 / 圆环 / 数值 / 单账号卡，透明度可调，托盘与多屏位置记忆）",
+      "en": "Native Windows glass floating quota HUD for Magpie with glass, rings, numbers, and single-account tab styles"
     },
     "permissions": [
       "providers:list"

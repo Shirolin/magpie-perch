@@ -159,6 +159,8 @@ describe("config-sync & plugins.json lifecycle", () => {
       accountsFollow: true,
     });
     expect(custom.style).toBe("rings");
+    expect(normalizeHelperConfig({ style: "tabs" }).style).toBe("tabs");
+    expect(normalizeHelperConfig({ style: "codex" as never }).style).toBe("tabs");
     expect(custom.barColorMode).toBe("provider");
     expect(custom.percentMode).toBe("used");
     expect(custom.showHeader).toBe(false);
