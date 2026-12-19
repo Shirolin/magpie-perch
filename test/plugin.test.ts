@@ -348,6 +348,69 @@ describe("RestartGuard & binary staging", () => {
   });
 });
 
+function fakeHelperChild() {
+  const child: any = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.exitCode = null;
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+  };
+  return child;
+}
+
+describe("HelperSupervisor restart", () => {
+  test("relaunches after a user restart and stays stopped after quit", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "perch-restart-"));
+    const pluginRoot = join(tmp, "plugin");
+    const stateDir = join(tmp, "state");
+    const magpieDir = join(tmp, "magpie");
+    mkdirSync(join(pluginRoot, "bin"), { recursive: true });
+    mkdirSync(magpieDir, { recursive: true });
+    writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe");
+    writeFileSync(join(magpieDir, "plugins.json"), JSON.stringify({
+      plugins: [{ spec: pluginRoot, options: { style: "glass" } }],
+    }));
+
+    const children: any[] = [];
+    const env = { XDG_CONFIG_HOME: tmp, MAGPIE_PERCH_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
+    const supervisor = new HelperSupervisor({
+      pluginRoot,
+      env,
+      startupDelayMs: 0,
+      pollIntervalMs: 60_000,
+      spawnFn: (() => {
+        const child = fakeHelperChild();
+        children.push(child);
+        return child;
+      }) as any,
+    });
+
+    try {
+      supervisor.start();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(children.length).toBe(1);
+
+      children[0].exitCode = 4;
+      children[0].emit("exit", 4, null);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(children.length).toBe(2);
+      expect(supervisor.isRunning()).toBe(true);
+
+      children[1].exitCode = 0;
+      children[1].emit("exit", 0, null);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(children.length).toBe(2);
+      expect(supervisor.isRunning()).toBe(false);
+    } finally {
+      supervisor.stop();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("HelperSupervisor quick-action patches", () => {
   test("applies options-patch lines from helper stdout into plugins.json and config.json", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "perch-supervisor-"));

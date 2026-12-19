@@ -372,6 +372,7 @@ type uiCallbacks struct {
 	OnSelectAccount     func(string)
 	OnToggleLock        func()
 	OnHide              func()
+	OnRestart           func()
 	OnQuit              func()
 	OnAccountAction     func(AccountAction)
 }
@@ -520,6 +521,7 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 		menu.Item(tr(m.Lang, "锁定位置", "Lock position")).Checked(m.Locked).OnClick(cb.OnToggleLock)
 		menu.Separator()
 		menu.Item(tr(m.Lang, "隐藏到托盘", "Hide to tray")).OnClick(cb.OnHide)
+		menu.Item(tr(m.Lang, "重启", "Restart")).OnClick(cb.OnRestart)
 		menu.Item(tr(m.Lang, "退出", "Quit")).Danger().OnClick(cb.OnQuit)
 	})
 

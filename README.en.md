@@ -44,8 +44,8 @@
 | --- | --- |
 | Several styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Rings**: compact horizontal ring cards. **Numbers**: one compact row per account. **Tabs**: top account tabs with one spacious card at a time. |
 | Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
-| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, an account visibility & order submenu, and quit. |
-| Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), account visibility & order (right-click a card to hide that account or move it up/down), lock position, hide to tray, quit. |
+| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, an account visibility & order submenu, restart, and quit. |
+| Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), account visibility & order (right-click a card to hide that account or move it up/down), lock position, hide to tray, restart, quit. |
 | Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, provider icon mode, opacity, warn threshold, remaining/used percent mode, header/countdown toggles, always-on-top and start-hidden, corner placement, quota alert notifications, poll interval, gateway port, account visibility & ordering, and two-step reset to defaults; UI copy follows Magpie’s interface language (EN/ZH). |
 | Provider icons | Reuses each provider’s official Magpie logo (read from `providers:list` and cached) so every account card/row pairs an icon with text; icon mode: Logo (default) / Letter badge / colored Dot / Off, falling back to a letter badge when a logo is missing or unusable. |
 | Personal display | Switch between remaining/used percentages and progress-bar fill; hide the header, reset countdowns or plan badges for a cleaner look. |
@@ -121,9 +121,10 @@ Update the plugin with `magpie plugin update`.
 | Account visibility & order ▸ | “Follow Magpie tray panel” toggle, per-account visibility checkboxes, show all accounts, reset account order |
 | Lock position | Prevents accidental dragging |
 | Hide to tray | Hides the window; restore via the tray menu |
+| Restart | Gracefully ends the current helper and lets the plugin launch it again; a standalone helper relaunches itself |
 | Quit | Ends this helper process (it restarts next time the plugin is enabled) |
 
-**Tray menu**: show/hide window, refresh now, switch style (Glass / Rings / Numbers / Tabs), an account visibility & order submenu, quit.
+**Tray menu**: show/hide window, refresh now, switch style (Glass / Rings / Numbers / Tabs), an account visibility & order submenu, restart, quit.
 
 > Manually hiding/showing/reordering from the HUD or tray while “Follow Magpie” is on first snapshots the currently displayed layout, turns follow off, and then applies the change — no accounts unexpectedly appear or vanish. Turning “Follow Magpie tray panel” off also takes a snapshot first.
 

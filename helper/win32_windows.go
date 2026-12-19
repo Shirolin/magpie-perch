@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
@@ -89,6 +90,13 @@ func installActiveBackdropSubclass(hwnd uintptr) {
 	procSetWindowSubclass.Call(hwnd, getActiveBackdropCallback(), activeBackdropSubclassID, 0)
 	// Frame active immediately without taking keyboard focus.
 	procDefWindowProcW.Call(hwnd, wmNCActivate, 1, ^uintptr(0))
+}
+
+func prepareRelaunch(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: 0x00000008 | 0x00000200, // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+		HideWindow:    true,
+	}
 }
 
 // InstanceLock represents an OS-level single-instance lock scoped to one state directory.

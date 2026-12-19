@@ -2,6 +2,10 @@
 
 package main
 
+import "os/exec"
+
+func prepareRelaunch(_ *exec.Cmd) {}
+
 // InstanceLock is a no-op stub on non-Windows platforms so macOS/Linux builds remain unblocked.
 type InstanceLock struct{}
 

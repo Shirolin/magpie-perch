@@ -53,6 +53,7 @@ type perchApp struct {
 	trayMenuSig string
 	suppressMv  atomic.Bool
 	quitting    atomic.Bool
+	restarting  atomic.Bool
 	moveTimer   *time.Timer
 	moveMu      sync.Mutex
 	stdoutMu    sync.Mutex
@@ -357,6 +358,7 @@ func (a *perchApp) createWindow() {
 		OnSelectAccount:     a.selectFocusedAccount,
 		OnToggleLock:        a.toggleLock,
 		OnHide:              a.hideWindow,
+		OnRestart:           a.requestRestart,
 		OnQuit:              a.shutdown,
 		OnAccountAction:     a.handleAccountAction,
 	}
@@ -505,6 +507,10 @@ func (a *perchApp) rebuildTrayMenu() {
 		Checked: m.PrioritySort,
 		Click:   func(*mygo.MenuItem, *mygo.Window) { a.togglePrioritySort() },
 	}
+	restart := &mygo.MenuItem{
+		Label: tr(m.Lang, "重启", "Restart"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.requestRestart() },
+	}
 	quit := &mygo.MenuItem{
 		Label: tr(m.Lang, "退出", "Quit"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.shutdown() },
@@ -561,6 +567,7 @@ func (a *perchApp) rebuildTrayMenu() {
 			Submenu: sub,
 		},
 		mygo.Separator(),
+		restart,
 		quit,
 	})
 	a.tray.SetMenu(trayMenu)
@@ -1071,6 +1078,11 @@ func (a *perchApp) nextPollDelay(offlineBackoff *time.Duration) time.Duration {
 	return d
 }
 
+func (a *perchApp) requestRestart() {
+	a.restarting.Store(true)
+	a.shutdown()
+}
+
 func (a *perchApp) shutdown() {
 	if !a.quitting.CompareAndSwap(false, true) {
 		return
@@ -1086,7 +1098,10 @@ func (a *perchApp) shutdown() {
 	})
 }
 
-const exitAnotherInstance = 3
+const (
+	exitAnotherInstance = 3
+	exitRestart         = 4
+)
 
 func main() {
 	stateDir := flag.String("state-dir", "", "persistent state directory (default %LOCALAPPDATA%/magpie-perch)")
@@ -1185,6 +1200,9 @@ func main() {
 					switch cmd {
 					case "refresh":
 						app.triggerManualRefresh()
+					case "restart":
+						app.requestRestart()
+						return
 					case "quit", "exit":
 						app.shutdown()
 						return
@@ -1288,5 +1306,16 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "[magpie-perch] fatal: %v\n", err)
 		os.Exit(1)
+	}
+	if app.restarting.Load() {
+		lock.Release()
+		if *stdinEOFExit {
+			// The plugin supervisor relaunches the helper; a self-spawn here would race its mutex.
+			os.Exit(exitRestart)
+		}
+		if err := relaunchHelper(); err != nil {
+			fmt.Fprintf(os.Stderr, "[magpie-perch] restart failed: %v\n", err)
+			os.Exit(1)
+		}
 	}
 }

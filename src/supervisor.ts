@@ -276,6 +276,12 @@ export class HelperSupervisor {
       if (code === 0) {
         return;
       }
+      // Exit code 4 means the user asked to restart; relaunch immediately and leave the crash budget alone.
+      if (code === 4) {
+        this.logFn("helper requested restart; relaunching.");
+        this.launchHelper();
+        return;
+      }
       // Exit code 3 means another helper still owns the state-dir mutex (e.g. during a plugin host reload);
       // retry shortly without counting it against the crash budget.
       if (code === 3) {
