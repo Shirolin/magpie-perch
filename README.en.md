@@ -43,6 +43,7 @@
 | Capability | What it does |
 | --- | --- |
 | Several styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Rings**: compact horizontal ring cards. **Numbers**: one compact row per account. **Tabs**: top account tabs with one spacious card at a time. |
+| Edge notch | Drag the HUD to a screen edge (or use the tray menu) to collapse it into a thin edge pill with one quota ring per account; hover a ring for its detail card. `Alt`+drag the pill or drag the grip dot to move it between edges, remembering a position per edge and monitor. |
 | Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
 | System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, an account visibility & order submenu, restart, and quit. |
 | Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), account visibility & order (right-click a card to hide that account or move it up/down), lock position, hide to tray, restart, quit. |
@@ -107,7 +108,9 @@ Update the plugin with `magpie plugin update`.
 
 | Action | Result |
 | --- | --- |
-| Drag with left button | Moves the window and remembers its position (disabled while locked) |
+| Drag with left button | Moves the window and remembers its position (disabled while locked); dropping it at a work-area edge docks it as a notch |
+| Hover a notch ring | Expands that account's detail card; clicking a ring refreshes only that provider |
+| `Alt`+drag / drag the grip dot | Moves the notch along any of the four edges and remembers the edge and position |
 | Right-click the window or a card | Opens the native context menu; on a card it can also hide that account or move it up/down |
 | Hover the tray icon | Tooltip shows the tightest quota window |
 
@@ -117,6 +120,7 @@ Update the plugin with `magpie plugin update`.
 | --- | --- |
 | Refresh now | Calls Magpie's per-card refresh endpoint `POST /v1/magpie/quotas/refresh?provider=...` concurrently for every distinct provider (including read-when-asked cards such as agy-tui), then reads the fresh snapshot (guarded by a lock; shows “refreshing…” and disables while running) |
 | Switch style | Temporarily overrides Glass ↔ Numbers, stored separately from the settings page option |
+| Edge notch ▸ | Dock as edge notch / back to free HUD, visibility (always / hover / hide), docked edge, and recentre |
 | Opacity ▸ | `100%`, `85%` (recommended), `65%`, `45%` |
 | Account visibility & order ▸ | “Follow Magpie tray panel” toggle, per-account visibility checkboxes, show all accounts, reset account order |
 | Lock position | Prevents accidental dragging |
@@ -143,6 +147,10 @@ Update the plugin with `magpie plugin update`.
 | Always on top | On (default) / Off | Keeps the HUD above other windows |
 | Start hidden in tray | Off (default) / On | Starts the next session hidden; reveal via tray “Show window” |
 | Initial position | Remember (default) / Top-right / Top-left / Bottom-right / Bottom-left | Snaps the HUD to that corner of the primary screen immediately; still draggable afterwards |
+| Notch visibility | Show on hover (default) / Always show / Hide | Docked notch rests as a small pill and expands on approach; Hide keeps only the tray entry |
+| Notch edge | Right (default) / Left / Top / Bottom | Screen edge the notch attaches to; dragging in notch mode updates that edge's position |
+| Notch rings | All checked by default | Which accounts appear as rings; all checked means every account |
+| Recentre | Button | Moves the notch back to the middle of its current edge |
 | Cache poll interval | Follow Magpie (default) / 15 / 30 / 45 / 60 / 120 s | Only requests the `?kept=1` cached endpoint; Follow Magpie reads `trayUsageEvery` (1–30 minutes, converted to seconds) |
 | Magpie gateway port | Blank / 0 = auto | Reads `addr` from `~/.config/magpie/gateway.json`, then `port` from `settings.json` (default 3425) |
 | Quota alerts | Follow Magpie (default) / Off / At threshold / On exhaustion | Windows notification when a visible account first crosses the warn threshold or hits 100%; no repeats. Follow Magpie delegates entirely to Magpie’s own `usageAlert` notifications; the HUD adds none |

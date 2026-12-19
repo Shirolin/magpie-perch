@@ -140,6 +140,10 @@ describe("config-sync & plugins.json lifecycle", () => {
       accountsFollow: false,
       providerIconMode: "logo",
       providerLogos: {},
+      notchShow: "hover",
+      notchSlots: [],
+      notchEdge: "right",
+      notchRecentreAt: 0,
       updatedAt: 12345,
     });
 
@@ -192,6 +196,37 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(bogus.alwaysOnTop).toBe(true);
     expect(bogus.providerIconMode).toBe("logo");
     expect(bogus.providerLogos).toEqual({});
+  });
+
+  test("notch settings normalize defaults, aliases, and slot lists", () => {
+    const defaults = normalizeHelperConfig({});
+    expect(defaults.notchShow).toBe("hover");
+    expect(defaults.notchEdge).toBe("right");
+    expect(defaults.notchSlots).toEqual([]);
+    expect(defaults.notchRecentreAt).toBe(0);
+
+    const shown = normalizeHelperConfig({
+      notchShow: "always",
+      notchEdge: "LEFT",
+      notchSlots: [" pin-a ", "", "pin-a", "codex", 42 as never],
+      notchRecentreAt: 1730000000123.7,
+    });
+    expect(shown.notchShow).toBe("show");
+    expect(shown.notchEdge).toBe("left");
+    expect(shown.notchSlots).toEqual(["pin-a", "codex"]);
+    expect(shown.notchRecentreAt).toBe(1730000000123);
+
+    const bogus = normalizeHelperConfig({
+      notchShow: "sometimes" as never,
+      notchEdge: "diagonal" as never,
+      notchSlots: "pin-a" as never,
+      notchRecentreAt: -5,
+    });
+    expect(bogus.notchShow).toBe("hover");
+    expect(bogus.notchEdge).toBe("right");
+    expect(bogus.notchSlots).toEqual([]);
+    expect(bogus.notchRecentreAt).toBe(0);
+    expect(normalizeHelperConfig({ notchShow: "hidden" as never }).notchShow).toBe("hide");
   });
 
   test("provider icon settings are sanitized and size-capped", () => {

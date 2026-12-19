@@ -263,6 +263,53 @@
       </div>
     </section>
 
+    <section class="card" aria-labelledby="sec-notch">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-notch" data-i18n="Edge notch">Edge notch</h2>
+          <p class="hint" data-i18n="Drag the HUD to a screen edge (or right-click the tray icon) to dock it as a thin edge notch with quota rings. Hover a ring to expand its card; click a ring to refresh that provider; Alt+drag the pill or drag the grip dot to move the notch along edges.">Drag the HUD to a screen edge (or right-click the tray icon) to dock it as a thin edge notch with quota rings. Hover a ring to expand its card; click a ring to refresh that provider; Alt+drag the pill or drag the grip dot to move the notch along edges.</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" id="btn-notch-recentre" class="ghost-btn" data-i18n="Recentre on screen">Recentre on screen</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Show when docked">Show when docked</span>
+          <span class="hint" data-i18n="Show on hover collapses into a small pill that expands when the pointer approaches">Show on hover collapses into a small pill that expands when the pointer approaches</span>
+        </div>
+        <div class="seg-group" id="notch-show-group" role="group" aria-label="Notch visibility" data-i18n-aria-label="Notch visibility">
+          <button type="button" class="seg-btn" data-notch-show="show" data-i18n="Always show">Always show</button>
+          <button type="button" class="seg-btn" data-notch-show="hover" data-i18n="Show on hover">Show on hover</button>
+          <button type="button" class="seg-btn" data-notch-show="hide" data-i18n="Hide">Hide</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Docked edge">Docked edge</span>
+          <span class="hint" data-i18n="Screen edge the notch attaches to; dragging in notch mode remembers a separate position per edge and monitor">Screen edge the notch attaches to; dragging in notch mode remembers a separate position per edge and monitor</span>
+        </div>
+        <div class="seg-group" id="notch-edge-group" role="group" aria-label="Notch edge" data-i18n-aria-label="Notch edge">
+          <button type="button" class="seg-btn" data-notch-edge="right" data-i18n="Right">Right</button>
+          <button type="button" class="seg-btn" data-notch-edge="left" data-i18n="Left">Left</button>
+          <button type="button" class="seg-btn" data-notch-edge="top" data-i18n="Top">Top</button>
+          <button type="button" class="seg-btn" data-notch-edge="bottom" data-i18n="Bottom">Bottom</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Notch rings">Notch rings</span>
+          <span class="hint" data-i18n="Accounts shown as rings in notch mode; leave all checked to show every account">Accounts shown as rings in notch mode; leave all checked to show every account</span>
+        </div>
+      </div>
+      <div id="notch-slots" class="accounts-list">
+        <div class="empty-accounts" data-i18n="Waiting for the HUD to sync accounts…">Waiting for the HUD to sync accounts…</div>
+      </div>
+    </section>
+
     <section class="card" aria-labelledby="sec-poll">
       <div class="card-head">
         <h2 id="sec-poll" data-i18n="Polling &amp; gateway">Polling &amp; gateway</h2>

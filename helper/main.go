@@ -49,6 +49,7 @@ type perchApp struct {
 
 	modelSig    *ui.Signal[RenderModel]
 	win         *mygo.Window
+	notch       *notchRuntime
 	tray        *mygo.Tray
 	trayMenuSig string
 	suppressMv  atomic.Bool
@@ -84,6 +85,16 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		cfg.BarColorMode = barColorFlag
 	}
 	st := LoadWindowState(filepath.Join(stateDir, "state.json"))
+	// Adopt a settings-page edge change made while the helper was not running, without
+	// clobbering an edge the user last set by dragging the notch.
+	if cfgEdge := normalizeNotchEdge(cfg.NotchEdge); cfgEdge != normalizeNotchEdge(st.NotchCfgEdge) {
+		st.NotchCfgEdge = cfgEdge
+		st.NotchEdge = cfgEdge
+		st.NotchEdgeLocal = cfgEdge
+		if cfg.UpdatedAt > st.NotchOverrideAt {
+			st.NotchOverrideAt = cfg.UpdatedAt
+		}
+	}
 	if isHudStyle(styleFlag) {
 		st.StyleOverride = ""
 	}
@@ -130,6 +141,11 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 	a.modelSig = ui.NewSignalFunc(a.snapshotModelLocked(time.Now()), func(RenderModel, RenderModel) bool {
 		return false
 	})
+	a.notch = &notchRuntime{
+		sig: ui.NewSignalFunc(NotchSnapshot{}, func(NotchSnapshot, NotchSnapshot) bool {
+			return false
+		}),
+	}
 	return a
 }
 
@@ -245,6 +261,10 @@ func (a *perchApp) pushModel(resize bool) {
 			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now, m.Lang))
 		}
 		a.rebuildTrayMenu()
+		if a.isDocked() {
+			a.applyNotch()
+			return
+		}
 		if resize && a.win != nil && !a.win.IsDestroyed() {
 			w, h := ComputeWindowSize(m)
 			cur := a.win.Bounds()
@@ -309,6 +329,7 @@ func (a *perchApp) schedulePositionSave(x, y int) {
 		st := a.winState
 		a.mu.Unlock()
 		_ = WriteJSONAtomic(a.statePath, st)
+		mygo.RunOnMain(a.maybeDockFromFreeWindow)
 	})
 }
 
@@ -317,7 +338,7 @@ func (a *perchApp) createWindow() {
 	m := a.snapshotModelLocked(time.Now())
 	hasPos := a.winState.HasPosition
 	savedX, savedY := a.winState.X, a.winState.Y
-	hidden := a.winState.Hidden || a.cfg.StartHidden
+	hidden := a.winState.Hidden || a.cfg.StartHidden || a.winState.Docked
 	locked := a.winState.Locked
 	alwaysOnTop := a.cfg.AlwaysOnTop
 	preset := a.cfg.PositionPreset
@@ -406,6 +427,10 @@ func (a *perchApp) createWindow() {
 	})
 
 	a.win = win
+	if a.isDocked() {
+		a.ensureNotchWindow()
+		a.applyNotch()
+	}
 	a.rebuildTrayMenu()
 }
 
@@ -421,14 +446,25 @@ func (a *perchApp) rebuildTrayMenu() {
 	if a.tray == nil {
 		return
 	}
+	docked := a.isDocked()
 	visible := a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible()
+	if docked {
+		visible = a.notch != nil && a.notch.WinVisible
+	}
 	a.mu.Lock()
 	m := a.snapshotModelLocked(time.Now())
+	notchShow := EffectiveNotchShow(a.cfg, a.winState)
+	notchEdge := EffectiveNotchEdge(a.cfg, a.winState)
 	a.mu.Unlock()
 
 	var sig strings.Builder
 	sig.WriteString(m.Lang)
 	sig.WriteString("|s:" + m.Style)
+	if docked {
+		sig.WriteString("|d1|e:" + notchEdge + "|n:" + notchShow)
+	} else {
+		sig.WriteString("|d0")
+	}
 	if m.PrioritySort {
 		sig.WriteString("|p1")
 	} else {
@@ -556,10 +592,68 @@ func (a *perchApp) rebuildTrayMenu() {
 		},
 	)
 
+	onDockClick := func(*mygo.MenuItem, *mygo.Window) { a.toggleDock() }
+	if docked {
+		onDockClick = func(*mygo.MenuItem, *mygo.Window) { a.undock() }
+	}
+	notchShowSub := []*mygo.MenuItem{}
+	for _, it := range []struct{ id, zh, en string }{
+		{"show", "始终显示", "Always show"},
+		{"hover", "悬停显示", "Show on hover"},
+		{"hide", "隐藏（仅托盘）", "Hide (tray only)"},
+	} {
+		item := it
+		notchShowSub = append(notchShowSub, &mygo.MenuItem{
+			Label:   tr(m.Lang, item.zh, item.en),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: notchShow == item.id,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setNotchShowLocal(item.id) },
+		})
+	}
+	notchEdgeSub := []*mygo.MenuItem{}
+	for _, it := range []struct{ id, zh, en string }{
+		{"right", "右侧", "Right"},
+		{"left", "左侧", "Left"},
+		{"top", "顶部", "Top"},
+		{"bottom", "底部", "Bottom"},
+	} {
+		item := it
+		notchEdgeSub = append(notchEdgeSub, &mygo.MenuItem{
+			Label:   tr(m.Lang, item.zh, item.en),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: notchEdge == item.id,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setNotchEdge(item.id) },
+		})
+	}
+	notchEdgeSub = append(notchEdgeSub, mygo.Separator(), &mygo.MenuItem{
+		Label: tr(m.Lang, "重新居中", "Recentre"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.recentreNotch() },
+	})
+	notchItem := &mygo.MenuItem{
+		Label:   tr(m.Lang, "边缘吸附（Notch）", "Edge notch"),
+		Submenu: []*mygo.MenuItem{
+			{
+				Label:   tr(m.Lang, "收起为贴边 Notch", "Dock as edge notch"),
+				Type:    mygo.MenuItemCheckbox,
+				Checked: docked,
+				Click:   onDockClick,
+			},
+			{
+				Label:   tr(m.Lang, "显示方式", "Show"),
+				Submenu: notchShowSub,
+			},
+			{
+				Label:   tr(m.Lang, "贴边位置", "Edge"),
+				Submenu: notchEdgeSub,
+			},
+		},
+	}
+
 	trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 		toggle,
 		refresh,
 		styleItem,
+		notchItem,
 		prioItem,
 		mygo.Separator(),
 		{
@@ -579,17 +673,43 @@ func (a *perchApp) updateTrayLabels() {
 }
 
 func (a *perchApp) hideWindow() {
-	if a.win != nil && !a.win.IsDestroyed() {
-		a.win.Hide()
-	}
 	a.mu.Lock()
+	docked := a.winState.Docked
 	a.winState.Hidden = true
 	a.persistStateLocked()
 	a.mu.Unlock()
+	if docked {
+		mygo.RunOnMain(func() {
+			a.applyNotch()
+			a.rebuildTrayMenu()
+		})
+		return
+	}
+	if a.win != nil && !a.win.IsDestroyed() {
+		a.win.Hide()
+	}
 	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) showWindow() {
+	a.mu.Lock()
+	docked := a.winState.Docked
+	showMode := EffectiveNotchShow(a.cfg, a.winState)
+	a.mu.Unlock()
+	if docked {
+		if showMode == "hide" {
+			a.setNotchShowLocal("show")
+		}
+		a.mu.Lock()
+		a.winState.Hidden = false
+		a.persistStateLocked()
+		a.mu.Unlock()
+		mygo.RunOnMain(func() {
+			a.applyNotch()
+			a.rebuildTrayMenu()
+		})
+		return
+	}
 	if a.win != nil && !a.win.IsDestroyed() {
 		b := a.win.Bounds()
 		nx, ny := a.clampOnCurrentDisplays(true, b.X, b.Y, b.Width, b.Height)
@@ -608,6 +728,17 @@ func (a *perchApp) showWindow() {
 }
 
 func (a *perchApp) toggleVisible() {
+	if a.isDocked() {
+		a.mu.Lock()
+		hidden := a.winState.Hidden
+		a.mu.Unlock()
+		if hidden {
+			a.showWindow()
+		} else {
+			a.hideWindow()
+		}
+		return
+	}
 	if a.win == nil || a.win.IsDestroyed() {
 		return
 	}
@@ -907,6 +1038,7 @@ func (a *perchApp) reloadConfigIfChanged() {
 	a.mu.Unlock()
 
 	a.applyWindowConfig(oldCfg, cfg)
+	a.applyNotchConfig(oldCfg, cfg)
 	a.pushModel(true)
 	if portChanged {
 		a.triggerKeptRefresh()
@@ -957,6 +1089,9 @@ func (a *perchApp) applyWindowConfig(oldCfg, newCfg Config) {
 		mygo.RunOnMain(func() {
 			if a.win != nil && !a.win.IsDestroyed() {
 				a.win.SetAlwaysOnTop(top)
+			}
+			if a.notch != nil && a.notch.win != nil && !a.notch.win.IsDestroyed() {
+				a.notch.win.SetAlwaysOnTop(top)
 			}
 		})
 	}
@@ -1117,6 +1252,7 @@ func main() {
 	stdinEOFExit := flag.Bool("stdin-eof-exit", false, "exit gracefully when stdin closes (used by plugin shell)")
 	probeOut := flag.String("probe-out", "", "optional diagnostic Win32 probe output JSON path")
 	captureOut := flag.String("capture-out", "", "optional CapturePage PNG output path")
+	notchOpen := flag.Int("notch-open", -1, "optional notch ring index to force hover/card open for testing")
 	autoExitSec := flag.Float64("auto-exit", 0, "optional auto-exit timer in seconds for testing")
 	flag.Parse()
 
@@ -1169,6 +1305,13 @@ func main() {
 
 		// Re-clamp window position whenever monitors are added/removed or DPI changes.
 		mygo.Screen.OnDisplaysChanged(func() {
+			if app.isDocked() {
+				if app.notch != nil {
+					app.notch.hasLastBnds = false
+				}
+				app.applyNotch()
+				return
+			}
 			if app.win == nil || app.win.IsDestroyed() {
 				return
 			}
@@ -1182,6 +1325,7 @@ func main() {
 			}
 		})
 
+		app.startNotchPoller()
 		go app.runBackgroundLoop()
 
 		if *stdinEOFExit {
@@ -1263,21 +1407,43 @@ func main() {
 			}()
 		}
 
+		if *notchOpen >= 0 {
+			openIdx := *notchOpen
+			go func() {
+				time.Sleep(900 * time.Millisecond)
+				mygo.RunOnMain(func() {
+					if app.notch == nil {
+						return
+					}
+					app.notch.Folded = false
+					app.notch.Hover = openIdx
+					app.notch.CardVisible = true
+					app.notch.FoldHoldTill = time.Now().Add(30 * time.Second)
+					app.applyNotch()
+				})
+			}()
+		}
+
 		if *probeOut != "" || *captureOut != "" {
 			go func() {
 				time.Sleep(1400 * time.Millisecond)
 				mygo.RunOnMain(func() {
-					if app.win == nil || app.win.IsDestroyed() {
+					target := app.win
+					if app.isDocked() && app.notch != nil && app.notch.win != nil && !app.notch.win.IsDestroyed() {
+						target = app.notch.win
+					}
+					if target == nil || target.IsDestroyed() {
 						return
 					}
 					if *probeOut != "" {
-						p := probeWindow(app.win.NativeHandle())
+						p := probeWindow(target.NativeHandle())
 						app.mu.Lock()
 						m := app.snapshotModelLocked(time.Now())
 						app.mu.Unlock()
 						payload := map[string]any{
 							"win32":       p,
-							"bounds":      app.win.Bounds(),
+							"bounds":      target.Bounds(),
+							"docked":      app.isDocked(),
 							"connected":   m.Connected,
 							"accounts":    len(m.Accounts),
 							"style":       m.Style,
@@ -1287,7 +1453,7 @@ func main() {
 						_ = WriteJSONAtomic(*probeOut, payload)
 					}
 					if *captureOut != "" {
-						if pngBytes, err := app.win.CapturePage(); err == nil && len(pngBytes) > 0 {
+						if pngBytes, err := target.CapturePage(); err == nil && len(pngBytes) > 0 {
 							_ = os.WriteFile(*captureOut, pngBytes, 0o644)
 						}
 					}

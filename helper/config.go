@@ -32,6 +32,10 @@ type Config struct {
 	AccountsFollow     bool                    `json:"accountsFollow"` // use Magpie panelUsageHidden / usageOrder
 	ProviderIconMode   string                  `json:"providerIconMode"` // "logo" | "monogram" | "dot" | "off"
 	ProviderLogos      map[string]ProviderLogo `json:"providerLogos,omitempty"`
+	NotchShow          string                  `json:"notchShow"`       // "show" | "hover" | "hide"
+	NotchSlots         []string                `json:"notchSlots"`      // account pins shown as rings; empty = all
+	NotchEdge          string                  `json:"notchEdge"`       // "right" | "left" | "top" | "bottom"
+	NotchRecentreAt    int64                   `json:"notchRecentreAt"` // settings-requested recentre nonce (ms)
 	UpdatedAt          int64                   `json:"updatedAt,omitempty"`
 }
 
@@ -54,7 +58,49 @@ func DefaultConfig() Config {
 		PositionPreset:     "free",
 		AlertMode:          "follow",
 		ProviderIconMode:   "logo",
+		NotchShow:          "hover",
+		NotchEdge:          "right",
 	}
+}
+
+func normalizeNotchShow(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "show", "always":
+		return "show"
+	case "hide", "hidden":
+		return "hide"
+	default:
+		return "hover"
+	}
+}
+
+func normalizeNotchEdge(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "left", "top", "bottom", "right":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "right"
+	}
+}
+
+func normalizeNotchSlots(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func normalizeStyleName(raw string) string {
@@ -144,6 +190,9 @@ func (c *Config) Normalize() {
 		c.ProviderIconMode = "logo"
 	}
 	c.ProviderLogos = normalizeProviderLogos(c.ProviderLogos)
+	c.NotchShow = normalizeNotchShow(c.NotchShow)
+	c.NotchEdge = normalizeNotchEdge(c.NotchEdge)
+	c.NotchSlots = normalizeNotchSlots(c.NotchSlots)
 }
 
 // PresetWindowPosition computes the top-left corner for a named screen corner preset
@@ -190,6 +239,16 @@ type WindowState struct {
 	OpacityOverride   *float64 `json:"opacityOverride,omitempty"`
 	OverrideAt        int64    `json:"overrideAt,omitempty"`
 	FocusedPin        string   `json:"focusedPin,omitempty"`
+
+	Docked          bool               `json:"docked,omitempty"`
+	NotchEdge       string             `json:"notchEdge,omitempty"`
+	NotchAlong      map[string]float64 `json:"notchAlong,omitempty"`
+	NotchMonitor    string             `json:"notchMonitor,omitempty"`
+	NotchCfgEdge    string             `json:"notchCfgEdge,omitempty"` // last notchEdge value adopted from config
+	NotchShowLocal  string             `json:"notchShowOverride,omitempty"`
+	NotchEdgeLocal  string             `json:"notchEdgeOverride,omitempty"`
+	NotchOverrideAt int64              `json:"notchOverrideAt,omitempty"`
+	NotchRecentreAt int64              `json:"notchRecentreAt,omitempty"`
 }
 
 // Rect2D is a lightweight platform-independent screen rectangle for multi-monitor clamping.
@@ -308,6 +367,25 @@ func EffectiveOpacity(cfg Config, st WindowState) float64 {
 		}
 	}
 	return cfg.Opacity
+}
+
+// EffectiveNotchShow resolves the notch visibility mode (config vs local tray/context override).
+func EffectiveNotchShow(cfg Config, st WindowState) string {
+	if st.NotchShowLocal != "" && st.NotchOverrideAt >= cfg.UpdatedAt {
+		return normalizeNotchShow(st.NotchShowLocal)
+	}
+	return normalizeNotchShow(cfg.NotchShow)
+}
+
+// EffectiveNotchEdge resolves the edge the notch is docked on.
+func EffectiveNotchEdge(cfg Config, st WindowState) string {
+	if st.NotchEdgeLocal != "" && st.NotchOverrideAt >= cfg.UpdatedAt {
+		return normalizeNotchEdge(st.NotchEdgeLocal)
+	}
+	if st.Docked && st.NotchEdge != "" {
+		return normalizeNotchEdge(st.NotchEdge)
+	}
+	return normalizeNotchEdge(cfg.NotchEdge)
 }
 
 // ClampWindowPosition guarantees a window of (winW, winH) stays visible inside at least one

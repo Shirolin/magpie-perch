@@ -21,6 +21,10 @@
     accountsFollow: false,
     providerIconMode: "logo",
     providerLogos: {},
+    notchShow: "hover",
+    notchSlots: [],
+    notchEdge: "right",
+    notchRecentreAt: 0,
     knownAccounts: [],
   };
 
@@ -30,6 +34,8 @@
   const ALERT_MODES = ["off", "follow", "warn", "critical"];
   const PERCENT_MODES = ["follow", "remaining", "used"];
   const ICON_MODES = ["logo", "monogram", "dot", "off"];
+  const NOTCH_SHOWS = ["show", "hover", "hide"];
+  const NOTCH_EDGES = ["right", "left", "top", "bottom"];
   const USER_FIELDS = [
     "style",
     "barColorMode",
@@ -51,6 +57,10 @@
     "alertMode",
     "accountsFollow",
     "providerIconMode",
+    "notchShow",
+    "notchSlots",
+    "notchEdge",
+    "notchRecentreAt",
   ];
   const MAX_LOGO_CHARS = 256 * 1024;
   const MAX_LOGO_TOTAL = 256 * 1024;
@@ -83,6 +93,10 @@
   const alwaysOnTopInput = document.getElementById("always-on-top");
   const startHiddenInput = document.getElementById("start-hidden");
   const accountsFollowInput = document.getElementById("accounts-follow");
+  const notchShowBtns = Array.from(document.querySelectorAll("#notch-show-group .seg-btn"));
+  const notchEdgeBtns = Array.from(document.querySelectorAll("#notch-edge-group .seg-btn"));
+  const notchSlotsEl = document.getElementById("notch-slots");
+  const btnNotchRecentre = document.getElementById("btn-notch-recentre");
 
   let state = { ...DEFAULTS };
   let rawOptions = {};
@@ -174,6 +188,15 @@
     const accountsFollow = src.accountsFollow === true;
     const providerIconMode = ICON_MODES.includes(src.providerIconMode) ? src.providerIconMode : "logo";
     const providerLogos = normalizeProviderLogos(src.providerLogos);
+    const notchShowRaw = typeof src.notchShow === "string" ? src.notchShow.trim().toLowerCase() : "";
+    const notchShow = notchShowRaw === "show" || notchShowRaw === "always" ? "show" : notchShowRaw === "hide" || notchShowRaw === "hidden" ? "hide" : "hover";
+    const notchSlots = Array.isArray(src.notchSlots)
+      ? Array.from(new Set(src.notchSlots.filter((v) => typeof v === "string").map((v) => v.trim()).filter((v) => v.length > 0)))
+      : [];
+    const notchEdge = NOTCH_EDGES.includes(src.notchEdge) ? src.notchEdge : "right";
+    let notchRecentreAt = Number(src.notchRecentreAt);
+    if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
+    notchRecentreAt = Math.floor(notchRecentreAt);
 
     return {
       style,
@@ -197,6 +220,10 @@
       accountsFollow,
       providerIconMode,
       providerLogos,
+      notchShow,
+      notchSlots,
+      notchEdge,
+      notchRecentreAt,
       knownAccounts,
     };
   }
@@ -273,6 +300,14 @@
       btn.classList.toggle("active", btn.dataset.barColor === state.barColorMode);
     }
 
+    for (const btn of notchShowBtns) {
+      btn.classList.toggle("active", btn.dataset.notchShow === state.notchShow);
+    }
+
+    for (const btn of notchEdgeBtns) {
+      btn.classList.toggle("active", btn.dataset.notchEdge === state.notchEdge);
+    }
+
     showHeaderInput.checked = state.showHeader;
     showResetInput.checked = state.showResetCountdown;
     showPlanInput.checked = state.showPlanBadge;
@@ -285,6 +320,43 @@
     portInput.value = state.port > 0 ? String(state.port) : "";
 
     renderAccounts();
+    renderNotchSlots();
+  }
+
+  function renderNotchSlots() {
+    if (!notchSlotsEl) return;
+    notchSlotsEl.textContent = "";
+    const list = orderedAccounts();
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-accounts";
+      empty.textContent = t("No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle.");
+      notchSlotsEl.appendChild(empty);
+      return;
+    }
+    const restricted = state.notchSlots.length > 0;
+    const slotSet = new Set(state.notchSlots.map((v) => v.trim().toLowerCase()));
+    list.forEach((acct) => {
+      const pin = String(acct.pin || "").trim();
+      const provider = String(acct.provider || "").trim().toLowerCase();
+      if (!pin) return;
+      const row = document.createElement("div");
+      row.className = "account-item";
+      const check = document.createElement("label");
+      check.className = "account-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.dataset.slotPin = pin;
+      cb.checked = !restricted || slotSet.has(pin.toLowerCase()) || (provider !== "" && slotSet.has(provider));
+      check.appendChild(cb);
+      const name = document.createElement("span");
+      name.className = "account-name";
+      const title = acct.name || acct.provider || pin;
+      name.textContent = acct.provider && acct.name && acct.name.toLowerCase() !== String(acct.provider).toLowerCase() ? `${acct.name} · ${acct.provider}` : title;
+      check.appendChild(name);
+      row.appendChild(check);
+      notchSlotsEl.appendChild(row);
+    });
   }
 
   function orderedAccounts() {
@@ -639,6 +711,45 @@
       btn.addEventListener("click", () => {
         state.barColorMode = BAR_COLOR_MODES.includes(btn.dataset.barColor) ? btn.dataset.barColor : "status";
         render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of notchShowBtns) {
+      btn.addEventListener("click", () => {
+        state.notchShow = NOTCH_SHOWS.includes(btn.dataset.notchShow) ? btn.dataset.notchShow : "hover";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of notchEdgeBtns) {
+      btn.addEventListener("click", () => {
+        state.notchEdge = NOTCH_EDGES.includes(btn.dataset.notchEdge) ? btn.dataset.notchEdge : "right";
+        render();
+        scheduleSave();
+      });
+    }
+
+    if (notchSlotsEl) {
+      notchSlotsEl.addEventListener("change", () => {
+        const boxes = Array.from(notchSlotsEl.querySelectorAll('input[data-slot-pin]'));
+        const checked = boxes.filter((b) => b.checked).map((b) => b.dataset.slotPin);
+        // An empty array means "show every account" (including future ones), so all-checked
+        // collapses back to the default while a partial selection becomes an explicit list.
+        if (boxes.length > 0 && checked.length === 0) {
+          state.notchSlots = [];
+          render(); // reflect the "all accounts" fallback back into the checkboxes
+        } else {
+          state.notchSlots = boxes.length > 0 && checked.length === boxes.length ? [] : checked;
+        }
+        scheduleSave();
+      });
+    }
+
+    if (btnNotchRecentre) {
+      btnNotchRecentre.addEventListener("click", () => {
+        state.notchRecentreAt = Date.now();
         scheduleSave();
       });
     }

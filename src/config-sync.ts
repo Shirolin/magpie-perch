@@ -23,6 +23,8 @@ export type PercentMode = "follow" | "remaining" | "used";
 export type PositionPreset = "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left";
 export type AlertMode = "off" | "follow" | "warn" | "critical";
 export type ProviderIconMode = "logo" | "monogram" | "dot" | "off";
+export type NotchShow = "show" | "hover" | "hide";
+export type NotchEdge = "right" | "left" | "top" | "bottom";
 
 export interface ProviderLogo {
   src: string;
@@ -41,6 +43,8 @@ export const POSITION_PRESETS: readonly PositionPreset[] = [
 export const ALERT_MODES: readonly AlertMode[] = ["off", "follow", "warn", "critical"];
 export const PERCENT_MODES: readonly PercentMode[] = ["follow", "remaining", "used"];
 export const PROVIDER_ICON_MODES: readonly ProviderIconMode[] = ["logo", "monogram", "dot", "off"];
+export const NOTCH_SHOWS: readonly NotchShow[] = ["show", "hover", "hide"];
+export const NOTCH_EDGES: readonly NotchEdge[] = ["right", "left", "top", "bottom"];
 
 const MAX_ICON_SRC_CHARS = 256 << 10;
 const MAX_LOGO_BYTES = 256 << 10;
@@ -90,6 +94,10 @@ export interface PluginOptions {
   accountsFollow?: boolean;
   providerIconMode?: ProviderIconMode;
   providerLogos?: Record<string, ProviderLogo>;
+  notchShow?: NotchShow;
+  notchSlots?: string[];
+  notchEdge?: NotchEdge;
+  notchRecentreAt?: number;
   knownAccounts?: KnownAccount[];
   updatedAt?: number;
   [key: string]: unknown;
@@ -117,6 +125,10 @@ export interface HelperConfig {
   accountsFollow: boolean;
   providerIconMode: ProviderIconMode;
   providerLogos: Record<string, ProviderLogo>;
+  notchShow: NotchShow;
+  notchSlots: string[];
+  notchEdge: NotchEdge;
+  notchRecentreAt: number;
   updatedAt: number;
 }
 
@@ -294,6 +306,30 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     ? (options.providerIconMode as ProviderIconMode)
     : "logo";
   const providerLogos = sanitizeProviderLogos(options.providerLogos);
+  const rawNotchShow = typeof options.notchShow === "string" ? options.notchShow.trim().toLowerCase() : "";
+  const notchShow: NotchShow =
+    rawNotchShow === "show" || rawNotchShow === "always"
+      ? "show"
+      : rawNotchShow === "hide" || rawNotchShow === "hidden"
+        ? "hide"
+        : "hover";
+  const notchSlots = Array.isArray(options.notchSlots)
+    ? Array.from(
+        new Set(
+          options.notchSlots
+            .filter((v): v is string => typeof v === "string")
+            .map((v) => v.trim())
+            .filter((v) => v.length > 0),
+        ),
+      )
+    : [];
+  const rawNotchEdge = typeof options.notchEdge === "string" ? options.notchEdge.trim().toLowerCase() : "";
+  const notchEdge: NotchEdge = NOTCH_EDGES.includes(rawNotchEdge as NotchEdge)
+    ? (rawNotchEdge as NotchEdge)
+    : "right";
+  let notchRecentreAt = Number(options.notchRecentreAt);
+  if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
+  notchRecentreAt = Math.floor(notchRecentreAt);
 
   return {
     style,
@@ -317,6 +353,10 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     accountsFollow,
     providerIconMode,
     providerLogos,
+    notchShow,
+    notchSlots,
+    notchEdge,
+    notchRecentreAt,
     updatedAt,
   };
 }
