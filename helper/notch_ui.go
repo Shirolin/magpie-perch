@@ -17,9 +17,9 @@ type notchCallbacks struct {
 type notchPalette struct {
 	pill, edge, restEdge     s.Color
 	card, cardLine, cardRule s.Color
-	track                    s.Color
+	hole, track              s.Color
 	ample, watch, crit       s.Color
-	ink, ink3, inkDim        s.Color
+	ink, ink2, ink3, inkDim  s.Color
 }
 
 func notchPal() notchPalette {
@@ -30,11 +30,13 @@ func notchPal() notchPalette {
 		card:     s.LightDark(s.Hex("#ffffff"), s.Hex("#0a0a0a")),
 		cardLine: s.LightDark(s.Hex("#e4e4e8"), s.Hex("#242424")),
 		cardRule: s.LightDark(s.Hex("#e8e8ec"), s.Hex("#1e1e1e")),
+		hole:     s.LightDark(s.Hex("#ffffff"), s.Hex("#2a2a2a")),
 		track:    s.LightDark(s.RGBA(0, 0, 0, 0.16), s.Hex("#303030")),
 		ample:    s.LightDark(s.Hex("#00A356"), s.Hex("#00FF88")),
 		watch:    s.LightDark(s.Hex("#B08800"), s.Hex("#F2FF00")),
 		crit:     s.Hex("#FF3F00"),
 		ink:      s.LightDark(s.Hex("#1d1d1f"), s.Hex("#ffffff")),
+		ink2:     s.LightDark(s.Hex("#1d1d1f"), s.Hex("#e8e8ea")),
 		ink3:     s.LightDark(s.Hex("#3c3c43"), s.Hex("#c8c8c8")),
 		inkDim:   s.LightDark(s.Hex("#6b6b6b"), s.Hex("#808080")),
 	}
@@ -71,7 +73,7 @@ func renderNotchContent(snap NotchSnapshot) {
 	W, H := float32(snap.Width), float32(snap.Height)
 	pal := notchPal()
 
-	// Background chrome: pill/fillets/tail/orb or the folded rest pill.
+	// Background chrome: pill/fillets/tail/grip or the folded rest pill.
 	ui.Box().Style(
 		s.Position(s.Absolute), s.Left(s.Px(0)), s.Top(s.Px(0)),
 		s.Width(s.Px(W)), s.Height(s.Px(H)),
@@ -79,86 +81,208 @@ func renderNotchContent(snap NotchSnapshot) {
 		drawNotchChrome(p, snap, pal)
 	})
 
-	if snap.Folded {
+	foldT := clamp01f(snap.FoldT)
+	if foldT <= 0.001 {
 		return
 	}
 
-	// Rings + percentage inside each ring.
+	// Rings + percentage under each ring.
+	n := len(snap.Cells)
+	pillLen, centers := NotchPillLayout(n)
+
+	// Hand cursor over the six-dot carry grip (grabbing while carried).
+	if foldT > 0.86 {
+		gx, gy := notchLocal(snap.Edge, snap.Width, snap.Height, notchPillDepth/2, notchGripAlong(pillLen))
+		gr := float32(notchGripHot)
+		cur := s.CursorPointer
+		if snap.Dragging {
+			cur = s.CursorGrabbing
+		}
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Left(s.Px(gx-gr)), s.Top(s.Px(gy-gr)),
+			s.Width(s.Px(2*gr)), s.Height(s.Px(2*gr)), s.Cursor(cur),
+		)
+	}
+
+	cellF := notchCellScale(n)
+	center := float32(notchLong) / 2
+	halfLen := lerpf(notchRestLen, pillLen, foldT) / 2
+	depthP := lerpf(notchRestDepth, notchPillDepth, foldT)
+	reveal := clamp01f((depthP - 8) / 24)
 	for i, cell := range snap.Cells {
-		cx, cy := notchPillCenterInWindow(snap.Edge, snap.Width, snap.Height, i, len(snap.Cells))
-		drawNotchCell(cell, cx, cy, pal)
+		alpha := float32(1)
+		if foldT < 0.999 {
+			start := float32(i) * notchCellStagger
+			alpha = clamp01f((foldT-start)/notchCellFade) * reveal
+		}
+		if alpha <= 0.01 {
+			continue
+		}
+		diff := centers[i] - center
+		if float32(math.Abs(float64(diff))) > halfLen-2 {
+			continue
+		}
+		// Soft-clip the ring and its label to the shrinking pill ends while folding.
+		lo := diff - 22*cellF - 2
+		hi := diff + 22*cellF + 2
+		pdy := diff + notchPctShift*cellF
+		if pdy+9 > hi {
+			hi = pdy + 9
+		}
+		if pdy-9 < lo {
+			lo = pdy - 9
+		}
+		ext := hi
+		if -lo > ext {
+			ext = -lo
+		}
+		if over := ext - halfLen; over > 0 {
+			alpha *= clamp01f(1 - over/8)
+		}
+		if alpha <= 0.01 {
+			continue
+		}
+		slide := -(1 - alpha) * 10
+		depth := float32(notchPillDepth)/2 + slide
+		rx, ry := notchLocal(snap.Edge, snap.Width, snap.Height, depth, centers[i])
+		px, py := notchLocal(snap.Edge, snap.Width, snap.Height, depth, centers[i]+notchPctShift*cellF)
+		scale := cellF
+		if snap.PressedRing == i {
+			scale *= 0.93
+		} else if snap.Hover == i && !snap.Folded {
+			scale *= 1.04
+		}
+		drawNotchCell(cell, rx, ry, px, py, scale, alpha, snap.SpinPhase, pal)
 	}
 
 	// Hover card.
-	if snap.CardVisible && snap.Hover >= 0 {
+	if snap.CardVisible && snap.Hover >= 0 && foldT > 0.9 {
 		drawNotchCard(snap, pal)
 	}
 }
 
-func drawNotchCell(cell notchCell, cx, cy float32, pal notchPalette) {
-	w := float32(notchRing)
+// notchGlyphEl renders a provider's logo (themed) or its letter fallback.
+func notchGlyphEl(icon *providerIconAsset, glyph string, size float32, color s.Color) ui.Element {
+	if icon != nil {
+		switch {
+		case icon.svg != nil && icon.mono:
+			return ui.Icon(icon.svg).Style(
+				s.Width(s.Px(size)), s.Height(s.Px(size)), s.NoShrink(true), s.TextColor(color),
+			)
+		case icon.svg != nil:
+			return ui.Image(icon.svg).Style(
+				s.Width(s.Px(size)), s.Height(s.Px(size)), s.NoShrink(true), s.Radius(size*0.24),
+			)
+		case icon.bitmap != nil:
+			return ui.Image(icon.bitmap).Style(
+				s.Width(s.Px(size)), s.Height(s.Px(size)), s.NoShrink(true), s.Radius(size*0.24),
+			)
+		}
+	}
+	if glyph == "" {
+		glyph = "?"
+	}
+	return ui.Text(glyph).Style(
+		s.FontSize(size*0.82), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(color),
+	)
+}
+
+func notchArcPath(cx, cy, radius, a0, a1 float32) *ui.Path {
+	const steps = 28
+	path := &ui.Path{}
+	for i := 0; i <= steps; i++ {
+		a := a0 + (a1-a0)*float32(i)/float32(steps)
+		x := cx + radius*float32(math.Cos(float64(a)))
+		y := cy + radius*float32(math.Sin(float64(a)))
+		if i == 0 {
+			path.MoveTo(x, y)
+		} else {
+			path.LineTo(x, y)
+		}
+	}
+	return path
+}
+
+func drawNotchCell(cell notchCell, rx, ry, px, py, scale, alpha, spin float32, pal notchPalette) {
+	staleDim := float32(1)
+	if cell.Stale {
+		staleDim = 0.55
+	}
+	rSize := float32(notchRing) * scale
 	ui.ZStack().Style(
-		s.Position(s.Absolute), s.Left(s.Px(cx-w/2)), s.Top(s.Px(cy-w/2)),
-		s.Width(s.Px(w)), s.Height(s.Px(w)),
-		s.Align(s.Center), s.Justify(s.Center),
+		s.Position(s.Absolute), s.Left(s.Px(rx-rSize/2)), s.Top(s.Px(ry-rSize/2)),
+		s.Width(s.Px(rSize)), s.Height(s.Px(rSize)),
+		s.Align(s.Center), s.Justify(s.Center), s.Opacity(alpha),
 	).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
-			pcx := r.X + r.W/2
-			pcy := r.Y + r.H/2
-			strokeW := float32(4.0)
-			rad := (min(r.W, r.H) - strokeW) / 2
-			if rad <= 2 {
+			kk := min(r.W, r.H) / 56
+			if kk <= 0 {
 				return
 			}
-			track := pal.track
-			arc := pal.band(cell.Band)
-			if cell.Stale {
-				track = track.Alpha(0.55)
-				arc = arc.Alpha(0.55)
+			cx, cy := r.X+r.W/2, r.Y+r.H/2
+			stroke := 5 * kk
+			rad := 25 * kk
+			// Inner hole keeps the centre a touch lighter than the black pill.
+			p.FillPath((&ui.Path{}).Circle(cx, cy, 22*kk), pal.hole)
+			// Main track and main reading arc (r25 / stroke 5 of the 56 design box).
+			p.StrokePath((&ui.Path{}).Circle(cx, cy, rad), stroke, pal.track.Alpha(staleDim))
+			if cell.HasSecond {
+				p.StrokePath((&ui.Path{}).Circle(cx, cy, 16*kk), 2.4*kk, pal.track.Alpha(0.7*staleDim))
 			}
-			p.StrokePath((&ui.Path{}).Circle(pcx, pcy, rad), strokeW, track)
-			frac := float32(cell.Pct)
-			if frac < 0 {
-				frac = 0
-			}
-			if frac > 1 {
-				frac = 1
-			}
-			if cell.HasReading && frac > 0 {
-				if path := buildClockwiseArcRangePath(pcx, pcy, rad, 0, float64(frac), true); path != nil {
-					p.StrokePath(path, strokeW, arc)
+			if cell.HasReading && cell.Pct > 0 {
+				if path := buildClockwiseArcRangePath(cx, cy, rad, 0, clampFloat(cell.Pct, 0, 1), true); path != nil {
+					p.StrokePath(path.Cap(ui.RoundCap), stroke, pal.band(cell.Band).Alpha(staleDim))
 				}
 			}
+			if cell.HasSecond && cell.SecondPct > 0 {
+				if path := buildClockwiseArcRangePath(cx, cy, 16*kk, 0, clampFloat(cell.SecondPct, 0, 1), true); path != nil {
+					p.StrokePath(path.Cap(ui.RoundCap), 2.4*kk, pal.band(cell.SecondBand).Alpha(0.88*staleDim))
+				}
+			}
+			// Thin inner arc: a white spinner while this provider is refreshing.
+			if cell.Refreshing {
+				a0 := spin * 2 * math.Pi
+				path := notchArcPath(cx, cy, 19*kk, a0, a0+0.34*2*math.Pi)
+				p.StrokePath(path.Cap(ui.RoundCap), 2.5*kk, pal.ink)
+			}
 		})
-		txtCol := pal.ink
-		if cell.Stale {
-			txtCol = pal.ink.Alpha(0.55)
-		}
-		fontSize := float32(15)
-		if len([]rune(cell.PctText)) >= 4 {
-			fontSize = 12
-		}
+		// Provider mark inside the ring (dims with a stale reading).
+		ui.ZStack().Style(
+			s.Position(s.Absolute), s.Left(s.Px(0)), s.Top(s.Px(0)),
+			s.Width(s.Fill), s.Height(s.Fill),
+			s.Align(s.Center), s.Justify(s.Center), s.Opacity(staleDim),
+		).Children(func() {
+			notchGlyphEl(cell.Icon, cell.Glyph, notchRingGlyph*scale, pal.ink2)
+		})
+	})
+	// Percentage under the ring.
+	ui.ZStack().Style(
+		s.Position(s.Absolute), s.Left(s.Px(px-32)), s.Top(s.Px(py-8)),
+		s.Width(s.Px(64)), s.Height(s.Px(16)),
+		s.Align(s.Center), s.Justify(s.Center), s.Opacity(alpha*staleDim),
+	).Children(func() {
 		ui.Text(cell.PctText).Style(
-			s.FontSize(fontSize), s.FontWeight(s.Bold), s.FontFeatures("tnum"),
-			s.TextColor(txtCol), s.SingleLine(true),
+			s.FontSize(11*scale), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
+			s.TextColor(pal.ink), s.SingleLine(true),
 		)
 	})
 }
 
 func drawNotchCard(snap NotchSnapshot, pal notchPalette) {
-	top, ch := notchCardGeom(snap)
-	rect := notchLocalRect(snap.Edge, snap.Width, snap.Height, notchCardDepth, notchCardDepth+notchCardW, top, top+ch)
+	rect := notchCardRect(snap)
 	card := snap.Card
 	ui.Column().Style(
 		s.Position(s.Absolute), s.Left(s.Px(float32(rect.X))), s.Top(s.Px(float32(rect.Y))),
-		s.Width(s.Px(float32(rect.Width))),
+		s.Width(s.Px(float32(rect.Width))), s.Height(s.Px(float32(rect.Height))),
 		s.Padding(notchCardPad), s.Gap(6),
 		s.Background(pal.card), s.Radius(notchCardRadius),
-		s.BorderWidth(1), s.BorderColor(pal.cardLine),
 	).Children(func() {
-		ui.Text(card.Title).Style(
-			s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.ink), s.SingleLine(true),
-		)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			notchGlyphEl(card.Icon, card.Glyph, 16, pal.ink2)
+			ui.Text(card.Title).Style(
+				s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(pal.ink), s.SingleLine(true),
+			)
+		})
 		if strings.TrimSpace(card.Subtitle) != "" {
 			ui.Text(card.Subtitle).Style(
 				s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true),
@@ -183,30 +307,18 @@ func drawNotchCard(snap NotchSnapshot, pal notchPalette) {
 }
 
 func drawNotchCardRow(row notchCardWindow, pal notchPalette) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
-			ui.Text(row.Label).Style(s.FontSize(11), s.TextColor(pal.ink3), s.SingleLine(true))
-			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-				if row.PctText != "" {
-					ui.Text(row.PctText).Style(
-						s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.ink),
-						s.FontFeatures("tnum"), s.SingleLine(true),
-					)
-				}
-				if strings.TrimSpace(row.ResetText) != "" {
-					ui.Text(row.ResetText).Style(s.FontSize(10), s.TextColor(pal.inkDim), s.SingleLine(true))
-				}
-			})
+			ui.Text(row.Label).Style(
+				s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.ink2), s.SingleLine(true),
+			)
+			if strings.TrimSpace(row.ResetText) != "" {
+				ui.Text(row.ResetText).Style(s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true))
+			}
 		})
 		if row.HasBar {
-			barW := float32(notchCardW - 2*notchCardPad)
-			frac := float32(row.Pct)
-			if frac < 0 {
-				frac = 0
-			}
-			if frac > 1 {
-				frac = 1
-			}
+			barW := float32(notchCardW - 2*notchCardPad - 2)
+			frac := clamp01f(float32(row.Pct))
 			ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Px(4)), s.Background(pal.track), s.Radius(2)).Children(func() {
 				if frac > 0 {
 					ui.Box().Style(
@@ -216,6 +328,14 @@ func drawNotchCardRow(row notchCardWindow, pal notchPalette) {
 					)
 				}
 			})
+			if strings.TrimSpace(row.UsedText) != "" {
+				ui.Text(row.UsedText).Style(s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true))
+			}
+		} else if txt := strings.TrimSpace(row.PctText); txt != "" {
+			ui.Text(txt).Style(
+				s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.ink),
+				s.FontFeatures("tnum"), s.SingleLine(true),
+			)
 		}
 	})
 }
@@ -283,7 +403,7 @@ func notchFilletPath(edge string, W, H int, s0, R float32, startEnd bool) (*ui.P
 	// Filled region sits between the screen edge and the concave arc.
 	var fill, arc *ui.Path
 	toWin := func(d, a float32) (float32, float32) { return notchLocal(edge, W, H, d, a) }
-	n := 12
+	n := 16
 	points := make([][2]float32, 0, n+1)
 	if startEnd {
 		// circle centre (R, s0-R): arc from (0, s0-R) to (R, s0)
@@ -320,30 +440,48 @@ func notchFilletPath(edge string, W, H int, s0, R float32, startEnd bool) (*ui.P
 		x, y := toWin(pt[0], pt[1])
 		fill.LineTo(x, y)
 	}
-	jx, jy := toWin(0, s0)
+	// Extend the fill half a stroke width into the pill body so the fillet fill covers
+	// the pill's end stroke underneath it, leaving one continuous outer outline.
+	ext := float32(notchEdgeW/2 + 0.6)
+	endAlong := s0 + ext
+	if !startEnd {
+		endAlong = s0 - ext
+	}
+	jx, jy := toWin(R, endAlong)
+	fill.LineTo(jx, jy)
+	jx, jy = toWin(0, endAlong)
 	fill.LineTo(jx, jy)
 	fill.Close()
 	return fill, arc
 }
 
-func notchRestPillPath(edge string, W, H int, center float32) *ui.Path {
-	return notchPillPath(edge, W, H, center, notchRestLen, notchRestDepth, notchRestRadius)
-}
-
+// notchTailPath is codenotch's curved wedge tail: tip at the hovered ring, shoulders
+// tangent to the card edge so card and tail read as one shape.
 func notchTailPath(edge string, W, H int, baseCenter, tip float32) *ui.Path {
 	dTip := float32(notchPillDepth + notchTailGap)
-	dBase := float32(notchCardDepth + 2)
+	dBase := float32(notchCardDepth)
+	if dBase-dTip != notchTailLen {
+		dBase = dTip + notchTailLen
+	}
 	path := &ui.Path{}
 	toWin := func(d, a float32) (float32, float32) { return notchLocal(edge, W, H, d, a) }
-	// base side (card edge): top -> tip -> bottom
-	x, y := toWin(dBase, baseCenter-16)
+	x, y := toWin(dBase, baseCenter-notchTailHalf)
 	path.MoveTo(x, y)
-	c1x, c1y := toWin(dBase-7, baseCenter-9)
+	c1x, c1y := toWin(dBase, baseCenter-8.18)
+	c2x, c2y := toWin(dBase-notchTailHalf, baseCenter-3.93)
 	tx, ty := toWin(dTip, tip)
-	path.QuadTo(c1x, c1y, tx, ty)
-	c2x, c2y := toWin(dBase-7, baseCenter+9)
-	bx, by := toWin(dBase, baseCenter+16)
-	path.QuadTo(c2x, c2y, bx, by)
+	path.CubeTo(c1x, c1y, c2x, c2y, tx, ty)
+	c3x, c3y := toWin(dBase-notchTailHalf, baseCenter+3.93)
+	c4x, c4y := toWin(dBase, baseCenter+8.18)
+	bx, by := toWin(dBase, baseCenter+notchTailHalf)
+	path.CubeTo(c3x, c3y, c4x, c4y, bx, by)
+	// Tuck the base under the card (the card is drawn on top) so pixel rounding between
+	// the card's rounded rect and the tail's exact depth can't leave a hairline seam.
+	const overlap = float32(4)
+	ox, oy := toWin(dBase+overlap, baseCenter+notchTailHalf)
+	path.LineTo(ox, oy)
+	ox, oy = toWin(dBase+overlap, baseCenter-notchTailHalf)
+	path.LineTo(ox, oy)
 	path.Close()
 	return path
 }
@@ -352,64 +490,93 @@ func drawNotchChrome(p *ui.Painter, snap NotchSnapshot, pal notchPalette) {
 	W, H := snap.Width, snap.Height
 	edge := snap.Edge
 	center := float32(notchLong) / 2
-
-	if snap.Folded {
-		rest := notchRestPillPath(edge, W, H, center)
+	pT := clamp01f(snap.FoldT)
+	if pT <= 0.001 {
+		rest := notchPillPath(edge, W, H, center, notchRestLen, notchRestDepth, notchRestRadius)
 		p.FillPath(rest, pal.pill)
-		p.StrokePath(rest, notchEdgeW+1.5, pal.restEdge)
+		p.StrokePath(rest, notchEdgeW, pal.restEdge)
 		return
 	}
 
 	pillLen, centers := NotchPillLayout(len(snap.Cells))
-
-	// Fillets behind the pill.
-	s0 := center - pillLen/2
-	s1 := center + pillLen/2
-	for _, end := range []struct {
-		s     float32
-		start bool
-	}{{s0, true}, {s1, false}} {
-		fill, arc := notchFilletPath(edge, W, H, end.s, notchFilletR, end.start)
-		p.FillPath(fill, pal.pill)
-		p.StrokePath(arc, 1.6, pal.edge)
+	lenP := lerpf(notchRestLen, pillLen, pT)
+	depthP := lerpf(notchRestDepth, notchPillDepth, pT)
+	radP := lerpf(notchRestRadius, notchPillRadius, pT)
+	if radP > depthP {
+		radP = depthP
+	}
+	strokeCol := pal.edge
+	if pT < 0.18 {
+		strokeCol = pal.restEdge
 	}
 
-	// Tail behind the card (only when a card is showing).
-	if snap.CardVisible && snap.Hover >= 0 && snap.Hover < len(centers) {
+	// Tail behind the card.
+	if snap.CardVisible && snap.Hover >= 0 && snap.Hover < len(snap.Cells) && pT > 0.85 {
 		top, h := notchCardGeom(snap)
 		c := centers[snap.Hover]
 		baseC := c
-		if baseC < top+16 {
-			baseC = top + 16
+		if baseC < top+notchTailHalf {
+			baseC = top + notchTailHalf
 		}
-		if baseC > top+h-16 {
-			baseC = top + h - 16
+		if baseC > top+h-notchTailHalf {
+			baseC = top + h - notchTailHalf
 		}
-		tail := notchTailPath(edge, W, H, baseC, c)
-		p.FillPath(tail, pal.card)
+		p.FillPath(notchTailPath(edge, W, H, baseC, c), pal.card)
 	}
 
 	// Pill body.
-	pill := notchPillPath(edge, W, H, center, pillLen, notchPillDepth, notchPillRadius)
+	pill := notchPillPath(edge, W, H, center, lenP, depthP, radP)
 	p.FillPath(pill, pal.pill)
-	p.StrokePath(pill, notchEdgeW, pal.edge)
+	p.StrokePath(pill, notchEdgeW, strokeCol)
 
-	// Settings/drag orb beyond the far end of the pill.
-	orbAlong := center + pillLen/2 + notchOrbOffset
-	od, os := notchLocal(edge, W, H, notchPillDepth/2, orbAlong)
-	p.FillPath((&ui.Path{}).Circle(od, os, notchOrbR), pal.pill)
-	p.StrokePath((&ui.Path{}).Circle(od, os, notchOrbR), 1.8, pal.edge)
-	dot := pal.ink3
-	vertical := NotchEdgeIsVertical(edge)
-	for _, dy := range []float32{-5.5, 0, 5.5} {
-		for _, dx := range []float32{-3.4, 3.4} {
-			var lx, ly float32
-			if vertical {
-				lx, ly = dx, dy
-			} else {
-				lx, ly = dy, dx
+	// Fillets sit on top of the pill body so their fill covers the pill's end stroke
+	// between the screen edge and the arc, leaving one continuous outer outline.
+	fa := clamp01f((pT - 0.5) / 0.5)
+	if fa > 0.01 {
+		s0 := center - lenP/2
+		s1 := center + lenP/2
+		for _, end := range []struct {
+			s     float32
+			start bool
+		}{{s0, true}, {s1, false}} {
+			fill, arc := notchFilletPath(edge, W, H, end.s, notchFilletR, end.start)
+			p.FillPath(fill, pal.pill.Alpha(fa))
+			p.StrokePath(arc.Cap(ui.RoundCap), notchEdgeW, pal.edge.Alpha(fa))
+		}
+	}
+
+	// Six-dot carry grip beyond the far end of the pill: codenotch's goo drop
+	// that separates into two lines of three, solid like the notch with no
+	// outline. Dots swell under the pointer and squeeze while carried.
+	sep := clamp01f((pT - 0.86) / 0.14)
+	if sep > 0.01 {
+		step := func(x float32) float32 {
+			x = clamp01f(x)
+			return x * x * (3 - 2*x)
+		}
+		vertical := NotchEdgeIsVertical(edge)
+		gripAlong := notchGripAlong(pillLen)
+		gd, gs := notchLocal(edge, W, H, notchPillDepth/2, gripAlong)
+		sq := clamp01f(snap.GripSqueeze)
+		dotR := notchGripDotR * (1 + notchGripGrow*clamp01f(snap.GripHover)) * lerpf(1, notchGripSqDot, sq)
+		pitch := notchGripPitch * lerpf(1, notchGripSqPitch, sq)
+		idx := 0
+		for _, dl := range []float32{-0.5, 0.5} {
+			for _, dd := range []float32{-1, 0, 1} {
+				s := step((sep - 0.32 - 0.015*float32(idx)) / 0.4)
+				r := dotR * (1 + 1.9*(1-s)) * step(sep/0.12)
+				idx++
+				if r <= 0.05 {
+					continue
+				}
+				var ox, oy float32
+				if vertical {
+					ox, oy = dd*pitch*s, dl*pitch*s
+				} else {
+					ox, oy = dl*pitch*s, dd*pitch*s
+				}
+				p.FillPath((&ui.Path{}).Circle(gd+ox, gs+oy, r), pal.pill)
 			}
-			p.FillPath((&ui.Path{}).Circle(od+lx, os+ly, 1.55), dot)
 		}
 	}
 }

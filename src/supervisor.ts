@@ -223,6 +223,15 @@ export class HelperSupervisor {
   }
 
   private launchHelper(): void {
+    // Re-stage on every launch so a rebuilt bundled helper is picked up by a plain helper restart.
+    const bundled = resolveBundledHelperPath(this.pluginRoot);
+    if (bundled) {
+      try {
+        this.stagedExe = stageHelperBinary(bundled, this.stateDir);
+      } catch (err) {
+        this.logFn(`Failed to stage helper binary: ${(err as Error).message}`);
+      }
+    }
     if (this.stopped || !this.stagedExe) return;
     if (this.isRunning()) return;
 

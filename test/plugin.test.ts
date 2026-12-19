@@ -410,13 +410,15 @@ describe("HelperSupervisor restart", () => {
     }));
 
     const children: any[] = [];
+    const spawnedPaths: string[] = [];
     const env = { XDG_CONFIG_HOME: tmp, MAGPIE_PERCH_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
     const supervisor = new HelperSupervisor({
       pluginRoot,
       env,
       startupDelayMs: 0,
       pollIntervalMs: 60_000,
-      spawnFn: (() => {
+      spawnFn: ((exe: string) => {
+        spawnedPaths.push(exe);
         const child = fakeHelperChild();
         children.push(child);
         return child;
@@ -428,10 +430,14 @@ describe("HelperSupervisor restart", () => {
       await new Promise((r) => setTimeout(r, 30));
       expect(children.length).toBe(1);
 
+      // A rebuilt bundled helper must be staged by a plain user restart, without a plugin reload.
+      writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe-v2");
       children[0].exitCode = 4;
       children[0].emit("exit", 4, null);
       await new Promise((r) => setTimeout(r, 30));
       expect(children.length).toBe(2);
+      expect(spawnedPaths[1]).not.toBe(spawnedPaths[0]);
+      expect(readFileSync(spawnedPaths[1], "utf8")).toBe("fake-helper-exe-v2");
       expect(supervisor.isRunning()).toBe(true);
 
       children[1].exitCode = 0;

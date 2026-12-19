@@ -18,11 +18,11 @@ import (
 )
 
 type perchApp struct {
-	stateDir    string
-	configPath  string
-	statePath   string
-	indexPath   string
-	fixturePath string
+	stateDir     string
+	configPath   string
+	statePath    string
+	indexPath    string
+	fixturePath  string
 	portFlag     int
 	styleFlag    string
 	barColorFlag string
@@ -507,6 +507,10 @@ func (a *perchApp) rebuildTrayMenu() {
 		Label: tr(m.Lang, "立即刷新", "Refresh now"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.triggerManualRefresh() },
 	}
+	openSettings := &mygo.MenuItem{
+		Label: tr(m.Lang, "打开设置", "Open settings"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { go a.openNotchSettings() },
+	}
 	styleSub := []*mygo.MenuItem{
 		{
 			Label:   tr(m.Lang, "玻璃卡片（步调进度条）", "Glass (pace bars)"),
@@ -630,7 +634,7 @@ func (a *perchApp) rebuildTrayMenu() {
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.recentreNotch() },
 	})
 	notchItem := &mygo.MenuItem{
-		Label:   tr(m.Lang, "边缘吸附（Notch）", "Edge notch"),
+		Label: tr(m.Lang, "边缘吸附（Notch）", "Edge notch"),
 		Submenu: []*mygo.MenuItem{
 			{
 				Label:   tr(m.Lang, "收起为贴边 Notch", "Dock as edge notch"),
@@ -652,6 +656,7 @@ func (a *perchApp) rebuildTrayMenu() {
 	trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 		toggle,
 		refresh,
+		openSettings,
 		styleItem,
 		notchItem,
 		prioItem,
@@ -1415,9 +1420,10 @@ func main() {
 					if app.notch == nil {
 						return
 					}
-					app.notch.Folded = false
+					app.notch.setFolded(false, false, time.Now())
 					app.notch.Hover = openIdx
 					app.notch.CardVisible = true
+					app.notch.cardHover = -2
 					app.notch.FoldHoldTill = time.Now().Add(30 * time.Second)
 					app.applyNotch()
 				})
