@@ -130,18 +130,28 @@ func ComputeWindowSize(m RenderModel) (int, int) {
 	}
 
 	if m.Style == "numbers" {
-		// 2px border + 10px top pad + 10px bottom pad = 22px
-		h := 22 + headerH
+		// Calibrated so optical bottom inset matches optical top inset (~13.7 DIP) across any row count.
+		numHeaderH := 0
+		if m.ShowHeader {
+			numHeaderH = 23 // ~15px header + 8px gap
+		}
+		h := 20 + numHeaderH
 		for i, a := range m.Accounts {
 			if i > 0 {
-				h += 5 // hairline divider gap
+				h += 1 // actual 1px hairline divider (Gap=0)
 			}
-			h += 25
+			rowH := 29 // Padding(4.5) + Border(1) + micro-meter
+			if a.Kind == "balance" && strings.TrimSpace(a.Balance) != "" {
+				rowH = 26
+			} else if len(PrimaryWindows(a, 3)) == 0 {
+				rowH = 26
+			}
+			h += rowH
 			if m.ExpandedPin != "" && a.StableKey() == m.ExpandedPin {
-				h += detailDrawerHeight(a, m) + 4
+				h += detailDrawerHeight(a, m) - 18
 			}
 		}
-		return numbersWindowWidth, clampInt(h, 52+headerH, maxWindowHeight)
+		return numbersWindowWidth, clampInt(h, 52+numHeaderH, maxWindowHeight)
 	}
 
 	if m.Style == "rings" {
@@ -473,10 +483,14 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 				return
 			}
 
+			bottomPad := float32(10)
+			if m.Style == "numbers" {
+				bottomPad = 6
+			}
 			body := ui.ScrollView().Style(
 				s.Width(s.Fill),
 				s.Grow(1),
-				s.Padding(0, 11, 10, 11),
+				s.Padding(0, 11, bottomPad, 11),
 			).KeepScrollbars(true).ScrollbarStyle(ui.ScrollbarStyle{
 				TrackWidth:     10,
 				ThumbWidth:     4,
