@@ -22,11 +22,35 @@
       <div id="save-status" class="status-pill" aria-live="polite" data-i18n="Reading settings…">Reading settings…</div>
     </header>
 
-    <section class="card" aria-labelledby="sec-style">
+    <section class="card" aria-labelledby="sec-surface">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-surface" data-i18n="Display surface">Display surface</h2>
+          <p class="hint" data-i18n="Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.">Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.</p>
+        </div>
+      </div>
+      <div class="surface-grid" id="surface-group" role="radiogroup" aria-label="Display surface" data-i18n-aria-label="Display surface">
+        <button type="button" class="surface-option" data-surface="hud" role="radio">
+          <strong data-i18n="Free HUD">Free HUD</strong>
+          <span data-i18n="Draggable floating cards on the desktop">Draggable floating cards on the desktop</span>
+        </button>
+        <button type="button" class="surface-option" data-surface="notch" role="radio">
+          <strong data-i18n="Edge notch">Edge notch</strong>
+          <span data-i18n="Thin docked strip with quota rings and hover cards">Thin docked strip with quota rings and hover cards</span>
+        </button>
+        <button type="button" class="surface-option" data-surface="taskbar" role="radio">
+          <strong data-i18n="Taskbar">Taskbar</strong>
+          <span data-i18n="Native strip placed in a free gap on the Windows taskbar">Native strip placed in a free gap on the Windows taskbar</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="card" id="style-card" aria-labelledby="sec-style">
       <div class="card-head">
         <h2 id="sec-style" data-i18n="Appearance">Appearance</h2>
         <span class="hint" data-i18n="Right-click the HUD or tray to switch anytime">Right-click the HUD or tray to switch anytime</span>
       </div>
+      <p class="surface-note" id="style-inactive-note" hidden data-i18n="HUD styles apply only on the free HUD surface; switch display surface above to see them.">HUD styles apply only on the free HUD surface; switch display surface above to see them.</p>
       <div class="style-grid" role="radiogroup" aria-label="HUD style" data-i18n-aria-label="HUD style">
         <label class="style-option" data-style="glass">
           <input type="radio" name="style" value="glass" checked>
@@ -270,6 +294,7 @@
           <p class="hint" data-i18n="Drag the HUD to a screen edge (or right-click the tray icon) to dock it as a thin edge notch with quota rings. Hover a ring to expand its card; click a ring to refresh that provider; Alt+drag the pill or drag the grip dot to move the notch along edges.">Drag the HUD to a screen edge (or right-click the tray icon) to dock it as a thin edge notch with quota rings. Hover a ring to expand its card; click a ring to refresh that provider; Alt+drag the pill or drag the grip dot to move the notch along edges.</p>
         </div>
         <div class="head-actions">
+          <button type="button" id="btn-notch-dock" class="ghost-btn" data-i18n="Dock as edge notch">Dock as edge notch</button>
           <button type="button" id="btn-notch-recentre" class="ghost-btn" data-i18n="Recentre on screen">Recentre on screen</button>
         </div>
       </div>
@@ -452,11 +477,10 @@
 
       <div class="control-row">
         <div class="control-label">
-          <span data-i18n="Taskbar mode">Taskbar mode</span>
-          <span class="hint" data-i18n="Docks a native strip of quota rings to the Windows taskbar, placed in a free gap on the chosen side of the taskbar buttons; hides the HUD and notch while active. Hover a ring for details, click to refresh.">把原生额度圆环条挂到 Windows 任务栏上，自动在任务栏按钮左侧或右侧的空档中停靠；启用期间隐藏悬浮窗与贴边 Notch。悬停圆环看详情，点击刷新。</span>
+          <span data-i18n="Taskbar side">Taskbar side</span>
+          <span class="hint" data-i18n="Choose the free gap left or right of the taskbar buttons; enable Taskbar from Display surface above. While active it hides the HUD and notch; hover a ring for details, click to refresh.">选择任务栏按钮左侧或右侧的空档；在顶部「显示表面」选择「任务栏」即可启用。启用期间隐藏悬浮窗与贴边 Notch；悬停圆环看详情，点击刷新。</span>
         </div>
-        <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar mode" data-i18n-aria-label="Taskbar mode">
-          <button type="button" class="seg-btn" data-taskbar-mode="off" data-i18n="Off">Off</button>
+        <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar side" data-i18n-aria-label="Taskbar side">
           <button type="button" class="seg-btn" data-taskbar-mode="left" data-i18n="Left">Left</button>
           <button type="button" class="seg-btn" data-taskbar-mode="right" data-i18n="Right">Right</button>
         </div>

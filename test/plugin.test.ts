@@ -157,6 +157,7 @@ describe("config-sync & plugins.json lifecycle", () => {
       notchBorderWidth: 2.5,
       notchBorderOpacity: 0.15,
       notchBorderColor: "#ffffff",
+      surface: "hud",
       taskbarMode: "off",
       updatedAt: 12345,
     });
@@ -180,8 +181,12 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(normalizeHelperConfig({ style: "tabs" }).style).toBe("tabs");
     expect(normalizeHelperConfig({ style: "codex" as never }).style).toBe("tabs");
     expect(normalizeHelperConfig({ taskbarMode: "left" }).taskbarMode).toBe("left");
+    expect(normalizeHelperConfig({ taskbarMode: "left" }).surface).toBe("taskbar");
     expect(normalizeHelperConfig({ taskbarMode: "right" }).taskbarMode).toBe("right");
     expect(normalizeHelperConfig({ taskbarMode: "top" as never }).taskbarMode).toBe("off");
+    expect(normalizeHelperConfig({ surface: "notch", taskbarMode: "left" }).surface).toBe("notch");
+    expect(normalizeHelperConfig({ surface: "hud", taskbarMode: "left" }).surface).toBe("hud");
+    expect(normalizeHelperConfig({ surface: "taskbar" }).taskbarMode).toBe("left");
     expect(custom.barColorMode).toBe("provider");
     expect(custom.percentMode).toBe("used");
     expect(custom.showHeader).toBe(false);
@@ -388,14 +393,22 @@ describe("config-sync & plugins.json lifecycle", () => {
         accountsFollow: false,
         hiddenAccounts: ["openrouter/demo-1", "", 42],
         accountOrder: ["codex/demo-1"],
+        style: "glass",
+        surface: "taskbar",
+        taskbarMode: "right",
+        notchScale: 1.25,
+        bogusField: "ignored",
         updatedAt: 123456789,
-        style: "glass", // not in the allow-list
       }, env)).toBe(true);
 
       const saved = JSON.parse(readFileSync(pluginsPath, "utf8"));
       expect(saved.plugins[0]).toEqual({ spec: "other-plugin", options: { keep: true } });
       const opts = saved.plugins[1].options;
-      expect(opts.style).toBe("numbers");
+      expect(opts.style).toBe("glass");
+      expect(opts.surface).toBe("taskbar");
+      expect(opts.taskbarMode).toBe("right");
+      expect(opts.notchScale).toBe(1.25);
+      expect(opts.bogusField).toBeUndefined();
       expect(opts.providerLogos.codex.src).toBe("data:image/svg+xml;base64,PHN2Zy8+");
       expect(opts.accountsFollow).toBe(false);
       expect(opts.hiddenAccounts).toEqual(["openrouter/demo-1"]);

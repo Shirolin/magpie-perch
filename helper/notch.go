@@ -2089,17 +2089,21 @@ func (a *perchApp) dock(edge string, along float64, monitorLabel string) {
 		a.mu.Unlock()
 		return
 	}
-	if a.win != nil && !a.win.IsDestroyed() {
+	fromSurfaceSwitch := EffectiveSurface(a.cfg, a.winState) == "notch"
+	if a.win != nil && !a.win.IsDestroyed() && !fromSurfaceSwitch {
 		b := a.win.Bounds()
 		a.winState.HasPosition = true
 		a.winState.X = b.X
 		a.winState.Y = b.Y
 		a.winState.Hidden = a.winState.Hidden || !a.win.IsVisible()
 	}
+	now := time.Now().UnixMilli()
 	a.winState.Docked = true
+	a.winState.SurfaceLocal = "notch"
+	a.winState.SurfaceOverrideAt = now
 	a.winState.NotchEdge = edge
 	a.winState.NotchEdgeLocal = edge
-	a.winState.NotchOverrideAt = time.Now().UnixMilli()
+	a.winState.NotchOverrideAt = now
 	if a.winState.NotchAlong == nil {
 		a.winState.NotchAlong = map[string]float64{}
 	}
@@ -2108,6 +2112,7 @@ func (a *perchApp) dock(edge string, along float64, monitorLabel string) {
 	show := EffectiveNotchShow(a.cfg, a.winState)
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 
 	mygo.RunOnMain(func() {
 		if a.win != nil && !a.win.IsDestroyed() {
@@ -2139,8 +2144,11 @@ func (a *perchApp) undock() {
 	}
 	a.winState.Docked = false
 	a.winState.Hidden = false
+	a.winState.SurfaceLocal = "hud"
+	a.winState.SurfaceOverrideAt = time.Now().UnixMilli()
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
@@ -2157,6 +2165,7 @@ func (a *perchApp) undock() {
 			}
 			a.notch.lastInputKey = ""
 		}
+		a.applyTaskbarMode()
 		if a.win != nil && !a.win.IsDestroyed() {
 			b := a.win.Bounds()
 			nx, ny := a.clampOnCurrentDisplays(true, b.X, b.Y, b.Width, b.Height)
@@ -2226,6 +2235,7 @@ func (a *perchApp) setNotchEdge(edge string) {
 	}
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if wasDocked && a.notch != nil {
 			a.mu.Lock()
@@ -2288,6 +2298,7 @@ func (a *perchApp) setNotchWeeklyRing(mode string) {
 	a.winState.NotchWeeklyRing = mode
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2301,6 +2312,7 @@ func (a *perchApp) toggleNotchWeeklyRingDashed() {
 	a.winState.NotchWeeklyRingDashed = !a.winState.NotchWeeklyRingDashed
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2315,6 +2327,7 @@ func (a *perchApp) setNotchAA(mode string) {
 	a.winState.NotchAA = mode
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2329,6 +2342,7 @@ func (a *perchApp) setNotchColorTransition(mode string) {
 	a.winState.NotchColorTransition = mode
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2347,6 +2361,7 @@ func (a *perchApp) setNotchWatchPct(pct int) {
 	a.winState.NotchWatchPct = pct
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2365,6 +2380,7 @@ func (a *perchApp) setNotchCriticalPct(pct int) {
 	a.winState.NotchCriticalPct = pct
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2379,6 +2395,7 @@ func (a *perchApp) toggleNotchResetAlerts() {
 	off := a.winState.NotchResetAlertsOff
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch == nil {
 			return
@@ -2396,6 +2413,7 @@ func (a *perchApp) toggleNotchResetSound() {
 	a.winState.NotchResetSoundOff = !a.winState.NotchResetSoundOff
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2409,6 +2427,7 @@ func (a *perchApp) toggleNotchAdaptivePill() {
 	a.winState.NotchAdaptiveOff = !a.winState.NotchAdaptiveOff
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.notch.behindAt = time.Time{}
@@ -2424,6 +2443,7 @@ func (a *perchApp) setNotchScale(scale float64) {
 	a.winState.NotchScale = scale
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.notch.hasLastBnds = false
@@ -2440,6 +2460,7 @@ func (a *perchApp) setNotchBorderWidth(v float64) {
 	a.winState.NotchBorderWidth = &v
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2454,6 +2475,7 @@ func (a *perchApp) setNotchBorderOpacity(v float64) {
 	a.winState.NotchBorderOpacity = &v
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2468,6 +2490,7 @@ func (a *perchApp) setNotchBorderColor(hex string) {
 	a.winState.NotchBorderColor = hex
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			a.applyNotch()
@@ -2498,6 +2521,7 @@ func (a *perchApp) setNotchShowLocal(mode string) {
 	a.winState.NotchOverrideAt = time.Now().UnixMilli()
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	mygo.RunOnMain(func() {
 		if a.notch != nil {
 			now := time.Now()
@@ -2713,6 +2737,9 @@ func (a *perchApp) notchTick() {
 				a.applyNotch()
 			}
 		}
+		return
+	}
+	if a.taskbarActive() {
 		return
 	}
 	a.mu.Lock()
@@ -3310,9 +3337,11 @@ func (a *perchApp) advanceNotchLanding(now time.Time) bool {
 	label := rt.landLabel
 	a.mu.Lock()
 	a.winState.Docked = true
+	a.winState.SurfaceLocal = "notch"
+	a.winState.SurfaceOverrideAt = time.Now().UnixMilli()
 	a.winState.NotchEdge = edge
 	a.winState.NotchEdgeLocal = edge
-	a.winState.NotchOverrideAt = time.Now().UnixMilli()
+	a.winState.NotchOverrideAt = a.winState.SurfaceOverrideAt
 	if a.winState.NotchAlong == nil {
 		a.winState.NotchAlong = map[string]float64{}
 	}
@@ -3321,6 +3350,7 @@ func (a *perchApp) advanceNotchLanding(now time.Time) bool {
 	show := EffectiveNotchShow(a.cfg, a.winState)
 	a.persistStateLocked()
 	a.mu.Unlock()
+	a.emitEffectiveOptionsPatch()
 	rt.setFolded(show == "hover", true, now)
 	rt.hasLastBnds = false
 	a.applyNotch()
@@ -3414,7 +3444,7 @@ func (a *perchApp) showNotchResetAlert(ev ResetAlert) {
 	off := EffectiveNotchResetAlertsOff(a.cfg, a.winState)
 	soundOff := EffectiveNotchResetSoundOff(a.cfg, a.winState)
 	a.mu.Unlock()
-	if !docked || off {
+	if !docked || off || a.taskbarActive() || a.currentSurface() != "notch" {
 		return
 	}
 	snap := a.buildNotchSnapshot()
@@ -3434,7 +3464,7 @@ func (a *perchApp) previewNotchResetAlert() {
 	a.mu.Lock()
 	docked := a.winState.Docked
 	a.mu.Unlock()
-	if !docked {
+	if !docked || a.taskbarActive() || a.currentSurface() != "notch" {
 		return
 	}
 	snap := a.buildNotchSnapshot()

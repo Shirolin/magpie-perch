@@ -24,6 +24,7 @@
     notchShow: "hover",
     notchSlots: [],
     notchEdge: "right",
+    surface: "hud",
     taskbarMode: "off",
     notchRecentreAt: 0,
     notchScale: 1,
@@ -50,6 +51,7 @@
   const ICON_MODES = ["logo", "monogram", "dot", "off"];
   const NOTCH_SHOWS = ["show", "hover", "hide"];
   const NOTCH_EDGES = ["right", "left", "top", "bottom"];
+  const DISPLAY_SURFACES = ["hud", "notch", "taskbar"];
   const TASKBAR_MODES = ["off", "left", "right"];
   const NOTCH_SCALES = [0.8, 1, 1.25];
   const NOTCH_WEEKLY = ["off", "inside", "outside"];
@@ -80,6 +82,7 @@
     "notchShow",
     "notchSlots",
     "notchEdge",
+    "surface",
     "taskbarMode",
     "notchRecentreAt",
     "notchScale",
@@ -110,6 +113,9 @@
   const portInput = document.getElementById("port");
   const intervalBtns = Array.from(document.querySelectorAll("#interval-group .seg-btn"));
   const styleOptions = Array.from(document.querySelectorAll(".style-option"));
+  const styleCard = document.getElementById("style-card");
+  const styleInactiveNote = document.getElementById("style-inactive-note");
+  const surfaceBtns = Array.from(document.querySelectorAll("#surface-group .surface-option"));
   const accountsList = document.getElementById("accounts-list");
   const btnShowAll = document.getElementById("btn-show-all");
   const btnHideAll = document.getElementById("btn-hide-all");
@@ -134,6 +140,7 @@
   const notchWeeklyBtns = Array.from(document.querySelectorAll("#notch-weekly-group .seg-btn"));
   const notchTransitionBtns = Array.from(document.querySelectorAll("#notch-transition-group .seg-btn"));
   const notchSlotsEl = document.getElementById("notch-slots");
+  const btnNotchDock = document.getElementById("btn-notch-dock");
   const btnNotchRecentre = document.getElementById("btn-notch-recentre");
   const notchWeeklyDashedInput = document.getElementById("notch-weekly-dashed");
   const notchAdaptiveInput = document.getElementById("notch-adaptive");
@@ -248,7 +255,10 @@
       : [];
     const notchEdge = NOTCH_EDGES.includes(src.notchEdge) ? src.notchEdge : "right";
     const rawTaskbarMode = typeof src.taskbarMode === "string" ? src.taskbarMode.trim().toLowerCase() : "";
-    const taskbarMode = TASKBAR_MODES.includes(rawTaskbarMode) ? rawTaskbarMode : "off";
+    const parsedTaskbarMode = TASKBAR_MODES.includes(rawTaskbarMode) ? rawTaskbarMode : "off";
+    const rawSurface = typeof src.surface === "string" ? src.surface.trim().toLowerCase() : "";
+    const surface = DISPLAY_SURFACES.includes(rawSurface) ? rawSurface : parsedTaskbarMode !== "off" ? "taskbar" : "hud";
+    const taskbarMode = surface === "taskbar" && parsedTaskbarMode === "off" ? "left" : parsedTaskbarMode;
     let notchRecentreAt = Number(src.notchRecentreAt);
     if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
     notchRecentreAt = Math.floor(notchRecentreAt);
@@ -313,6 +323,7 @@
       notchShow,
       notchSlots,
       notchEdge,
+      surface,
       taskbarMode,
       notchRecentreAt,
       notchScale,
@@ -410,6 +421,17 @@
 
     for (const btn of notchEdgeBtns) {
       btn.classList.toggle("active", btn.dataset.notchEdge === state.notchEdge);
+    }
+
+    for (const btn of surfaceBtns) {
+      const active = btn.dataset.surface === state.surface;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+    }
+    if (styleCard) styleCard.classList.toggle("surface-inactive", state.surface !== "hud");
+    if (styleInactiveNote) styleInactiveNote.hidden = state.surface === "hud";
+    if (btnNotchDock) {
+      btnNotchDock.textContent = state.surface === "notch" ? t("Back to free HUD") : t("Dock as edge notch");
     }
 
     for (const btn of taskbarModeBtns) {
@@ -876,9 +898,21 @@
       });
     }
 
+    for (const btn of surfaceBtns) {
+      btn.addEventListener("click", () => {
+        const next = DISPLAY_SURFACES.includes(btn.dataset.surface) ? btn.dataset.surface : "hud";
+        state.surface = next;
+        if (next === "taskbar" && state.taskbarMode === "off") state.taskbarMode = "left";
+        render();
+        scheduleSave();
+      });
+    }
+
     for (const btn of taskbarModeBtns) {
       btn.addEventListener("click", () => {
-        state.taskbarMode = TASKBAR_MODES.includes(btn.dataset.taskbarMode) ? btn.dataset.taskbarMode : "off";
+        const mode = TASKBAR_MODES.includes(btn.dataset.taskbarMode) ? btn.dataset.taskbarMode : "left";
+        state.taskbarMode = mode === "off" ? "left" : mode;
+        state.surface = "taskbar";
         render();
         scheduleSave();
       });
@@ -963,6 +997,14 @@
         } else {
           state.notchSlots = boxes.length > 0 && checked.length === boxes.length ? [] : checked;
         }
+        scheduleSave();
+      });
+    }
+
+    if (btnNotchDock) {
+      btnNotchDock.addEventListener("click", () => {
+        state.surface = state.surface === "notch" ? "hud" : "notch";
+        render();
         scheduleSave();
       });
     }

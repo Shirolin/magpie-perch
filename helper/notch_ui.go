@@ -1167,10 +1167,39 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	borderColor := EffectiveNotchBorderColor(a.cfg, a.winState)
 	monitor := a.winState.NotchMonitor
 	taskbarMode := EffectiveTaskbarMode(a.cfg, a.winState)
+	surface := EffectiveSurface(a.cfg, a.winState)
+	style := EffectiveStyle(a.cfg, a.winState)
 	a.mu.Unlock()
 	displays := notchDisplays()
 
 	menu.Item(tr(lang, "立即刷新", "Refresh now")).OnClick(a.triggerManualRefresh)
+
+	menu.Submenu(tr(lang, "显示表面", "Surface"), func(sm *ui.Menu) {
+		for _, it := range []struct{ id, zh, en string }{
+			{"hud", "自由 HUD", "Free HUD"},
+			{"notch", "贴边 Notch", "Edge notch"},
+			{"taskbar", "任务栏", "Taskbar"},
+		} {
+			item := it
+			sm.Item(tr(lang, item.zh, item.en)).Checked(surface == item.id).OnClick(func() {
+				a.setSurface(item.id)
+			})
+		}
+	})
+
+	menu.Submenu(tr(lang, "HUD 外观样式", "HUD style"), func(sm *ui.Menu) {
+		for _, it := range []struct{ id, zh, en string }{
+			{"glass", "玻璃卡片（步调进度条）", "Glass (pace bars)"},
+			{"rings", "紧凑圆环（Magpie 风格）", "Rings (Magpie style)"},
+			{"numbers", "极简微仪表（超紧凑）", "Numbers (micro meters)"},
+			{"tabs", "单账号卡（顶部 Tab）", "Tabs (single account)"},
+		} {
+			item := it
+			sm.Item(tr(lang, item.zh, item.en)).Checked(style == item.id).OnClick(func() {
+				a.setStyle(item.id)
+			})
+		}
+	})
 
 	menu.Submenu(tr(lang, "显示方式", "Show"), func(sm *ui.Menu) {
 		for _, it := range []struct{ id, zh, en string }{
@@ -1230,7 +1259,11 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 			{"right", "任务栏右侧空档", "Right gap"},
 		} {
 			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(taskbarMode == item.id).OnClick(func() {
+			checked := surface != "taskbar" && item.id == "off"
+			if surface == "taskbar" && item.id != "off" {
+				checked = taskbarMode == item.id
+			}
+			sm.Item(tr(lang, item.zh, item.en)).Checked(checked).OnClick(func() {
 				a.setTaskbarModeLocal(item.id)
 			})
 		}
@@ -1366,8 +1399,8 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 
 	menu.Separator()
 	menu.Item(tr(lang, "设置…", "Settings…")).OnClick(a.openNotchSettings)
-	if docked {
-		menu.Item(tr(lang, "恢复自由卡片", "Back to free HUD")).OnClick(a.undock)
+	if docked && surface == "notch" {
+		menu.Item(tr(lang, "恢复自由卡片", "Back to free HUD")).OnClick(func() { a.setSurface("hud") })
 	}
 	menu.Item(tr(lang, "重启", "Restart")).OnClick(a.requestRestart)
 	menu.Item(tr(lang, "退出", "Quit")).Danger().OnClick(a.shutdown)

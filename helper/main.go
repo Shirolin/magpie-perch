@@ -213,10 +213,28 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 }
 
 type helperOptionsPatch struct {
-	AccountsFollow bool     `json:"accountsFollow"`
-	HiddenAccounts []string `json:"hiddenAccounts"`
-	AccountOrder   []string `json:"accountOrder"`
-	UpdatedAt      int64    `json:"updatedAt"`
+	AccountsFollow        bool     `json:"accountsFollow"`
+	HiddenAccounts        []string `json:"hiddenAccounts"`
+	AccountOrder          []string `json:"accountOrder"`
+	Style                 string   `json:"style"`
+	Surface               string   `json:"surface"`
+	TaskbarMode           string   `json:"taskbarMode"`
+	NotchShow             string   `json:"notchShow"`
+	NotchEdge             string   `json:"notchEdge"`
+	NotchScale            float64  `json:"notchScale"`
+	NotchWeeklyRing       string   `json:"notchWeeklyRing"`
+	NotchWeeklyRingDashed bool     `json:"notchWeeklyRingDashed"`
+	NotchAdaptiveOff      bool     `json:"notchAdaptiveOff"`
+	NotchAA               string   `json:"notchAA"`
+	NotchColorTransition  string   `json:"notchColorTransition"`
+	NotchWatchPct         int      `json:"notchWatchPct"`
+	NotchCriticalPct      int      `json:"notchCriticalPct"`
+	NotchResetAlerts      bool     `json:"notchResetAlerts"`
+	NotchResetSound       bool     `json:"notchResetSound"`
+	NotchBorderWidth      float64  `json:"notchBorderWidth"`
+	NotchBorderOpacity    float64  `json:"notchBorderOpacity"`
+	NotchBorderColor      string   `json:"notchBorderColor"`
+	UpdatedAt             int64    `json:"updatedAt"`
 }
 
 type helperMessage struct {
@@ -233,6 +251,48 @@ func (a *perchApp) emitOptionsPatch(patch helperOptionsPatch) {
 	_ = enc.Encode(helperMessage{Type: "options-patch", Patch: patch})
 }
 
+// optionsPatchLocked snapshots the effective settings so local tray/notch actions
+// stay in sync with plugins.json and the settings page. Caller must hold a.mu.
+func (a *perchApp) optionsPatchLocked(updatedAt int64) helperOptionsPatch {
+	surface := EffectiveSurface(a.cfg, a.winState)
+	taskbarMode := effectiveTaskbarSide(a.cfg, a.winState)
+	if surface == "taskbar" {
+		taskbarMode = EffectiveTaskbarMode(a.cfg, a.winState)
+	}
+	return helperOptionsPatch{
+		AccountsFollow:        a.cfg.AccountsFollow,
+		HiddenAccounts:        nonNilStrings(append([]string(nil), a.cfg.HiddenAccounts...)),
+		AccountOrder:          nonNilStrings(append([]string(nil), a.cfg.AccountOrder...)),
+		Style:                 EffectiveStyle(a.cfg, a.winState),
+		Surface:               surface,
+		TaskbarMode:           taskbarMode,
+		NotchShow:             EffectiveNotchShow(a.cfg, a.winState),
+		NotchEdge:             EffectiveNotchEdge(a.cfg, a.winState),
+		NotchScale:            EffectiveNotchScale(a.cfg, a.winState),
+		NotchWeeklyRing:       EffectiveNotchWeeklyRing(a.cfg, a.winState),
+		NotchWeeklyRingDashed: EffectiveNotchWeeklyDashed(a.cfg, a.winState),
+		NotchAdaptiveOff:      EffectiveNotchAdaptiveOff(a.cfg, a.winState),
+		NotchAA:               EffectiveNotchAA(a.cfg, a.winState),
+		NotchColorTransition:  EffectiveNotchColorTransition(a.cfg, a.winState),
+		NotchWatchPct:         EffectiveNotchWatchPct(a.cfg, a.winState),
+		NotchCriticalPct:      EffectiveNotchCriticalPct(a.cfg, a.winState),
+		NotchResetAlerts:      !EffectiveNotchResetAlertsOff(a.cfg, a.winState),
+		NotchResetSound:       !EffectiveNotchResetSoundOff(a.cfg, a.winState),
+		NotchBorderWidth:      EffectiveNotchBorderWidth(a.cfg, a.winState),
+		NotchBorderOpacity:    EffectiveNotchBorderOpacity(a.cfg, a.winState),
+		NotchBorderColor:      EffectiveNotchBorderColor(a.cfg, a.winState),
+		UpdatedAt:             updatedAt,
+	}
+}
+
+// emitEffectiveOptionsPatch pushes the current effective settings to the supervisor.
+func (a *perchApp) emitEffectiveOptionsPatch() {
+	a.mu.Lock()
+	patch := a.optionsPatchLocked(time.Now().UnixMilli())
+	a.mu.Unlock()
+	a.emitOptionsPatch(patch)
+}
+
 func (a *perchApp) handleAccountAction(action AccountAction) {
 	a.mu.Lock()
 	changed := ApplyActionToConfig(&a.cfg, action, a.displayableAccountsLocked(), a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
@@ -241,12 +301,7 @@ func (a *perchApp) handleAccountAction(action AccountAction) {
 		return
 	}
 	a.cfg.UpdatedAt = time.Now().UnixMilli()
-	patch := helperOptionsPatch{
-		AccountsFollow: a.cfg.AccountsFollow,
-		HiddenAccounts: nonNilStrings(append([]string(nil), a.cfg.HiddenAccounts...)),
-		AccountOrder:   nonNilStrings(append([]string(nil), a.cfg.AccountOrder...)),
-		UpdatedAt:      a.cfg.UpdatedAt,
-	}
+	patch := a.optionsPatchLocked(a.cfg.UpdatedAt)
 	a.mu.Unlock()
 	a.emitOptionsPatch(patch)
 	a.pushModel(true)
@@ -344,7 +399,7 @@ func (a *perchApp) createWindow() {
 	m := a.snapshotModelLocked(time.Now())
 	hasPos := a.winState.HasPosition
 	savedX, savedY := a.winState.X, a.winState.Y
-	hidden := a.winState.Hidden || a.cfg.StartHidden || a.winState.Docked || a.taskbarActiveLocked()
+	hidden := a.winState.Hidden || a.cfg.StartHidden || a.winState.Docked || a.taskbarActiveLocked() || EffectiveSurface(a.cfg, a.winState) != "hud"
 	locked := a.winState.Locked
 	alwaysOnTop := a.cfg.AlwaysOnTop
 	preset := a.cfg.PositionPreset
@@ -437,8 +492,9 @@ func (a *perchApp) createWindow() {
 		a.ensureNotchWindow()
 		a.applyNotch()
 	}
-	a.rebuildTrayMenu()
 	a.applyTaskbarMode()
+	a.reconcileStartupSurface()
+	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) currentLang() string {
@@ -455,22 +511,24 @@ func (a *perchApp) rebuildTrayMenu() {
 	}
 	docked := a.isDocked()
 	visible := a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible()
-	if docked {
-		visible = a.notch != nil && a.notch.WinVisible
-	}
 	a.mu.Lock()
 	m := a.snapshotModelLocked(time.Now())
 	notchShow := EffectiveNotchShow(a.cfg, a.winState)
 	notchEdge := EffectiveNotchEdge(a.cfg, a.winState)
 	taskbarMode := EffectiveTaskbarMode(a.cfg, a.winState)
-	if taskbarMode != "off" {
+	surface := EffectiveSurface(a.cfg, a.winState)
+	switch surface {
+	case "taskbar":
 		visible = !a.winState.Hidden
+	case "notch":
+		visible = a.notch != nil && a.notch.WinVisible && !a.winState.Hidden
 	}
 	a.mu.Unlock()
 
 	var sig strings.Builder
 	sig.WriteString(m.Lang)
 	sig.WriteString("|s:" + m.Style)
+	sig.WriteString("|sf:" + surface)
 	if docked {
 		sig.WriteString("|d1|e:" + notchEdge + "|n:" + notchShow)
 	} else {
@@ -552,9 +610,32 @@ func (a *perchApp) rebuildTrayMenu() {
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("tabs") },
 		},
 	}
+	styleLabel := tr(m.Lang, "HUD 外观样式", "HUD style")
+	if surface != "hud" {
+		styleLabel = tr(m.Lang, "HUD 外观样式（仅自由 HUD）", "HUD style (free HUD only)")
+	}
 	styleItem := &mygo.MenuItem{
-		Label:   tr(m.Lang, "外观样式", "Style"),
-		Submenu: styleSub,
+		Label:    styleLabel,
+		Submenu:  styleSub,
+		Disabled: surface != "hud",
+	}
+	surfaceSub := make([]*mygo.MenuItem, 0, 3)
+	for _, it := range []struct{ id, zh, en string }{
+		{"hud", "自由 HUD", "Free HUD"},
+		{"notch", "贴边 Notch", "Edge notch"},
+		{"taskbar", "任务栏", "Taskbar"},
+	} {
+		entry := it
+		surfaceSub = append(surfaceSub, &mygo.MenuItem{
+			Label:   tr(m.Lang, entry.zh, entry.en),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: surface == entry.id,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setSurface(entry.id) },
+		})
+	}
+	surfaceItem := &mygo.MenuItem{
+		Label:   tr(m.Lang, "显示表面", "Surface"),
+		Submenu: surfaceSub,
 	}
 	prioItem := &mygo.MenuItem{
 		Label:   tr(m.Lang, "优先关注排序", "Priority sort"),
@@ -611,10 +692,6 @@ func (a *perchApp) rebuildTrayMenu() {
 		},
 	)
 
-	onDockClick := func(*mygo.MenuItem, *mygo.Window) { a.toggleDock() }
-	if docked {
-		onDockClick = func(*mygo.MenuItem, *mygo.Window) { a.undock() }
-	}
 	notchShowSub := []*mygo.MenuItem{}
 	for _, it := range []struct{ id, zh, en string }{
 		{"show", "始终显示", "Always show"},
@@ -648,15 +725,14 @@ func (a *perchApp) rebuildTrayMenu() {
 		Label: tr(m.Lang, "重新居中", "Recentre"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.recentreNotch() },
 	})
+	notchLabel := tr(m.Lang, "贴边 Notch 选项", "Edge notch options")
+	if surface != "notch" {
+		notchLabel = tr(m.Lang, "贴边 Notch 选项（当前未启用）", "Edge notch options (inactive)")
+	}
 	notchItem := &mygo.MenuItem{
-		Label: tr(m.Lang, "边缘吸附（Notch）", "Edge notch"),
+		Label:    notchLabel,
+		Disabled: surface != "notch",
 		Submenu: []*mygo.MenuItem{
-			{
-				Label:   tr(m.Lang, "收起为贴边 Notch", "Dock as edge notch"),
-				Type:    mygo.MenuItemCheckbox,
-				Checked: docked,
-				Click:   onDockClick,
-			},
 			{
 				Label:   tr(m.Lang, "显示方式", "Show"),
 				Submenu: notchShowSub,
@@ -668,21 +744,25 @@ func (a *perchApp) rebuildTrayMenu() {
 		},
 	}
 
-	taskbarSub := make([]*mygo.MenuItem, 0, 3)
+	taskbarSub := make([]*mygo.MenuItem, 0, 4)
 	for _, it := range []struct{ id, zh, en string }{
 		{"off", "关闭", "Off"},
 		{"left", "任务栏左侧空档", "Left gap"},
 		{"right", "任务栏右侧空档", "Right gap"},
 	} {
 		entry := it
+		checked := surface != "taskbar" && entry.id == "off"
+		if surface == "taskbar" && entry.id != "off" {
+			checked = taskbarMode == entry.id
+		}
 		taskbarSub = append(taskbarSub, &mygo.MenuItem{
 			Label:   tr(m.Lang, entry.zh, entry.en),
 			Type:    mygo.MenuItemCheckbox,
-			Checked: taskbarMode == entry.id,
+			Checked: checked,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setTaskbarModeLocal(entry.id) },
 		})
 	}
-	if taskbarMode != "off" {
+	if surface == "taskbar" {
 		if label := taskbarWatchStatusText(m.Lang, a.taskbarWatcherStatus()); label != "" {
 			taskbarSub = append(taskbarSub, mygo.Separator(), &mygo.MenuItem{Label: label, Disabled: true})
 		}
@@ -696,6 +776,7 @@ func (a *perchApp) rebuildTrayMenu() {
 		toggle,
 		refresh,
 		openSettings,
+		surfaceItem,
 		styleItem,
 		notchItem,
 		taskbarItem,
@@ -723,16 +804,16 @@ func (a *perchApp) hideWindow() {
 	a.winState.Hidden = true
 	a.persistStateLocked()
 	a.mu.Unlock()
-	if docked {
+	if a.taskbarActive() {
 		mygo.RunOnMain(func() {
-			a.applyNotch()
+			a.applyTaskbarMode()
 			a.rebuildTrayMenu()
 		})
 		return
 	}
-	if a.taskbarActive() {
+	if docked {
 		mygo.RunOnMain(func() {
-			a.applyTaskbarMode()
+			a.applyNotch()
 			a.rebuildTrayMenu()
 		})
 		return
@@ -747,28 +828,22 @@ func (a *perchApp) showWindow() {
 	a.mu.Lock()
 	docked := a.winState.Docked
 	showMode := EffectiveNotchShow(a.cfg, a.winState)
-	a.mu.Unlock()
-	if docked {
-		if showMode == "hide" {
-			a.setNotchShowLocal("show")
-		}
-		a.mu.Lock()
-		a.winState.Hidden = false
-		a.persistStateLocked()
-		a.mu.Unlock()
-		mygo.RunOnMain(func() {
-			a.applyNotch()
-			a.rebuildTrayMenu()
-		})
-		return
-	}
-	a.mu.Lock()
 	a.winState.Hidden = false
 	a.persistStateLocked()
 	a.mu.Unlock()
 	if a.taskbarActive() {
 		mygo.RunOnMain(func() {
 			a.applyTaskbarMode()
+			a.rebuildTrayMenu()
+		})
+		return
+	}
+	if docked {
+		if showMode == "hide" {
+			a.setNotchShowLocal("show")
+		}
+		mygo.RunOnMain(func() {
+			a.applyNotch()
 			a.rebuildTrayMenu()
 		})
 		return
@@ -827,6 +902,7 @@ func (a *perchApp) setStyle(style string) {
 	a.persistStateLocked()
 	a.mu.Unlock()
 	a.pushModel(true)
+	a.emitEffectiveOptionsPatch()
 }
 
 func (a *perchApp) toggleStyle() {
@@ -848,6 +924,7 @@ func (a *perchApp) toggleStyle() {
 	a.persistStateLocked()
 	a.mu.Unlock()
 	a.pushModel(true)
+	a.emitEffectiveOptionsPatch()
 }
 
 func (a *perchApp) togglePercentMode() {
@@ -1103,9 +1180,13 @@ func (a *perchApp) reloadConfigIfChanged() {
 	}
 	oldCfg := a.cfg
 	oldPort := a.activePort
+	oldSurface := EffectiveSurface(oldCfg, a.winState)
+	oldTaskbarMode := EffectiveTaskbarMode(oldCfg, a.winState)
 	a.cfg = cfg
 	a.iconSet = newProviderIconSet(cfg.ProviderIconMode, cfg.ProviderLogos)
 	a.cfgDigest = digest
+	newSurface := EffectiveSurface(cfg, a.winState)
+	newTaskbarMode := EffectiveTaskbarMode(cfg, a.winState)
 	newPort := resolvePort(a.portFlag, cfg.Port)
 	portChanged := newPort != oldPort
 	if portChanged {
@@ -1115,8 +1196,10 @@ func (a *perchApp) reloadConfigIfChanged() {
 	a.mu.Unlock()
 
 	a.applyWindowConfig(oldCfg, cfg)
+	if !a.applySurfaceConfig(oldSurface, newSurface) {
+		a.applyTaskbarConfig(oldTaskbarMode, newTaskbarMode)
+	}
 	a.applyNotchConfig(oldCfg, cfg)
-	a.applyTaskbarConfig(oldCfg, cfg)
 	a.pushModel(true)
 	if portChanged {
 		a.triggerKeptRefresh()
@@ -1381,6 +1464,7 @@ func main() {
 		}
 
 		app.createWindow()
+		app.emitEffectiveOptionsPatch()
 
 		// Re-clamp window position whenever monitors are added/removed or DPI changes.
 		mygo.Screen.OnDisplaysChanged(func() {

@@ -37,6 +37,7 @@ type Config struct {
 	NotchShow          string                  `json:"notchShow"`             // "show" | "hover" | "hide"
 	NotchSlots         []string                `json:"notchSlots"`            // account pins shown as rings; empty = all
 	NotchEdge          string                  `json:"notchEdge"`             // "right" | "left" | "top" | "bottom"
+	Surface            string                  `json:"surface,omitempty"`     // "hud" | "notch" | "taskbar" (empty = derive legacy state)
 	TaskbarMode        string                  `json:"taskbarMode,omitempty"` // "off" | "left" | "right"
 	NotchRecentreAt    int64                   `json:"notchRecentreAt"`       // settings-requested recentre nonce (ms)
 	NotchWeeklyRing    string                  `json:"notchWeeklyRing,omitempty"`
@@ -180,6 +181,18 @@ func normalizeTaskbarMode(raw string) string {
 	}
 }
 
+// normalizeSurface maps the three display surfaces; empty/invalid falls back to hud.
+func normalizeSurface(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "notch":
+		return "notch"
+	case "taskbar":
+		return "taskbar"
+	default:
+		return "hud"
+	}
+}
+
 func normalizeNotchSlots(in []string) []string {
 	if len(in) == 0 {
 		return nil
@@ -289,6 +302,9 @@ func (c *Config) Normalize() {
 	c.ProviderLogos = normalizeProviderLogos(c.ProviderLogos)
 	c.NotchShow = normalizeNotchShow(c.NotchShow)
 	c.NotchEdge = normalizeNotchEdge(c.NotchEdge)
+	if strings.TrimSpace(c.Surface) != "" {
+		c.Surface = normalizeSurface(c.Surface)
+	}
 	c.TaskbarMode = normalizeTaskbarMode(c.TaskbarMode)
 	c.NotchSlots = normalizeNotchSlots(c.NotchSlots)
 	c.NotchWeeklyRing = normalizeNotchWeeklyRing(c.NotchWeeklyRing)
@@ -415,6 +431,8 @@ type WindowState struct {
 	NotchBorderColor      string             `json:"notchBorderColor,omitempty"`      // #rrggbb, "" = config
 	TaskbarModeLocal      string             `json:"taskbarModeOverride,omitempty"`   // "off" | "left" | "right"
 	TaskbarOverrideAt     int64              `json:"taskbarOverrideAt,omitempty"`
+	SurfaceLocal          string             `json:"surfaceOverride,omitempty"` // "hud" | "notch" | "taskbar"
+	SurfaceOverrideAt     int64              `json:"surfaceOverrideAt,omitempty"`
 }
 
 // Rect2D is a lightweight platform-independent screen rectangle for multi-monitor clamping.
@@ -535,12 +553,56 @@ func EffectiveOpacity(cfg Config, st WindowState) float64 {
 	return cfg.Opacity
 }
 
-// EffectiveTaskbarMode resolves the Windows taskbar strip mode (config vs local tray override).
-func EffectiveTaskbarMode(cfg Config, st WindowState) string {
-	if st.TaskbarModeLocal != "" && st.TaskbarOverrideAt >= cfg.UpdatedAt {
-		return normalizeTaskbarMode(st.TaskbarModeLocal)
+// EffectiveSurface resolves the visible surface: free HUD, edge notch, or taskbar strip.
+// Newer local tray/notch commands win over the settings page; when no explicit surface
+// exists it derives one from legacy taskbarMode / docked state for backward compatibility.
+func EffectiveSurface(cfg Config, st WindowState) string {
+	if st.SurfaceLocal != "" && st.SurfaceOverrideAt >= cfg.UpdatedAt {
+		return normalizeSurface(st.SurfaceLocal)
 	}
-	return normalizeTaskbarMode(cfg.TaskbarMode)
+	if st.SurfaceLocal == "" && st.TaskbarModeLocal != "" && st.TaskbarOverrideAt >= cfg.UpdatedAt {
+		if normalizeTaskbarMode(st.TaskbarModeLocal) != "off" {
+			return "taskbar"
+		}
+		if st.Docked {
+			return "notch"
+		}
+		return "hud"
+	}
+	if strings.TrimSpace(cfg.Surface) != "" {
+		return normalizeSurface(cfg.Surface)
+	}
+	if normalizeTaskbarMode(cfg.TaskbarMode) != "off" {
+		return "taskbar"
+	}
+	if st.Docked {
+		return "notch"
+	}
+	return "hud"
+}
+
+// effectiveTaskbarSide is the remembered left/right taskbar gap preference.
+func effectiveTaskbarSide(cfg Config, st WindowState) string {
+	if st.TaskbarModeLocal != "" && st.TaskbarOverrideAt >= cfg.UpdatedAt {
+		if mode := normalizeTaskbarMode(st.TaskbarModeLocal); mode != "off" {
+			return mode
+		}
+	}
+	if mode := normalizeTaskbarMode(cfg.TaskbarMode); mode != "off" {
+		return mode
+	}
+	return normalizeTaskbarMode(st.TaskbarModeLocal)
+}
+
+// EffectiveTaskbarMode resolves the Windows taskbar strip side, or "off" when another surface is active.
+func EffectiveTaskbarMode(cfg Config, st WindowState) string {
+	if EffectiveSurface(cfg, st) != "taskbar" {
+		return "off"
+	}
+	if side := effectiveTaskbarSide(cfg, st); side != "off" {
+		return side
+	}
+	return "left"
 }
 
 // EffectiveNotchShow resolves the notch visibility mode (config vs local tray/context override).

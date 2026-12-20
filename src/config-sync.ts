@@ -25,6 +25,7 @@ export type AlertMode = "off" | "follow" | "warn" | "critical";
 export type ProviderIconMode = "logo" | "monogram" | "dot" | "off";
 export type NotchShow = "show" | "hover" | "hide";
 export type NotchEdge = "right" | "left" | "top" | "bottom";
+export type DisplaySurface = "hud" | "notch" | "taskbar";
 export type TaskbarMode = "off" | "left" | "right";
 export type NotchWeeklyRing = "off" | "inside" | "outside";
 export type NotchColorTransition = "hard_step" | "ramp";
@@ -49,6 +50,7 @@ export const PERCENT_MODES: readonly PercentMode[] = ["follow", "remaining", "us
 export const PROVIDER_ICON_MODES: readonly ProviderIconMode[] = ["logo", "monogram", "dot", "off"];
 export const NOTCH_SHOWS: readonly NotchShow[] = ["show", "hover", "hide"];
 export const NOTCH_EDGES: readonly NotchEdge[] = ["right", "left", "top", "bottom"];
+export const DISPLAY_SURFACES: readonly DisplaySurface[] = ["hud", "notch", "taskbar"];
 export const TASKBAR_MODES: readonly TaskbarMode[] = ["off", "left", "right"];
 
 const MAX_ICON_SRC_CHARS = 256 << 10;
@@ -102,6 +104,7 @@ export interface PluginOptions {
   notchShow?: NotchShow;
   notchSlots?: string[];
   notchEdge?: NotchEdge;
+  surface?: DisplaySurface;
   taskbarMode?: TaskbarMode;
   notchRecentreAt?: number;
   notchWeeklyRing?: NotchWeeklyRing;
@@ -147,6 +150,7 @@ export interface HelperConfig {
   notchShow: NotchShow;
   notchSlots: string[];
   notchEdge: NotchEdge;
+  surface: DisplaySurface;
   taskbarMode: TaskbarMode;
   notchRecentreAt: number;
   notchWeeklyRing: NotchWeeklyRing;
@@ -361,9 +365,17 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     ? (rawNotchEdge as NotchEdge)
     : "right";
   const rawTaskbarMode = typeof options.taskbarMode === "string" ? options.taskbarMode.trim().toLowerCase() : "";
-  const taskbarMode: TaskbarMode = TASKBAR_MODES.includes(rawTaskbarMode as TaskbarMode)
+  const parsedTaskbarMode: TaskbarMode = TASKBAR_MODES.includes(rawTaskbarMode as TaskbarMode)
     ? (rawTaskbarMode as TaskbarMode)
     : "off";
+  const rawSurface = typeof options.surface === "string" ? options.surface.trim().toLowerCase() : "";
+  const surface: DisplaySurface = DISPLAY_SURFACES.includes(rawSurface as DisplaySurface)
+    ? (rawSurface as DisplaySurface)
+    : parsedTaskbarMode !== "off"
+      ? "taskbar"
+      : "hud";
+  const taskbarMode: TaskbarMode =
+    surface === "taskbar" && parsedTaskbarMode === "off" ? "left" : parsedTaskbarMode;
   let notchRecentreAt = Number(options.notchRecentreAt);
   if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
   notchRecentreAt = Math.floor(notchRecentreAt);
@@ -426,6 +438,7 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     notchShow,
     notchSlots,
     notchEdge,
+    surface,
     taskbarMode,
     notchRecentreAt,
     notchWeeklyRing,
@@ -534,6 +547,7 @@ export function patchPluginOptions(
 ): boolean {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return false;
   const src = patch as Record<string, unknown>;
+  const normalized = normalizeHelperConfig(src as PluginOptions);
   const clean: PluginOptions = {};
   if (typeof src.accountsFollow === "boolean") clean.accountsFollow = src.accountsFollow;
   if (Array.isArray(src.hiddenAccounts)) {
@@ -546,6 +560,25 @@ export function patchPluginOptions(
       (v): v is string => typeof v === "string" && v.trim().length > 0,
     );
   }
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(src, key);
+  if (has("style")) clean.style = normalized.style;
+  if (has("surface")) clean.surface = normalized.surface;
+  if (has("taskbarMode")) clean.taskbarMode = normalized.taskbarMode;
+  if (has("notchShow")) clean.notchShow = normalized.notchShow;
+  if (has("notchEdge")) clean.notchEdge = normalized.notchEdge;
+  if (has("notchScale")) clean.notchScale = normalized.notchScale;
+  if (has("notchWeeklyRing")) clean.notchWeeklyRing = normalized.notchWeeklyRing;
+  if (has("notchWeeklyRingDashed")) clean.notchWeeklyRingDashed = normalized.notchWeeklyRingDashed;
+  if (has("notchAdaptiveOff")) clean.notchAdaptiveOff = normalized.notchAdaptiveOff;
+  if (has("notchAA")) clean.notchAA = normalized.notchAA;
+  if (has("notchColorTransition")) clean.notchColorTransition = normalized.notchColorTransition;
+  if (has("notchWatchPct")) clean.notchWatchPct = normalized.notchWatchPct;
+  if (has("notchCriticalPct")) clean.notchCriticalPct = normalized.notchCriticalPct;
+  if (has("notchResetAlerts")) clean.notchResetAlerts = normalized.notchResetAlerts;
+  if (has("notchResetSound")) clean.notchResetSound = normalized.notchResetSound;
+  if (has("notchBorderWidth")) clean.notchBorderWidth = normalized.notchBorderWidth;
+  if (has("notchBorderOpacity")) clean.notchBorderOpacity = normalized.notchBorderOpacity;
+  if (has("notchBorderColor")) clean.notchBorderColor = normalized.notchBorderColor;
   if (typeof src.updatedAt === "number" && Number.isFinite(src.updatedAt) && src.updatedAt > 0) {
     clean.updatedAt = Math.floor(src.updatedAt);
   }

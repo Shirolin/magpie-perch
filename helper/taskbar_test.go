@@ -202,6 +202,27 @@ func TestTaskbarModeNormalizationAndOverride(t *testing.T) {
 	if got := EffectiveTaskbarMode(cfg, WindowState{TaskbarModeLocal: "right", TaskbarOverrideAt: 100}); got != "left" {
 		t.Fatalf("stale local override = %q, want cfg left", got)
 	}
+	if normalizeSurface("NOTCH") != "notch" || normalizeSurface(" taskbar ") != "taskbar" || normalizeSurface("bogus") != "hud" {
+		t.Fatalf("normalizeSurface mapping broken")
+	}
+	if got := EffectiveTaskbarMode(Config{Surface: "hud", TaskbarMode: "left", UpdatedAt: 200}, WindowState{}); got != "off" {
+		t.Fatalf("hud surface taskbar mode = %q, want off", got)
+	}
+	if got := EffectiveTaskbarMode(Config{Surface: "taskbar", TaskbarMode: "off", UpdatedAt: 200}, WindowState{}); got != "left" {
+		t.Fatalf("taskbar surface default side = %q, want left", got)
+	}
+	if got := EffectiveSurface(Config{Surface: "taskbar", UpdatedAt: 200}, WindowState{Docked: true}); got != "taskbar" {
+		t.Fatalf("taskbar surface with remembered notch = %q, want taskbar", got)
+	}
+	if got := EffectiveSurface(Config{TaskbarMode: "off", UpdatedAt: 200}, WindowState{Docked: true}); got != "notch" {
+		t.Fatalf("legacy docked surface = %q, want notch", got)
+	}
+	if got := EffectiveSurface(Config{Surface: "hud", TaskbarMode: "left", UpdatedAt: 100}, WindowState{SurfaceLocal: "notch", SurfaceOverrideAt: 150}); got != "notch" {
+		t.Fatalf("newer local surface = %q, want notch", got)
+	}
+	if got := EffectiveSurface(Config{Surface: "hud", UpdatedAt: 200}, WindowState{TaskbarModeLocal: "left", TaskbarOverrideAt: 150}); got != "hud" {
+		t.Fatalf("stale legacy taskbar override = %q, want hud", got)
+	}
 	if got := taskbarGlyphLetter("codex"); got != "Cx" {
 		t.Fatalf("codex letter = %q", got)
 	}

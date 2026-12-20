@@ -531,11 +531,7 @@ func taskbarRefreshPosition(bar taskbarRect, occupied []taskbarRect, hasOccupied
 
 // applyTaskbarConfig reacts to declarative config hot-reloads that flip the
 // effective taskbar mode.
-func (a *perchApp) applyTaskbarConfig(oldCfg, newCfg Config) {
-	a.mu.Lock()
-	oldMode := EffectiveTaskbarMode(oldCfg, a.winState)
-	a.mu.Unlock()
-	newMode := EffectiveTaskbarMode(newCfg, a.winState)
+func (a *perchApp) applyTaskbarConfig(oldMode, newMode string) {
 	if oldMode == newMode {
 		return
 	}
@@ -543,19 +539,37 @@ func (a *perchApp) applyTaskbarConfig(oldCfg, newCfg Config) {
 }
 
 // setTaskbarModeLocal toggles the strip from the tray or notch menu and
-// persists the override in helper-owned state.
+// persists the override in helper-owned state. Turning it off returns to the
+// remembered edge notch when one was active, otherwise to the free HUD.
 func (a *perchApp) setTaskbarModeLocal(mode string) {
 	mode = normalizeTaskbarMode(mode)
 	a.mu.Lock()
-	a.winState.TaskbarModeLocal = mode
-	a.winState.TaskbarOverrideAt = time.Now().UnixMilli()
-	if mode != "off" && a.winState.Docked {
-		a.winState.Docked = false
+	now := time.Now().UnixMilli()
+	docked := a.winState.Docked
+	wasActive := EffectiveSurface(a.cfg, a.winState) == "taskbar"
+	if mode == "off" {
+		a.mu.Unlock()
+		if !wasActive {
+			return
+		}
+		if docked {
+			a.setSurface("notch")
+		} else {
+			a.setSurface("hud")
+		}
+		return
 	}
+	a.winState.TaskbarModeLocal = mode
+	a.winState.TaskbarOverrideAt = now
 	a.persistStateLocked()
 	a.mu.Unlock()
+	if !wasActive {
+		a.setSurface("taskbar")
+		return
+	}
 	mygo.RunOnMain(func() {
 		a.applyTaskbarMode()
 		a.rebuildTrayMenu()
 	})
+	a.emitEffectiveOptionsPatch()
 }
