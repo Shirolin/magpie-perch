@@ -17,6 +17,8 @@ func acquireSingleInstance(_ string) (*InstanceLock, bool) {
 
 func installActiveBackdropSubclass(_ uintptr) {}
 
+func setHudMoveHooks(_, _ func()) {}
+
 type Win32Probe struct{}
 
 func probeWindow(_ uintptr) Win32Probe { return Win32Probe{} }

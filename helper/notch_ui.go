@@ -1172,6 +1172,11 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	a.mu.Unlock()
 	displays := notchDisplays()
 
+	if docked && surface == "notch" {
+		menu.Item(tr(lang, "取消吸附（恢复自由卡片）", "Undock (back to free HUD)")).OnClick(func() { a.setSurface("hud") })
+		menu.Separator()
+	}
+
 	menu.Item(tr(lang, "立即刷新", "Refresh now")).OnClick(a.triggerManualRefresh)
 
 	menu.Submenu(tr(lang, "显示表面", "Surface"), func(sm *ui.Menu) {
@@ -1399,9 +1404,6 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 
 	menu.Separator()
 	menu.Item(tr(lang, "设置…", "Settings…")).OnClick(a.openNotchSettings)
-	if docked && surface == "notch" {
-		menu.Item(tr(lang, "恢复自由卡片", "Back to free HUD")).OnClick(func() { a.setSurface("hud") })
-	}
 	menu.Item(tr(lang, "重启", "Restart")).OnClick(a.requestRestart)
 	menu.Item(tr(lang, "退出", "Quit")).Danger().OnClick(a.shutdown)
 }

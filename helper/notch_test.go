@@ -913,3 +913,58 @@ func TestNormalizeNotchStyleFields(t *testing.T) {
 		t.Fatalf("normalized valid style = %q/%q/%v/%q", cfg.NotchColorMode, cfg.NotchAA, cfg.NotchBorderWidth, cfg.NotchBorderColor)
 	}
 }
+
+func TestFreeWindowDockEdge(t *testing.T) {
+	area := Rect2D{X: 100, Y: 50, Width: 1920, Height: 1040}
+	cases := []struct {
+		name     string
+		fb       Rect2D
+		wantEdge string
+	}{
+		{"center stays free", Rect2D{X: 700, Y: 400, Width: 320, Height: 200}, ""},
+		{"left at boundary", Rect2D{X: 100, Y: 400, Width: 320, Height: 200}, "left"},
+		{"left inside margin", Rect2D{X: 124, Y: 400, Width: 320, Height: 200}, "left"},
+		{"left outside margin", Rect2D{X: 125, Y: 400, Width: 320, Height: 200}, ""},
+		{"right overhang", Rect2D{X: 1730, Y: 400, Width: 320, Height: 200}, "right"},
+		{"top inside margin", Rect2D{X: 700, Y: 60, Width: 320, Height: 200}, "top"},
+		{"bottom inside margin", Rect2D{X: 700, Y: 870, Width: 320, Height: 200}, "bottom"},
+		{"corner picks nearest edge", Rect2D{X: 120, Y: 60, Width: 320, Height: 200}, "top"},
+		{"zero size ignored", Rect2D{X: 100, Y: 50, Width: 0, Height: 200}, ""},
+	}
+	for _, tc := range cases {
+		edge, _ := freeWindowDockEdge(tc.fb, area)
+		if edge != tc.wantEdge {
+			t.Errorf("%s: edge = %q, want %q", tc.name, edge, tc.wantEdge)
+		}
+	}
+	edge, dist := freeWindowDockEdge(Rect2D{X: 130, Y: 400, Width: 320, Height: 200}, area)
+	if edge != "" || dist != 30 {
+		t.Errorf("margin bound: edge/dist = %q/%d, want empty/30", edge, dist)
+	}
+}
+
+func TestFreeWindowDragDockEdge(t *testing.T) {
+	area := Rect2D{X: 100, Y: 50, Width: 1920, Height: 1040}
+	at := func(x, y int) Rect2D { return Rect2D{X: x, Y: y, Width: 320, Height: 200} }
+	cases := []struct {
+		name     string
+		start    Rect2D
+		end      Rect2D
+		wantEdge string
+		wantDock bool
+	}{
+		{"center to left edge", at(700, 400), at(110, 400), "left", true},
+		{"outside margin to inside margin", at(400, 400), at(120, 400), "left", true},
+		{"restored near right pulled 10px away", at(1700, 400), at(1690, 400), "", false},
+		{"restored near right dragged parallel", at(1700, 400), at(1700, 300), "", false},
+		{"restored near right pushed closer", at(1700, 400), at(1706, 400), "right", true},
+		{"restored near right dragged to left edge", at(1700, 400), at(110, 400), "left", true},
+		{"restored near right nudge 2px closer ignored", at(1700, 400), at(1702, 400), "", false},
+	}
+	for _, tc := range cases {
+		edge, dock := freeWindowDragDockEdge(tc.start, tc.end, area)
+		if edge != tc.wantEdge || dock != tc.wantDock {
+			t.Errorf("%s: got %q/%v, want %q/%v", tc.name, edge, dock, tc.wantEdge, tc.wantDock)
+		}
+	}
+}

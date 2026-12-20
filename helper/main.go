@@ -48,18 +48,26 @@ type perchApp struct {
 	history        *HistoryStore
 	expandedPin    string
 
-	modelSig    *ui.Signal[RenderModel]
-	win         *mygo.Window
-	notch       *notchRuntime
-	taskbar     *taskbarRuntime
-	tray        *mygo.Tray
-	trayMenuSig string
-	suppressMv  atomic.Bool
-	quitting    atomic.Bool
-	restarting  atomic.Bool
-	moveTimer   *time.Timer
-	moveMu      sync.Mutex
-	stdoutMu    sync.Mutex
+	modelSig       *ui.Signal[RenderModel]
+	win            *mygo.Window
+	notch          *notchRuntime
+	taskbar        *taskbarRuntime
+	tray           *mygo.Tray
+	trayMenuSig    string
+	suppressMv     atomic.Bool
+	quitting       atomic.Bool
+	restarting     atomic.Bool
+	moveTimer      *time.Timer
+	moveTimerGen   uint64
+	moveMu         sync.Mutex
+	moveSeq        atomic.Uint64
+	hudDragging    atomic.Bool
+	hudDragStartX  atomic.Int64
+	hudDragStartY  atomic.Int64
+	persistMu      sync.Mutex
+	persistPending *WindowState
+	persistBusy    bool
+	stdoutMu       sync.Mutex
 
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -369,29 +377,125 @@ func (a *perchApp) presetPosition(preset string, w, h int) (int, int, bool) {
 }
 
 func (a *perchApp) persistStateLocked() {
-	st := a.winState
+	a.persistStateSnapshot(a.winState)
+}
+
+// persistStateSnapshot coalesces state writes in a single worker so a snapshot
+// started earlier (for example before undocking) cannot overwrite a later one.
+func (a *perchApp) persistStateSnapshot(st WindowState) {
+	a.persistMu.Lock()
+	a.persistPending = &st
+	if a.persistBusy {
+		a.persistMu.Unlock()
+		return
+	}
+	a.persistBusy = true
+	a.persistMu.Unlock()
 	path := a.statePath
 	go func() {
-		_ = WriteJSONAtomic(path, st)
+		for {
+			a.persistMu.Lock()
+			p := a.persistPending
+			a.persistPending = nil
+			if p == nil {
+				a.persistBusy = false
+				a.persistMu.Unlock()
+				return
+			}
+			next := *p
+			a.persistMu.Unlock()
+			_ = WriteJSONAtomic(path, next)
+		}
 	}()
 }
 
-func (a *perchApp) schedulePositionSave(x, y int) {
+func (a *perchApp) schedulePositionSave(x, y int, checkDock bool) {
 	a.moveMu.Lock()
-	defer a.moveMu.Unlock()
 	if a.moveTimer != nil {
 		a.moveTimer.Stop()
+		a.moveTimer = nil
 	}
+	gen := a.moveSeq.Add(1)
+	a.moveTimerGen = gen
 	a.moveTimer = time.AfterFunc(350*time.Millisecond, func() {
+		a.moveMu.Lock()
+		if a.moveTimerGen != gen {
+			a.moveMu.Unlock()
+			return
+		}
+		a.moveTimer = nil
+		a.moveTimerGen = 0
+		a.moveMu.Unlock()
 		a.mu.Lock()
+		if a.moveSeq.Load() != gen ||
+			(checkDock && (a.winState.Docked || EffectiveSurface(a.cfg, a.winState) != "hud")) {
+			a.mu.Unlock()
+			return
+		}
 		a.winState.HasPosition = true
 		a.winState.X = x
 		a.winState.Y = y
-		st := a.winState
+		a.persistStateLocked()
 		a.mu.Unlock()
-		_ = WriteJSONAtomic(a.statePath, st)
-		mygo.RunOnMain(a.maybeDockFromFreeWindow)
+		if checkDock {
+			mygo.RunOnMain(func() { a.maybeDockFromFreeWindow(gen) })
+		}
 	})
+	a.moveMu.Unlock()
+}
+
+// cancelPositionSave drops a pending drag-settle save and auto-dock check.
+func (a *perchApp) cancelPositionSave() {
+	a.moveMu.Lock()
+	a.moveSeq.Add(1)
+	a.moveTimerGen = 0
+	if a.moveTimer != nil {
+		a.moveTimer.Stop()
+		a.moveTimer = nil
+	}
+	a.moveMu.Unlock()
+}
+
+// onFreeHudMoveStart runs when the system enters a user move loop on the HUD
+// window. Programmatic SetPosition or ShowInactive calls do not enter one, so
+// only a real user drag can arm auto-docking.
+func (a *perchApp) onFreeHudMoveStart() {
+	a.cancelPositionSave()
+	a.hudDragging.Store(true)
+	if a.win == nil || a.win.IsDestroyed() {
+		return
+	}
+	b := a.win.Bounds()
+	a.hudDragStartX.Store(int64(b.X))
+	a.hudDragStartY.Store(int64(b.Y))
+}
+
+// onFreeHudMoveEnd saves the dragged position and schedules one auto-dock check
+// once the user releases the window. Clicking without moving never docks.
+func (a *perchApp) onFreeHudMoveEnd() {
+	a.hudDragging.Store(false)
+	if a.win == nil || a.win.IsDestroyed() {
+		return
+	}
+	b := a.win.Bounds()
+	dx := b.X - int(a.hudDragStartX.Load())
+	dy := b.Y - int(a.hudDragStartY.Load())
+	if dx < 0 {
+		dx = -dx
+	}
+	if dy < 0 {
+		dy = -dy
+	}
+	if dx <= 2 && dy <= 2 {
+		return
+	}
+	a.mu.Lock()
+	eligible := !a.winState.Docked && !a.winState.Locked && EffectiveSurface(a.cfg, a.winState) == "hud"
+	a.mu.Unlock()
+	if !eligible || !a.win.IsVisible() {
+		return
+	}
+	a.schedulePositionSave(b.X, b.Y, true)
 }
 
 func (a *perchApp) createWindow() {
@@ -471,14 +575,7 @@ func (a *perchApp) createWindow() {
 	win := mygo.NewWindow(opts)
 	win.SetActiveAppearance(true)
 	installActiveBackdropSubclass(win.NativeHandle())
-
-	win.OnMove(func() {
-		if a.suppressMv.Load() || win.IsDestroyed() {
-			return
-		}
-		b := win.Bounds()
-		a.schedulePositionSave(b.X, b.Y)
-	})
+	setHudMoveHooks(a.onFreeHudMoveStart, a.onFreeHudMoveEnd)
 
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting.Load() {
@@ -583,6 +680,13 @@ func (a *perchApp) rebuildTrayMenu() {
 	openSettings := &mygo.MenuItem{
 		Label: tr(m.Lang, "打开设置", "Open settings"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { go a.openNotchSettings() },
+	}
+	var undockItem *mygo.MenuItem
+	if docked && surface == "notch" {
+		undockItem = &mygo.MenuItem{
+			Label: tr(m.Lang, "取消吸附（恢复自由卡片）", "Undock (back to free HUD)"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.setSurface("hud") },
+		}
 	}
 	styleSub := []*mygo.MenuItem{
 		{
@@ -772,8 +876,11 @@ func (a *perchApp) rebuildTrayMenu() {
 		Submenu: taskbarSub,
 	}
 
-	trayMenu := mygo.NewMenu([]*mygo.MenuItem{
-		toggle,
+	trayItems := []*mygo.MenuItem{toggle}
+	if undockItem != nil {
+		trayItems = append(trayItems, undockItem)
+	}
+	trayItems = append(trayItems,
 		refresh,
 		openSettings,
 		surfaceItem,
@@ -782,15 +889,15 @@ func (a *perchApp) rebuildTrayMenu() {
 		taskbarItem,
 		prioItem,
 		mygo.Separator(),
-		{
+		&mygo.MenuItem{
 			Label:   tr(m.Lang, "账号显隐与排序", "Accounts & order"),
 			Submenu: sub,
 		},
 		mygo.Separator(),
 		restart,
 		quit,
-	})
-	a.tray.SetMenu(trayMenu)
+	)
+	a.tray.SetMenu(mygo.NewMenu(trayItems))
 }
 
 // updateTrayLabels refreshes tray menu text after Magpie's language preference changes.
@@ -799,6 +906,7 @@ func (a *perchApp) updateTrayLabels() {
 }
 
 func (a *perchApp) hideWindow() {
+	a.cancelPositionSave()
 	a.mu.Lock()
 	docked := a.winState.Docked
 	a.winState.Hidden = true
@@ -1487,7 +1595,7 @@ func main() {
 				app.suppressMv.Store(true)
 				app.win.SetPosition(nx, ny)
 				app.suppressMv.Store(false)
-				app.schedulePositionSave(nx, ny)
+				app.schedulePositionSave(nx, ny, false)
 			}
 		})
 

@@ -54,6 +54,7 @@ const (
 	notchRingGlyph      = 20.0 // provider mark size inside the ring
 	notchTailHalf       = 16.36
 	notchDockMargin     = 24
+	notchDockApproach   = 4 // px closer to the edge needed when a drag starts inside the snap margin
 	notchEdgeSticky     = 40.0
 	notchFoldGrace      = 450 * time.Millisecond
 	notchHideDelay      = 250 * time.Millisecond
@@ -2084,6 +2085,7 @@ func notchPillCenterInWindow(edge string, W, H int, i, n int) (float32, float32)
 
 func (a *perchApp) dock(edge string, along float64, monitorLabel string) {
 	edge = normalizeNotchEdge(edge)
+	a.cancelPositionSave()
 	a.mu.Lock()
 	if a.winState.Docked {
 		a.mu.Unlock()
@@ -2137,6 +2139,7 @@ func (a *perchApp) dock(edge string, along float64, monitorLabel string) {
 }
 
 func (a *perchApp) undock() {
+	a.cancelPositionSave()
 	a.mu.Lock()
 	if !a.winState.Docked {
 		a.mu.Unlock()
@@ -3360,46 +3363,94 @@ func (a *perchApp) advanceNotchLanding(now time.Time) bool {
 
 // --- free HUD -> notch docking ---
 
-// maybeDockFromFreeWindow checks whether the free HUD window sits against a work-area edge
-// and, if so, docks it into notch mode. Must run on the main thread.
-func (a *perchApp) maybeDockFromFreeWindow() {
+// maybeDockFromFreeWindow checks whether the free HUD window was dragged against
+// a work-area edge and, if so, docks it into notch mode. It runs only after a
+// user drag settles; programmatic moves are separated by gen and never dock.
+// Must run on the main thread.
+func (a *perchApp) maybeDockFromFreeWindow(gen uint64) {
+	if a.moveSeq.Load() != gen || a.hudDragging.Load() {
+		return
+	}
 	if a.win == nil || a.win.IsDestroyed() || !a.win.IsVisible() || a.isDocked() {
 		return
 	}
 	a.mu.Lock()
-	if a.winState.Locked {
+	if a.winState.Locked || a.winState.Docked || EffectiveSurface(a.cfg, a.winState) != "hud" {
 		a.mu.Unlock()
 		return
 	}
 	a.mu.Unlock()
 	b := a.win.Bounds()
-	if b.Width <= 0 || b.Height <= 0 {
+	fb := Rect2D{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
+	if fb.Width <= 0 || fb.Height <= 0 {
 		return
 	}
 	disp := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
-	wa := disp.WorkArea
-	area := rect2D(wa)
-	fb := Rect2D{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
-	dl := fb.X - area.X
-	dr := area.X + area.Width - (fb.X + fb.Width)
-	dt := fb.Y - area.Y
-	db := area.Y + area.Height - (fb.Y + fb.Height)
-	edge := ""
-	minD := notchDockMargin + 1
-	for _, c := range []struct {
-		e string
-		d int
-	}{{"left", dl}, {"right", dr}, {"top", dt}, {"bottom", db}} {
-		if c.d < minD {
-			minD = c.d
-			edge = c.e
-		}
+	area := rect2D(disp.WorkArea)
+	start := Rect2D{
+		X:      int(a.hudDragStartX.Load()),
+		Y:      int(a.hudDragStartY.Load()),
+		Width:  fb.Width,
+		Height: fb.Height,
 	}
-	if edge == "" {
+	edge, ok := freeWindowDragDockEdge(start, fb, area)
+	if !ok {
 		return
 	}
 	along := notchAlongFromWindow(edge, fb, area)
 	a.dock(edge, along, disp.Label)
+}
+
+func freeWindowEdgeDistance(fb, area Rect2D, edge string) int {
+	switch edge {
+	case "left":
+		return fb.X - area.X
+	case "right":
+		return area.X + area.Width - (fb.X + fb.Width)
+	case "top":
+		return fb.Y - area.Y
+	case "bottom":
+		return area.Y + area.Height - (fb.Y + fb.Height)
+	default:
+		return 0
+	}
+}
+
+// freeWindowDockEdge reports the nearest work-area edge when a free HUD window
+// sits within notchDockMargin of it (negative distances mean the window was
+// dragged past the edge). It returns an empty edge when the window is clear.
+func freeWindowDockEdge(fb, area Rect2D) (string, int) {
+	if fb.Width <= 0 || fb.Height <= 0 || area.Width <= 0 || area.Height <= 0 {
+		return "", 0
+	}
+	edge := ""
+	minD := 1 << 30
+	for _, e := range []string{"left", "right", "top", "bottom"} {
+		if d := freeWindowEdgeDistance(fb, area, e); d < minD {
+			minD = d
+			edge = e
+		}
+	}
+	if minD > notchDockMargin {
+		return "", minD
+	}
+	return edge, minD
+}
+
+// freeWindowDragDockEdge decides whether a completed drag should auto-dock.
+// Starting inside the snap margin (for example on an undocked card restored
+// against the edge) requires moving meaningfully closer to that edge, so a
+// click or a small pull away does not immediately re-dock.
+func freeWindowDragDockEdge(start, end, area Rect2D) (string, bool) {
+	edge, dist := freeWindowDockEdge(end, area)
+	if edge == "" {
+		return "", false
+	}
+	startDist := freeWindowEdgeDistance(start, area, edge)
+	if startDist <= notchDockMargin && startDist-dist < notchDockApproach {
+		return "", false
+	}
+	return edge, true
 }
 
 // notchShortNotice trims an error message to a single short card line.

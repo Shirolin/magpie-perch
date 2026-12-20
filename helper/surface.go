@@ -34,6 +34,7 @@ func (a *perchApp) dockSaved() {
 // Entering the taskbar keeps Docked intact so leaving it can restore the notch.
 func (a *perchApp) setSurface(surface string) {
 	surface = normalizeSurface(surface)
+	a.cancelPositionSave()
 	a.mu.Lock()
 	now := time.Now().UnixMilli()
 	a.winState.SurfaceLocal = surface

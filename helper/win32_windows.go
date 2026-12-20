@@ -56,8 +56,10 @@ const (
 	wsExNoActivate          = 0x08000000
 	wsExNoRedirectionBitmap = 0x00200000
 
-	wmNCDestroy  = 0x0082
-	wmNCActivate = 0x0086
+	wmNCDestroy     = 0x0082
+	wmNCActivate    = 0x0086
+	wmEnterSizeMove = 0x0231
+	wmExitSizeMove  = 0x0232
 
 	dwmwaExtendedFrameBounds    = 9
 	dwmwaCloaked                = 14
@@ -71,7 +73,31 @@ const (
 var (
 	activeBackdropOnce     sync.Once
 	activeBackdropCallback uintptr
+	hudMoveHooks           struct {
+		mu    sync.RWMutex
+		start func()
+		end   func()
+	}
 )
+
+func setHudMoveHooks(start, end func()) {
+	hudMoveHooks.mu.Lock()
+	hudMoveHooks.start = start
+	hudMoveHooks.end = end
+	hudMoveHooks.mu.Unlock()
+}
+
+func fireHudMoveHook(start bool) {
+	hudMoveHooks.mu.RLock()
+	fn := hudMoveHooks.end
+	if start {
+		fn = hudMoveHooks.start
+	}
+	hudMoveHooks.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
 
 func getActiveBackdropCallback() uintptr {
 	activeBackdropOnce.Do(func() {
@@ -89,6 +115,10 @@ func activeBackdropSubclassProc(hwnd, msg, wParam, lParam, uIdSubclass, dwRefDat
 		return ret
 	case wmNCDestroy:
 		procRemoveWindowSub.Call(hwnd, activeBackdropCallback, uIdSubclass)
+	case wmEnterSizeMove:
+		fireHudMoveHook(true)
+	case wmExitSizeMove:
+		fireHudMoveHook(false)
 	}
 	ret, _, _ := procDefSubclassProc.Call(hwnd, msg, wParam, lParam)
 	return ret
