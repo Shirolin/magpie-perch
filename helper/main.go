@@ -487,6 +487,9 @@ func (a *perchApp) rebuildTrayMenu() {
 	} else {
 		sig.WriteString("|0")
 	}
+	if taskbarMode != "off" {
+		sig.WriteString(fmt.Sprintf("|ts:%d", a.taskbarWatcherStatus()))
+	}
 	if m.AccountsFollow {
 		sig.WriteString("|f1")
 	} else {
@@ -678,6 +681,11 @@ func (a *perchApp) rebuildTrayMenu() {
 			Checked: taskbarMode == entry.id,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setTaskbarModeLocal(entry.id) },
 		})
+	}
+	if taskbarMode != "off" {
+		if label := taskbarWatchStatusText(m.Lang, a.taskbarWatcherStatus()); label != "" {
+			taskbarSub = append(taskbarSub, mygo.Separator(), &mygo.MenuItem{Label: label, Disabled: true})
+		}
 	}
 	taskbarItem := &mygo.MenuItem{
 		Label:   tr(m.Lang, "任务栏模式", "Taskbar mode"),

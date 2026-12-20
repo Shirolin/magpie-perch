@@ -54,6 +54,7 @@ var (
 	tbProcGetClassNameW              = tbUser32.NewProc("GetClassNameW")
 	tbProcGetWindowThreadProcessID   = tbUser32.NewProc("GetWindowThreadProcessId")
 	tbProcTrackMouseEvent            = tbUser32.NewProc("TrackMouseEvent")
+	tbProcGetCursorPos               = tbUser32.NewProc("GetCursorPos")
 	tbProcValidateRect               = tbUser32.NewProc("ValidateRect")
 	tbProcLoadCursorW                = tbUser32.NewProc("LoadCursorW")
 	tbProcSetCursor                  = tbUser32.NewProc("SetCursor")
@@ -700,6 +701,13 @@ type taskbarRuntime struct {
 
 	cardVisible bool
 	cardIdx     int
+	hoverEpoch  uint64
+	hideAt      time.Time
+
+	cardX, cardY, cardW, cardH int
+	glideEpoch                 uint64
+
+	watchStatus atomic.Int32
 }
 
 func (a *perchApp) startTaskbar() {
@@ -898,6 +906,9 @@ func (rt *taskbarRuntime) destroyWindows() {
 	rt.cardVisible = false
 	rt.hover = -1
 	rt.pressed = -1
+	rt.hoverEpoch++
+	rt.hideAt = time.Time{}
+	rt.glideEpoch++
 	rt.refreshing = nil
 }
 
@@ -912,6 +923,9 @@ func (rt *taskbarRuntime) hideAll() {
 	rt.cardVisible = false
 	rt.hover = -1
 	rt.pressed = -1
+	rt.hoverEpoch++
+	rt.hideAt = time.Time{}
+	rt.glideEpoch++
 }
 
 func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
@@ -981,6 +995,8 @@ func (rt *taskbarRuntime) hideCard() {
 		tbProcShowWindow.Call(rt.cardHwnd, tbSWHide)
 	}
 	rt.cardVisible = false
+	rt.hideAt = time.Time{}
+	rt.glideEpoch++
 }
 
 func (rt *taskbarRuntime) showCard() {
@@ -993,10 +1009,11 @@ func (rt *taskbarRuntime) showCard() {
 	if cs <= 0 {
 		cs = 1
 	}
-	w, h := taskbarCardSize(rt.snap, cell, rt.dpi)
+	w, h := taskbarCardSize(rt.snap, cell, rt.dpi, rt.text)
 	maxW := rt.monitor.width() - int(16*cs)
 	if maxW > 0 && w > maxW {
 		w = maxW
+		h = tbCardHeightForWidth(cell, float64(w), cs, rt.text)
 	}
 	maxH := rt.monitor.height() - int(16*cs)
 	if maxH > 0 && h > maxH {
@@ -1067,21 +1084,110 @@ func (rt *taskbarRuntime) showCard() {
 	}
 	c := renderTaskbarCard(rt, w, totalH, below, aim-float64(x))
 	c.writeTo(rt.cardSurf)
+	wasVisible := rt.cardVisible
+	fromX := rt.cardX
+	rt.cardX, rt.cardY, rt.cardW, rt.cardH = x, y, w, totalH
+	updated := false
 	tbWithParentDPI(rt.stripParent, func() {
-		if tbUpdateLayered(rt.cardHwnd, rt.cardSurf, w, totalH) {
-			tbProcSetWindowPos.Call(rt.cardHwnd, tbHWNDTopmost,
-				uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(totalH),
-				tbSWPNoActivate|tbSWPShowWindow)
-		}
+		updated = tbUpdateLayered(rt.cardHwnd, rt.cardSurf, w, totalH)
 	})
+	if !updated {
+		rt.hideCard()
+		return
+	}
 	rt.cardVisible = true
+	if wasVisible && fromX != x && rt.cardHwnd != 0 {
+		// codenotch: place the resized card at the old left edge, then glide.
+		rt.cardX = fromX
+		tbProcSetWindowPos.Call(rt.cardHwnd, tbHWNDTopmost,
+			uintptr(int32(fromX)), uintptr(int32(y)), uintptr(w), uintptr(totalH),
+			tbSWPNoActivate|tbSWPShowWindow)
+		rt.glideTo(fromX, x)
+		return
+	}
+	rt.glideEpoch++
+	tbProcSetWindowPos.Call(rt.cardHwnd, tbHWNDTopmost,
+		uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(totalH),
+		tbSWPNoActivate|tbSWPShowWindow)
+}
+
+func (rt *taskbarRuntime) glideTo(from, to int) {
+	rt.glideEpoch++
+	epoch := rt.glideEpoch
+	start := time.Now()
+	go func() {
+		t := time.NewTicker(15 * time.Millisecond)
+		defer t.Stop()
+		for range t.C {
+			done := false
+			mygo.RunOnMain(func() { done = rt.glideStep(epoch, from, to, start) })
+			if done {
+				return
+			}
+		}
+	}()
+}
+
+// glideStep moves the card with codenotch's 300ms cubic ease-out.
+func (rt *taskbarRuntime) glideStep(epoch uint64, from, to int, start time.Time) bool {
+	if rt.stopped.Load() || !rt.cardVisible || rt.cardHwnd == 0 || rt.glideEpoch != epoch {
+		return true
+	}
+	t := time.Since(start).Seconds() / 0.3
+	x := to
+	if t < 1 {
+		if t < 0 {
+			t = 0
+		}
+		ease := 1 - math.Pow(1-t, 3)
+		x = from + int(math.Round(float64(to-from)*ease))
+	}
+	rt.cardX = x
+	tbProcSetWindowPos.Call(rt.cardHwnd, tbHWNDTopmost,
+		uintptr(int32(x)), uintptr(int32(rt.cardY)), uintptr(rt.cardW), uintptr(rt.cardH),
+		tbSWPNoActivate|tbSWPShowWindow)
+	return t >= 1
+}
+
+// cursorInCard reports whether the pointer is over the (click-through) card.
+func (rt *taskbarRuntime) cursorInCard() bool {
+	if !rt.cardVisible || rt.cardHwnd == 0 {
+		return false
+	}
+	var p tbWinPoint
+	ok := false
+	tbWithParentDPI(rt.stripParent, func() {
+		r, _, _ := tbProcGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+		ok = r != 0
+	})
+	if !ok {
+		return false
+	}
+	x, y := int(p.X), int(p.Y)
+	return x >= rt.cardX && x < rt.cardX+rt.cardW && y >= rt.cardY && y < rt.cardY+rt.cardH
 }
 
 func (rt *taskbarRuntime) tick() {
-	if rt.stopped.Load() || !rt.visible || len(rt.refreshing) == 0 {
+	if rt.stopped.Load() || !rt.visible {
 		return
 	}
 	now := timeNow()
+	if !rt.hideAt.IsZero() && !now.Before(rt.hideAt) {
+		switch {
+		case rt.hover >= 0:
+			rt.hideAt = time.Time{}
+		case !rt.cardVisible:
+			rt.hideAt = time.Time{}
+		case rt.cursorInCard():
+			rt.hideAt = now.Add(120 * time.Millisecond)
+		default:
+			rt.hideAt = time.Time{}
+			rt.hideCard()
+		}
+	}
+	if len(rt.refreshing) == 0 {
+		return
+	}
 	changed := false
 	for k, until := range rt.refreshing {
 		if !now.Before(until) {
@@ -1119,21 +1225,50 @@ func (rt *taskbarRuntime) onMouseMove(x, y int) {
 		return
 	}
 	rt.hover = idx
+	rt.hideAt = time.Time{}
 	if idx >= 0 {
-		rt.cardIdx = idx
-		rt.showCard()
+		rt.requestCard(idx)
 	} else {
-		rt.hideCard()
+		rt.hoverEpoch++
+		rt.scheduleHide()
 	}
 	rt.renderStrip()
 }
 
+// requestCard opens the hover card after codenotch's 140ms dwell when closed;
+// switching rings while the card is open glides immediately.
+func (rt *taskbarRuntime) requestCard(idx int) {
+	rt.cardIdx = idx
+	rt.hoverEpoch++
+	epoch := rt.hoverEpoch
+	if rt.cardVisible {
+		rt.showCard()
+		return
+	}
+	go func() {
+		time.Sleep(140 * time.Millisecond)
+		mygo.RunOnMain(func() {
+			if rt.stopped.Load() || rt.hoverEpoch != epoch || rt.hover != idx || rt.cardVisible {
+				return
+			}
+			rt.showCard()
+		})
+	}()
+}
+
+func (rt *taskbarRuntime) scheduleHide() {
+	if rt.cardVisible {
+		rt.hideAt = timeNow().Add(180 * time.Millisecond)
+	}
+}
+
 func (rt *taskbarRuntime) onMouseLeave() {
-	if rt.hover == -1 && !rt.cardVisible {
+	if rt.hover == -1 && !rt.cardVisible && rt.hideAt.IsZero() {
 		return
 	}
 	rt.hover = -1
-	rt.hideCard()
+	rt.hoverEpoch++
+	rt.scheduleHide()
 	rt.renderStrip()
 }
 
@@ -1146,6 +1281,8 @@ func (rt *taskbarRuntime) onMouseDown(x, y int) {
 		return
 	}
 	rt.hover = idx
+	rt.hideAt = time.Time{}
+	rt.hoverEpoch++
 	rt.cardIdx = idx
 	rt.pressed = idx
 	tbProcSetCapture.Call(rt.stripHwnd)
@@ -1168,11 +1305,12 @@ func (rt *taskbarRuntime) onMouseUp(x, y int) {
 		}
 	}
 	rt.hover = taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	rt.hideAt = time.Time{}
 	if rt.hover >= 0 {
-		rt.cardIdx = rt.hover
-		rt.showCard()
+		rt.requestCard(rt.hover)
 	} else {
-		rt.hideCard()
+		rt.hoverEpoch++
+		rt.scheduleHide()
 	}
 	rt.renderStrip()
 }
@@ -1260,6 +1398,13 @@ func (rt *taskbarRuntime) sendLayout(m tbLayoutMsg) {
 	})
 }
 
+func (a *perchApp) taskbarWatcherStatus() int32 {
+	if a.taskbar == nil {
+		return tbWatchOK
+	}
+	return a.taskbar.watchStatus.Load()
+}
+
 func (rt *taskbarRuntime) watch(ctx context.Context) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -1289,7 +1434,13 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		hasLastMsg   bool
 		sentAt       time.Time
 		procCache    tbProcCache
+		lastReason   int32
 	)
+	setStatus := func(code int32) {
+		if rt.watchStatus.Swap(code) != code {
+			mygo.RunOnMain(func() { rt.app.rebuildTrayMenu() })
+		}
+	}
 	reset := func() {
 		hasLayoutKey = false
 		hasCached = false
@@ -1312,6 +1463,12 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		mode, hidden := rt.app.taskbarStatus()
 		enabled := mode != "off" && !hidden
 		if !enabled {
+			if mode == "off" {
+				setStatus(tbWatchOK)
+			} else {
+				setStatus(tbWatchHidden)
+			}
+			lastReason = tbWatchOK
 			reset()
 			layoutKey = ""
 			msg := tbLayoutMsg{enabled: false}
@@ -1330,6 +1487,8 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		}
 		bar, _, _ := tbProcFindWindowW.Call(uintptr(unsafe.Pointer(tbUTF16("Shell_TrayWnd"))), 0)
 		if bar == 0 {
+			lastReason = tbWatchBarMissing
+			setStatus(lastReason)
 			reset()
 			layoutKey = ""
 			msg := tbLayoutMsg{enabled: false}
@@ -1341,24 +1500,29 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		}
 		var msg tbLayoutMsg
 		layoutKeyNow := ""
+		reason := lastReason
 		tbWithParentDPI(bar, func() {
 			bounds, ok := tbGetWindowRect(bar)
 			if !ok {
+				reason = tbWatchBarMissing
 				reset()
 				return
 			}
 			monitor, ok := tbMonitorRectForWindow(bar)
 			if !ok {
+				reason = tbWatchBarMissing
 				reset()
 				return
 			}
 			fg, _, _ := tbProcGetForegroundWindow.Call()
 			if !tbDesktopVisible(bar, bounds, fg, &procCache) {
+				reason = tbWatchDesktopHidden
 				reset()
 				return
 			}
 			height := bounds.height() - 6
 			if height <= 0 {
+				reason = tbWatchBarMissing
 				reset()
 				return
 			}
@@ -1389,6 +1553,13 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 			}
 			if !now.Before(nextRead) {
 				occupied, ok := tbOccupied(uia, bar, bounds, uintptr(rt.stripHwndAtomic.Load()))
+				if uia == nil {
+					reason = tbWatchUIAMissing
+				} else if !ok {
+					reason = tbWatchUIAFailed
+				} else {
+					reason = tbWatchOK
+				}
 				if ok {
 					lastVerified = now
 					hasVerified = true
@@ -1405,12 +1576,19 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 						hasCached = has
 						hasPending = false
 						if has {
+							reason = tbWatchOK
 							nextRead = now.Add(taskbarLayoutPollMs * time.Millisecond)
 						} else {
+							reason = tbWatchNoGap
 							nextRead = now.Add(taskbarLayoutRetryMs * time.Millisecond)
 						}
 					}
 				} else {
+					if uia == nil {
+						reason = tbWatchUIAMissing
+					} else {
+						reason = tbWatchUIAFailed
+					}
 					if !hasVerified || now.Sub(lastVerified) >= 6*time.Second {
 						hasCached = false
 						cachedPos = taskbarRect{}
@@ -1440,11 +1618,16 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 					height:  height,
 					dpi:     dpi,
 				}
+				reason = tbWatchOK
 			}
 		})
 		if !msg.enabled {
 			reset()
+		} else {
+			reason = tbWatchOK
 		}
+		lastReason = reason
+		setStatus(reason)
 		reassert := msg.enabled && now.Sub(sentAt) >= time.Second
 		if !hasLastMsg || msg != lastMsg || reassert {
 			rt.sendLayout(msg)
