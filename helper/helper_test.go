@@ -784,8 +784,16 @@ func TestProviderIconNormalizationAndDecode(t *testing.T) {
 	}
 
 	set := newProviderIconSet("logo", map[string]ProviderLogo{"codex": {Src: svgLogo, Mono: true}, "cursor": {Src: pngLogo}})
-	if len(set.assets) != 2 {
-		t.Fatalf("icon set should decode both logos, got %d", len(set.assets))
+	builtins := builtinProviderGlyphs()
+	if len(builtins) == 0 {
+		t.Fatalf("bundled provider glyphs should parse")
+	}
+	if len(set.assets) != len(builtins) || set.assets["cursor"].bitmap == nil || set.assets["codex"] == builtins["codex"] {
+		t.Fatalf("configured logos should override bundled glyphs, got %d assets", len(set.assets))
+	}
+	fresh := newProviderIconSet("logo", nil)
+	if len(fresh.assets) != len(builtins) || fresh.assets["claude"].svg == nil || !fresh.assets["claude"].mono {
+		t.Fatalf("logo mode should fall back to bundled glyphs, got %d assets", len(fresh.assets))
 	}
 	window := newProviderIconSet("dot", map[string]ProviderLogo{"codex": {Src: svgLogo}})
 	if len(window.assets) != 0 {

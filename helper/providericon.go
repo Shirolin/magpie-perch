@@ -118,6 +118,10 @@ func newProviderIconSet(mode string, logos map[string]ProviderLogo) *ProviderIco
 	if set.mode != "logo" {
 		return set
 	}
+	for provider, asset := range builtinProviderGlyphs() {
+		set.assets[provider] = asset
+	}
+	// Logos supplied by Magpie replace the bundled glyph of the same key.
 	for provider, logo := range normalizeProviderLogos(logos) {
 		if asset, ok := decodeProviderIcon(logo); ok {
 			set.assets[provider] = asset

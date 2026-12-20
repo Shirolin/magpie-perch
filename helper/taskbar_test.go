@@ -2,7 +2,10 @@ package main
 
 import (
 	"math"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestTaskbarLayoutCentersAndShrinks(t *testing.T) {
@@ -204,5 +207,299 @@ func TestTaskbarModeNormalizationAndOverride(t *testing.T) {
 	}
 	if got := taskbarGlyphLetter("claude"); got != "C" {
 		t.Fatalf("claude letter = %q", got)
+	}
+}
+
+func TestTaskbarPointerReleasesMatchPressedAccount(t *testing.T) {
+	var in tbPointerState
+	in.pressed = "claude@home"
+	if got := in.releaseLeft("claude@work"); got != "" {
+		t.Fatalf("release on another account = %q", got)
+	}
+	in.pressed = "claude@home"
+	if got := in.releaseLeft("claude@home"); got != "claude@home" {
+		t.Fatalf("matching release = %q", got)
+	}
+	if got := in.releaseLeft("claude@home"); got != "" {
+		t.Fatalf("second release must not refresh twice, got %q", got)
+	}
+	in.rightPressed = "claude@home"
+	in.rightDown = true
+	if in.releaseRight("claude@work") {
+		t.Fatalf("right release on another account should not open settings")
+	}
+	if in.releaseRight("claude@home") {
+		t.Fatalf("stale right press must not open settings")
+	}
+	in.rightPressed = "claude@home"
+	in.rightDown = true
+	if !in.releaseRight("claude@home") {
+		t.Fatalf("matching right release should open settings")
+	}
+	// A right click on empty strip space (no account either side) counts.
+	in.rightPressed = ""
+	in.rightDown = true
+	if !in.releaseRight("") {
+		t.Fatalf("right click on empty space should open settings")
+	}
+	in.pressed = "claude@home"
+	in.rightPressed = "codex@work"
+	in.rightDown = true
+	in.reset()
+	if in.pressed != "" || in.rightPressed != "" || in.rightDown {
+		t.Fatalf("reset should clear held pointer state: %+v", in)
+	}
+}
+
+func TestTaskbarCardWheelScrollClampsToOverflow(t *testing.T) {
+	if got := tbCardWheelScroll(0, 0, -120, 1.5); got != 0 {
+		t.Fatalf("card without overflow should not scroll, got %d", got)
+	}
+	if got := tbCardWheelScroll(0, 300, -120, 1.5); got != 72 {
+		t.Fatalf("wheel down should scroll by 48 CSS px, got %d", got)
+	}
+	if got := tbCardWheelScroll(0, 300, 120, 1.5); got != 0 {
+		t.Fatalf("wheel up at top should clamp to 0, got %d", got)
+	}
+	if got := tbCardWheelScroll(280, 300, -120, 1.5); got != 300 {
+		t.Fatalf("wheel down at bottom should clamp to max, got %d", got)
+	}
+	if got := tbCardWheelScroll(200, 300, 120, 1.5); got != 128 {
+		t.Fatalf("wheel up should move toward top, got %d", got)
+	}
+}
+
+func TestTaskbarCardScrollShiftsRenderedContent(t *testing.T) {
+	rows := make([]notchCardWindow, 0, 24)
+	for i := 0; i < 24; i++ {
+		rows = append(rows, notchCardWindow{
+			Label:     "Allowance",
+			ResetText: "12/25",
+			PctText:   "40%",
+			UsedText:  "剩余 60% · 已用 40%",
+			Pct:       0.4,
+			Used:      0.4,
+			HasBar:    true,
+		})
+	}
+	cell := notchCell{Key: "tall", Provider: "openrouter", Title: "Tall card", PctText: "40%", Windows: rows}
+	snap := taskbarSnapshot{Mode: "left", Scale: 1.5, WeeklyRing: "outside", Watch: 0.2, Crit: 0.1, Cells: []notchCell{cell}}
+	rt := &taskbarRuntime{snap: snap, text: newTbTextEngine(), dark: true, dpi: 1, cardIdx: 0, icons: tbIconCache{}}
+	defer rt.text.release()
+	w, fullH := taskbarCardSize(snap, cell, rt.dpi, rt.text)
+	viewH := fullH * 3 / 4
+	rt.cardMaxScroll = fullH - viewH
+	tail := int(math.Round(notchTailLen * 1.5))
+	rt.cardScroll = 0
+	top := renderTaskbarCard(rt, w, viewH+tail, false, float64(w)/2)
+	rt.cardScroll = 72
+	shifted := renderTaskbarCard(rt, w, viewH+tail, false, float64(w)/2)
+	diff := 0
+	for i := range top.px {
+		if top.px[i] != shifted.px[i] {
+			diff++
+		}
+	}
+	if diff == 0 {
+		t.Fatalf("scrolling should shift the card content (full=%d view=%d)", fullH, viewH)
+	}
+	// The scrollbar lives in the trailing padding; its thumb moves with scroll.
+	barX := int(math.Round(float64(w) - 8.5*1.5))
+	barDiff := 0
+	for y := 0; y < viewH+tail; y++ {
+		i := (y*w + barX) * 4
+		if top.px[i] != shifted.px[i] || top.px[i+3] != shifted.px[i+3] {
+			barDiff++
+		}
+	}
+	if barDiff == 0 {
+		t.Fatalf("scrollbar thumb should move when the card scrolls")
+	}
+}
+
+func TestTaskbarCardHeaderWrapsLongTitle(t *testing.T) {
+	te := newTbTextEngine()
+	defer te.release()
+	short := notchCell{Title: "Short"}
+	long := notchCell{Title: strings.Repeat("Very long account title ", 4)}
+	hs := tbCardHeightForWidth(short, 369, 1.5, te)
+	hl := tbCardHeightForWidth(long, 369, 1.5, te)
+	if hl <= hs {
+		t.Fatalf("long title should wrap and grow the card: short=%d long=%d", hs, hl)
+	}
+	if got := tbCardHeaderHeight("Short", 369-48, 1.5, te); got != tbCardHeaderRowH(1.5) {
+		t.Fatalf("single-line header height changed: %v", got)
+	}
+}
+
+func TestTaskbarTraceBusyStates(t *testing.T) {
+	body := []byte(`{"routes":[
+		{"provider":"workbuddy","done":false},
+		{"provider":"codex","done":true},
+		{"provider":"","done":false,"tries":[{"id":"opencode-go","done":false}]},
+		{"provider":"cursor"}
+	]}`)
+	states := parseTraceWorkStates(body)
+	if len(states) != 2 || states["workbuddy"] != "busy" || states["opencode-go"] != "busy" {
+		t.Fatalf("states = %#v, want workbuddy and opencode-go busy", states)
+	}
+	if parseTraceWorkStates([]byte(`{"routes":[{"provider":"codex","done":true}]}`)) != nil {
+		t.Fatal("completed routes should leave every cell idle")
+	}
+}
+
+func TestTaskbarActivitySpinAndPulse(t *testing.T) {
+	if got := tbActivitySpin(0); got != 0 {
+		t.Fatalf("spin at 0 = %v", got)
+	}
+	if got := tbActivitySpin(0.15); math.Abs(got-1.0/12.0) > 1e-9 {
+		t.Fatalf("spin at 0.15 = %v, want 1/12", got)
+	}
+	if got := tbActivitySpin(1.2 + 0.6); math.Abs(got-0.5) > 1e-9 {
+		t.Fatalf("spin at 1.8 = %v, want 0.5", got)
+	}
+	if got := tbActivityPulse(0); got != 1 {
+		t.Fatalf("pulse at 0 = %v, want 1", got)
+	}
+	if got := tbActivityPulse(1.1 * 0.5); math.Abs(float64(got)-0.25) > 1e-6 {
+		t.Fatalf("pulse halfway = %v, want 0.25", got)
+	}
+	if got := tbActivityPulse(1.1 * 0.25); math.Abs(float64(got)-0.625) > 1e-6 {
+		t.Fatalf("pulse quarter = %v, want 0.625", got)
+	}
+}
+
+func TestTaskbarActivityRingRendersBusyAndWaiting(t *testing.T) {
+	oldNow := timeNow
+	timeNow = func() time.Time { return time.Unix(0, 0) }
+	defer func() { timeNow = oldNow }()
+	snap := taskbarSnapshot{
+		Scale: 1, WeeklyRing: "off", Watch: 0.8, Crit: 1,
+		Cells: []notchCell{{Key: "a", Provider: "workbuddy", PctText: "50%", Pct: 0.5, Used: 0.5, HasReading: true}},
+	}
+	rt := &taskbarRuntime{snap: snap, dpi: 1, dark: true}
+	idle := renderTaskbarStrip(rt, 140, 78)
+	rt.workStates = map[string]string{"workbuddy": "busy"}
+	busy := renderTaskbarStrip(rt, 140, 78)
+	rt.workStates = map[string]string{"workbuddy": "waiting"}
+	waiting := renderTaskbarStrip(rt, 140, 78)
+	diff := func(a, b *tbCanvas) int {
+		n := 0
+		for i := range a.px {
+			if a.px[i] != b.px[i] {
+				n++
+			}
+		}
+		return n
+	}
+	if diff(idle, busy) == 0 {
+		t.Fatal("busy state did not draw an activity arc")
+	}
+	if diff(idle, waiting) == 0 {
+		t.Fatal("waiting state did not draw an activity ring")
+	}
+	if diff(busy, waiting) == 0 {
+		t.Fatal("busy and waiting should differ in shape and colour")
+	}
+}
+
+func TestTaskbarCursorComposerWaitingAndBusy(t *testing.T) {
+	waiting := tbParseCursorHeaders([]string{
+		`{"composerId":"a","unfinishedRunAt":1797770000000}`,
+		`{"composerId":"b","hasBlockingPendingActions":true}`,
+	})
+	if waiting["cursor"] != "waiting" {
+		t.Fatalf("blocked composer should win: %#v", waiting)
+	}
+	busy := tbParseCursorHeaders([]string{
+		`{"composerId":"a","unfinishedRunAt":1797770000000}`,
+		`{"composerId":"b"}`,
+		`{"hasBlockingPendingActions":true}`,
+	})
+	if busy["cursor"] != "busy" {
+		t.Fatalf("unfinished run should be busy: %#v", busy)
+	}
+	if tbParseCursorHeaders([]string{`{"composerId":"idle"}`}) != nil {
+		t.Fatal("idle composers should stay idle")
+	}
+}
+
+func TestTaskbarCodexTurnFreshnessAndWaiting(t *testing.T) {
+	now := int64(1_797_770_000_000)
+	if got := tbParseCodexTurnState(strconv.FormatInt((now-30_000)/1000, 10), "", "", now); got != "busy" {
+		t.Fatalf("fresh turn = %q, want busy", got)
+	}
+	if got := tbParseCodexTurnState(strconv.FormatInt((now-60_000)/1000, 10), strconv.FormatInt(now-5*60_000, 10), "agentMessage", now); got != "busy" {
+		t.Fatalf("recently active turn = %q, want busy", got)
+	}
+	if got := tbParseCodexTurnState(strconv.FormatInt((now-11*60_000)/1000, 10), strconv.FormatInt(now-11*60_000, 10), "agentMessage", now); got != "" {
+		t.Fatalf("stale turn = %q, want idle", got)
+	}
+	if got := tbParseCodexTurnState(strconv.FormatInt((now-60_000)/1000, 10), strconv.FormatInt(now-1_000, 10), "commandExecutionApproval", now); got != "waiting" {
+		t.Fatalf("approval item = %q, want waiting", got)
+	}
+	if got := tbParseCodexTurnState(strconv.FormatInt((now-60_000)/1000, 10), strconv.FormatInt(now-1_000, 10), "permission_request", now); got != "waiting" {
+		t.Fatalf("permission item = %q, want waiting", got)
+	}
+}
+
+func TestTaskbarMergeWorkStatesWaitingWins(t *testing.T) {
+	got := mergeWorkStates(map[string]string{"Cursor": "waiting"}, map[string]string{"cursor": "busy", "workbuddy": "busy"})
+	if got["cursor"] != "waiting" || got["workbuddy"] != "busy" {
+		t.Fatalf("merged = %#v", got)
+	}
+	if mergeWorkStates(nil, nil) != nil {
+		t.Fatal("empty states should be nil")
+	}
+}
+
+func TestTaskbarSQLiteLocalStores(t *testing.T) {
+	dir := t.TempDir()
+	cursorPath := dir + `\state.vscdb`
+	db, err := tbSQLiteOpen(cursorPath, false)
+	if err != nil {
+		t.Skipf("winsqlite3 unavailable: %v", err)
+	}
+	if err := db.exec(`CREATE TABLE composerHeaders (value TEXT, isArchived INTEGER, recency INTEGER)`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	if err := db.exec(`INSERT INTO composerHeaders VALUES ('{"composerId":"c1","hasPendingPlan":true}', 0, 2), ('{"composerId":"c2","unfinishedRunAt":123}', 0, 1)`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	db.close()
+	states, err := tbCursorWorkStates(cursorPath)
+	if err != nil || states["cursor"] != "waiting" {
+		t.Fatalf("cursor states = %#v err=%v, want waiting", states, err)
+	}
+
+	codexPath := dir + `\thread_history_1.sqlite`
+	db, err = tbSQLiteOpen(codexPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.exec(`CREATE TABLE thread_turns (thread_id TEXT, started_at INTEGER, status TEXT)`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	if err := db.exec(`CREATE TABLE thread_items (thread_id TEXT, created_at_ms INTEGER, item_type TEXT)`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	now := time.UnixMilli(1_797_770_000_000)
+	started := now.Add(-30 * time.Second).Unix()
+	if err := db.exec(`INSERT INTO thread_turns VALUES ('t1', ` + strconv.FormatInt(started, 10) + `, 'inProgress')`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	if err := db.exec(`INSERT INTO thread_items VALUES ('t1', ` + strconv.FormatInt(now.Add(-time.Second).UnixMilli(), 10) + `, 'requestUserInput')`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	db.close()
+	states, err = tbCodexWorkStates(codexPath, now)
+	if err != nil || states["codex"] != "waiting" {
+		t.Fatalf("codex states = %#v err=%v, want waiting", states, err)
 	}
 }

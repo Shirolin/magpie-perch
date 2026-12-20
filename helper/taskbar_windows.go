@@ -45,6 +45,7 @@ var (
 	tbProcShowWindow                 = tbUser32.NewProc("ShowWindow")
 	tbProcUpdateLayeredWindow        = tbUser32.NewProc("UpdateLayeredWindow")
 	tbProcGetWindowLongPtrW          = tbUser32.NewProc("GetWindowLongPtrW")
+	tbProcSetWindowLongPtrW          = tbUser32.NewProc("SetWindowLongPtrW")
 	tbProcGetDpiForWindow            = tbUser32.NewProc("GetDpiForWindow")
 	tbProcGetWindowDpiAwarenessCtx   = tbUser32.NewProc("GetWindowDpiAwarenessContext")
 	tbProcSetThreadDpiAwarenessCtx   = tbUser32.NewProc("SetThreadDpiAwarenessContext")
@@ -104,18 +105,23 @@ const (
 	tbHWNDTop     = 0
 	tbHWNDTopmost = ^uintptr(0)
 
-	tbWMNCCreate      = 0x0081
-	tbWMDestroy       = 0x0002
-	tbWMPaint         = 0x000F
-	tbWMEraseBkgnd    = 0x0014
-	tbWMSetCursor     = 0x0020
-	tbWMNCHitTest     = 0x0084
-	tbWMMouseActivate = 0x0021
-	tbWMMouseMove     = 0x0200
-	tbWMLButtonDown   = 0x0201
-	tbWMLButtonUp     = 0x0202
-	tbWMMouseLeave    = 0x02A3
-	tbWMNCDestroy     = 0x0082
+	tbWMNCCreate       = 0x0081
+	tbWMDestroy        = 0x0002
+	tbWMPaint          = 0x000F
+	tbWMEraseBkgnd     = 0x0014
+	tbWMSetCursor      = 0x0020
+	tbWMNCHitTest      = 0x0084
+	tbWMMouseActivate  = 0x0021
+	tbWMMouseMove      = 0x0200
+	tbWMLButtonDown    = 0x0201
+	tbWMLButtonUp      = 0x0202
+	tbWMRButtonDown    = 0x0204
+	tbWMRButtonUp      = 0x0205
+	tbWMCaptureChanged = 0x0215
+	tbWMMouseLeave     = 0x02A3
+	tbWMCancelMode     = 0x001F
+	tbWMNCDestroy      = 0x0082
+	tbWMMouseWheel     = 0x020A
 
 	tbSWHide = 0
 
@@ -130,6 +136,7 @@ const (
 	tbDTEndEllipsis = 0x8000
 
 	tbGWLStyle          = ^uintptr(15) // -16
+	tbGWLExStyle        = ^uintptr(19) // -20
 	tbWSWhatsCaption    = 0x00C00000
 	tbWSWhatsThickFrame = 0x00040000
 
@@ -667,6 +674,39 @@ type tbLayoutMsg struct {
 	dpi     float64
 }
 
+// tbPointerState mirrors codenotch's strip Input: presses latch an account key
+// so a release only counts when it lands on the same account, even if the
+// accounts moved or the reading changed between press and release.
+type tbPointerState struct {
+	pressed      string
+	rightPressed string
+	rightDown    bool
+}
+
+// releaseLeft clears the left press and returns the account to refresh, or ""
+// when the release did not match (including a second release).
+func (in *tbPointerState) releaseLeft(selected string) string {
+	pressed := in.pressed
+	in.pressed = ""
+	if pressed != "" && pressed == selected {
+		return selected
+	}
+	return ""
+}
+
+// releaseRight clears the right press and reports whether it was a click on
+// the same account (or the same empty area) the button went down on.
+func (in *tbPointerState) releaseRight(selected string) bool {
+	matched := in.rightDown && in.rightPressed == selected
+	in.rightDown = false
+	in.rightPressed = ""
+	return matched
+}
+
+func (in *tbPointerState) reset() {
+	*in = tbPointerState{}
+}
+
 type taskbarRuntime struct {
 	app  *perchApp
 	text *tbTextEngine
@@ -692,17 +732,24 @@ type taskbarRuntime struct {
 	snap taskbarSnapshot
 	dark bool
 
-	hover   int
-	pressed int
+	hover int
+	input tbPointerState
 
 	// refreshing holds each clicked cell's key until its pressed size ends.
 	refreshing map[string]time.Time
 	icons      tbIconCache
 
-	cardVisible bool
-	cardIdx     int
-	hoverEpoch  uint64
-	hideAt      time.Time
+	activityMu sync.Mutex
+	workStates map[string]string
+	shown      atomic.Bool
+
+	cardVisible     bool
+	cardInteractive bool
+	cardIdx         int
+	cardScroll      int
+	cardMaxScroll   int
+	hoverEpoch      uint64
+	hideAt          time.Time
 
 	cardX, cardY, cardW, cardH int
 	glideEpoch                 uint64
@@ -720,11 +767,11 @@ func (a *perchApp) startTaskbar() {
 		stripSurf: newTbBitmapSurface(),
 		cardSurf:  newTbBitmapSurface(),
 		hover:     -1,
-		pressed:   -1,
 		cardIdx:   -1,
 	}
 	a.taskbar = rt
 	go rt.watch(a.ctx)
+	go rt.watchActivity(a.ctx)
 	go func() {
 		t := time.NewTicker(80 * time.Millisecond)
 		defer t.Stop()
@@ -837,9 +884,6 @@ func (a *perchApp) taskbarOnModel() {
 		rt.hover = -1
 		rt.hideCard()
 	}
-	if rt.pressed >= len(rt.snap.Cells) {
-		rt.pressed = -1
-	}
 	if rt.cardIdx >= len(rt.snap.Cells) {
 		rt.cardIdx = -1
 		rt.hideCard()
@@ -902,10 +946,14 @@ func (rt *taskbarRuntime) destroyWindows() {
 	}
 	rt.stripHwnd, rt.cardHwnd, rt.stripParent = 0, 0, 0
 	rt.stripHwndAtomic.Store(0)
+	rt.shown.Store(false)
 	rt.visible = false
 	rt.cardVisible = false
+	rt.cardInteractive = false
+	rt.cardScroll = 0
+	rt.cardMaxScroll = 0
 	rt.hover = -1
-	rt.pressed = -1
+	rt.input.reset()
 	rt.hoverEpoch++
 	rt.hideAt = time.Time{}
 	rt.glideEpoch++
@@ -920,9 +968,10 @@ func (rt *taskbarRuntime) hideAll() {
 		tbProcShowWindow.Call(rt.cardHwnd, tbSWHide)
 	}
 	rt.visible = false
+	rt.shown.Store(false)
 	rt.cardVisible = false
 	rt.hover = -1
-	rt.pressed = -1
+	rt.input.reset()
 	rt.hoverEpoch++
 	rt.hideAt = time.Time{}
 	rt.glideEpoch++
@@ -946,6 +995,7 @@ func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
 	}
 	rt.enabled = true
 	rt.visible = true
+	rt.shown.Store(true)
 	rt.dpi = m.dpi
 	rt.stripW, rt.stripH = m.width, m.height
 	rt.stripLocal = m.local
@@ -991,12 +1041,36 @@ func (rt *taskbarRuntime) renderStrip() {
 }
 
 func (rt *taskbarRuntime) hideCard() {
+	rt.setCardInteractive(false)
 	if rt.cardHwnd != 0 && tbIsWindow(rt.cardHwnd) {
 		tbProcShowWindow.Call(rt.cardHwnd, tbSWHide)
 	}
 	rt.cardVisible = false
+	rt.cardScroll = 0
+	rt.cardMaxScroll = 0
 	rt.hideAt = time.Time{}
 	rt.glideEpoch++
+}
+
+// setCardInteractive makes the hover card accept the pointer while it is
+// over the card, as codenotch does for its taskbar tooltip. Normal cards stay
+// click-through all the time; only a card with hidden overflow needs the wheel.
+func (rt *taskbarRuntime) setCardInteractive(on bool) {
+	if rt.cardInteractive == on || rt.cardHwnd == 0 || !tbIsWindow(rt.cardHwnd) {
+		return
+	}
+	style, _, _ := tbProcGetWindowLongPtrW.Call(rt.cardHwnd, tbGWLExStyle)
+	next := style | tbWSExTransparent
+	if on {
+		next = style &^ tbWSExTransparent
+	}
+	tbProcSetWindowLongPtrW.Call(rt.cardHwnd, tbGWLExStyle, next)
+	rt.cardInteractive = on
+}
+
+// syncCardInteractive toggles card hit-testing from the pointer position.
+func (rt *taskbarRuntime) syncCardInteractive() {
+	rt.setCardInteractive(rt.cardVisible && rt.cardMaxScroll > 0 && rt.cursorInCard())
 }
 
 func (rt *taskbarRuntime) showCard() {
@@ -1015,6 +1089,7 @@ func (rt *taskbarRuntime) showCard() {
 		w = maxW
 		h = tbCardHeightForWidth(cell, float64(w), cs, rt.text)
 	}
+	fullH := h
 	maxH := rt.monitor.height() - int(16*cs)
 	if maxH > 0 && h > maxH {
 		h = maxH
@@ -1082,6 +1157,14 @@ func (rt *taskbarRuntime) showCard() {
 		rt.hideCard()
 		return
 	}
+	// Content taller than the monitor scrolls inside the clamped card instead
+	// of being cut off. The hidden overflow only becomes scrollable while the
+	// pointer is over the card; otherwise the card stays click-through.
+	rt.cardMaxScroll = fullH - h
+	if rt.cardMaxScroll < 0 {
+		rt.cardMaxScroll = 0
+	}
+	rt.cardScroll = clampInt(rt.cardScroll, 0, rt.cardMaxScroll)
 	c := renderTaskbarCard(rt, w, totalH, below, aim-float64(x))
 	c.writeTo(rt.cardSurf)
 	wasVisible := rt.cardVisible
@@ -1096,6 +1179,7 @@ func (rt *taskbarRuntime) showCard() {
 		return
 	}
 	rt.cardVisible = true
+	rt.syncCardInteractive()
 	if wasVisible && fromX != x && rt.cardHwnd != 0 {
 		// codenotch: place the resized card at the old left edge, then glide.
 		rt.cardX = fromX
@@ -1185,9 +1269,7 @@ func (rt *taskbarRuntime) tick() {
 			rt.hideCard()
 		}
 	}
-	if len(rt.refreshing) == 0 {
-		return
-	}
+	rt.syncCardInteractive()
 	changed := false
 	for k, until := range rt.refreshing {
 		if !now.Before(until) {
@@ -1195,7 +1277,7 @@ func (rt *taskbarRuntime) tick() {
 			changed = true
 		}
 	}
-	if changed {
+	if changed || rt.hasWorkActivity() {
 		rt.renderStrip()
 	}
 }
@@ -1238,6 +1320,9 @@ func (rt *taskbarRuntime) onMouseMove(x, y int) {
 // requestCard opens the hover card after codenotch's 140ms dwell when closed;
 // switching rings while the card is open glides immediately.
 func (rt *taskbarRuntime) requestCard(idx int) {
+	if rt.cardIdx != idx {
+		rt.cardScroll = 0
+	}
 	rt.cardIdx = idx
 	rt.hoverEpoch++
 	epoch := rt.hoverEpoch
@@ -1263,13 +1348,29 @@ func (rt *taskbarRuntime) scheduleHide() {
 }
 
 func (rt *taskbarRuntime) onMouseLeave() {
-	if rt.hover == -1 && !rt.cardVisible && rt.hideAt.IsZero() {
+	wasDown := rt.input.pressed != "" || rt.input.rightDown
+	rt.input.reset()
+	if rt.hover == -1 && !rt.cardVisible && rt.hideAt.IsZero() && !wasDown {
 		return
 	}
 	rt.hover = -1
 	rt.hoverEpoch++
 	rt.scheduleHide()
 	rt.renderStrip()
+}
+
+// accountKeyAt resolves the account under a strip point the way codenotch's
+// target() does: empty slots and the placeholder cell select nothing.
+func (rt *taskbarRuntime) accountKeyAt(x, y int) string {
+	idx := taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	if idx < 0 || idx >= len(rt.snap.Cells) {
+		return ""
+	}
+	key := rt.snap.Cells[idx].Key
+	if key == "" || key == "__empty" {
+		return ""
+	}
+	return key
 }
 
 func (rt *taskbarRuntime) onMouseDown(x, y int) {
@@ -1284,27 +1385,32 @@ func (rt *taskbarRuntime) onMouseDown(x, y int) {
 	rt.hideAt = time.Time{}
 	rt.hoverEpoch++
 	rt.cardIdx = idx
-	rt.pressed = idx
+	rt.input.pressed = rt.accountKeyAt(x, y)
 	tbProcSetCapture.Call(rt.stripHwnd)
 	rt.renderStrip()
 	rt.showCard()
 }
 
 func (rt *taskbarRuntime) onMouseUp(x, y int) {
+	// Read the pressed account before releasing capture: WM_CAPTURECHANGED
+	// clears the pointer state, as codenotch's handler does.
+	up := taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	released := rt.input.releaseLeft(rt.accountKeyAt(x, y))
 	tbProcReleaseCapture.Call()
-	idx := rt.pressed
-	rt.pressed = -1
-	if idx >= 0 && idx < len(rt.snap.Cells) {
-		cell := rt.snap.Cells[idx]
-		if cell.Key != "" && cell.Key != "__empty" && strings.TrimSpace(cell.Provider) != "" {
+	if released != "" {
+		for _, cell := range rt.snap.Cells {
+			if cell.Key != released || strings.TrimSpace(cell.Provider) == "" {
+				continue
+			}
 			if rt.refreshing == nil {
 				rt.refreshing = map[string]time.Time{}
 			}
-			rt.refreshing[cell.Key] = timeNow().Add(time.Second)
+			rt.refreshing[released] = timeNow().Add(time.Second)
 			go rt.app.refreshProvider(cell.Provider)
+			break
 		}
 	}
-	rt.hover = taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	rt.hover = up
 	rt.hideAt = time.Time{}
 	if rt.hover >= 0 {
 		rt.requestCard(rt.hover)
@@ -1312,6 +1418,67 @@ func (rt *taskbarRuntime) onMouseUp(x, y int) {
 		rt.hoverEpoch++
 		rt.scheduleHide()
 	}
+	rt.renderStrip()
+}
+
+// tbCardWheelScroll applies one wheel delta to a card's scroll offset:
+// one 120-unit notch moves 48 CSS units, clamped to the hidden overflow.
+func tbCardWheelScroll(cur, maxScroll, delta int, cs float64) int {
+	if maxScroll <= 0 {
+		return 0
+	}
+	if cs <= 0 {
+		cs = 1
+	}
+	if delta != 0 {
+		step := int(math.Round(48 * cs))
+		cur -= delta * step / 120
+	}
+	return clampInt(cur, 0, maxScroll)
+}
+
+// onCardWheel scrolls a card whose content is taller than the monitor.
+func (rt *taskbarRuntime) onCardWheel(delta int) {
+	if !rt.cardVisible || rt.cardMaxScroll <= 0 || delta == 0 {
+		return
+	}
+	next := tbCardWheelScroll(rt.cardScroll, rt.cardMaxScroll, delta, rt.dpi*rt.snap.Scale)
+	if next == rt.cardScroll {
+		return
+	}
+	rt.cardScroll = next
+	rt.showCard()
+}
+
+func (rt *taskbarRuntime) onRightButtonDown(x, y int) {
+	if !rt.visible {
+		return
+	}
+	rt.input.rightPressed = rt.accountKeyAt(x, y)
+	rt.input.rightDown = true
+	rt.renderStrip()
+}
+
+// A right click on the strip opens Magpie's perch settings, as codenotch does.
+func (rt *taskbarRuntime) onRightButtonUp(x, y int) {
+	matched := rt.input.releaseRight(rt.accountKeyAt(x, y))
+	rt.renderStrip()
+	if !matched || !rt.visible {
+		return
+	}
+	rt.hoverEpoch++
+	rt.hideAt = time.Time{}
+	rt.hideCard()
+	go rt.app.openNotchSettings()
+}
+
+// onPointerCancel clears held pointer state without acting, matching
+// codenotch's WM_CANCELMODE / WM_CAPTURECHANGED handling.
+func (rt *taskbarRuntime) onPointerCancel() {
+	if rt.input.pressed == "" && rt.input.rightPressed == "" && !rt.input.rightDown {
+		return
+	}
+	rt.input.reset()
 	rt.renderStrip()
 }
 
@@ -1323,6 +1490,9 @@ func tbWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if v, ok := tbWindows.Load(hwnd); ok {
 			rt := v.(*taskbarRuntime)
 			if rt.cardHwnd == hwnd {
+				if rt.cardInteractive {
+					return 1 // HTCLIENT while scrolling the card
+				}
 				return ^uintptr(0) // HTTRANSPARENT
 			}
 		}
@@ -1342,27 +1512,73 @@ func tbWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				return 1
 			}
 		}
+	case tbWMMouseWheel:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			rt := v.(*taskbarRuntime)
+			if hwnd == rt.cardHwnd {
+				rt.onCardWheel(int(int16(uint16(wParam >> 16))))
+			}
+		}
+		return 0
 	case tbWMMouseMove:
 		if v, ok := tbWindows.Load(hwnd); ok {
-			x, y := tbMouseXY(lParam)
-			v.(*taskbarRuntime).onMouseMove(x, y)
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				x, y := tbMouseXY(lParam)
+				rt.onMouseMove(x, y)
+			}
 		}
 		return 0
 	case tbWMMouseLeave:
 		if v, ok := tbWindows.Load(hwnd); ok {
-			v.(*taskbarRuntime).onMouseLeave()
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				rt.onMouseLeave()
+			}
 		}
 		return 0
 	case tbWMLButtonDown:
 		if v, ok := tbWindows.Load(hwnd); ok {
-			x, y := tbMouseXY(lParam)
-			v.(*taskbarRuntime).onMouseDown(x, y)
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				x, y := tbMouseXY(lParam)
+				rt.onMouseDown(x, y)
+			}
 		}
 		return 0
 	case tbWMLButtonUp:
 		if v, ok := tbWindows.Load(hwnd); ok {
-			x, y := tbMouseXY(lParam)
-			v.(*taskbarRuntime).onMouseUp(x, y)
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				x, y := tbMouseXY(lParam)
+				rt.onMouseUp(x, y)
+			}
+		}
+		return 0
+	case tbWMRButtonDown:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				x, y := tbMouseXY(lParam)
+				rt.onRightButtonDown(x, y)
+			}
+		}
+		return 0
+	case tbWMRButtonUp:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				x, y := tbMouseXY(lParam)
+				rt.onRightButtonUp(x, y)
+			}
+		}
+		return 0
+	case tbWMCancelMode, tbWMCaptureChanged:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			rt := v.(*taskbarRuntime)
+			if hwnd != rt.cardHwnd {
+				rt.onPointerCancel()
+			}
 		}
 		return 0
 	case tbWMNCDestroy:

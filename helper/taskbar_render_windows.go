@@ -19,6 +19,7 @@ type tbColor struct{ R, G, B uint8 }
 type tbCanvas struct {
 	w, h int
 	px   []float32 // premultiplied r,g,b,a in 0..1
+	clip tbRect    // pixel bounds; zero value is replaced by the full canvas
 }
 
 func newTbCanvas(w, h int) *tbCanvas {
@@ -28,11 +29,37 @@ func newTbCanvas(w, h int) *tbCanvas {
 	if h < 1 {
 		h = 1
 	}
-	return &tbCanvas{w: w, h: h, px: make([]float32, w*h*4)}
+	return &tbCanvas{w: w, h: h, px: make([]float32, w*h*4), clip: tbRect{0, 0, int32(w), int32(h)}}
+}
+
+// setClip restricts subsequent draws to the given pixel rectangle.
+func (c *tbCanvas) setClip(x0, y0, x1, y1 int) {
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 > c.w {
+		x1 = c.w
+	}
+	if y1 > c.h {
+		y1 = c.h
+	}
+	if x1 < x0 {
+		x1 = x0
+	}
+	if y1 < y0 {
+		y1 = y0
+	}
+	c.clip = tbRect{int32(x0), int32(y0), int32(x1), int32(y1)}
 }
 
 func (c *tbCanvas) blend(x, y int, col tbColor, cov, alpha float32) {
 	if x < 0 || y < 0 || x >= c.w || y >= c.h {
+		return
+	}
+	if c.clip != (tbRect{}) && (x < int(c.clip.Left) || y < int(c.clip.Top) || x >= int(c.clip.Right) || y >= int(c.clip.Bottom)) {
 		return
 	}
 	a := cov * alpha
@@ -673,8 +700,9 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 		cell := snap.Cells[slot.Index]
 		u := float64(slot.Unit)
 		cx, cy := float64(slot.CenterX), float64(slot.CenterY)
+		held := cell.Key != "" && (rt.input.pressed == cell.Key || rt.input.rightDown && rt.input.rightPressed == cell.Key)
 		scale := 1.0
-		if rt.pressed == slot.Index || rt.isRefreshing(cell.Key, now) {
+		if held || rt.isRefreshing(cell.Key, now) {
 			scale = 0.93
 		}
 		// ring geometry scales about its centre when pressed.
@@ -723,6 +751,20 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 				tone, _ := tbUsageTone(cell.Used, snap, dark)
 				c.strokeArcs(cx, cy, 25*su, 2.5*su, []tbArcSpan{{Start: 0, Sweep: meter}}, true, tone, ringAlpha)
 			}
+		}
+		// Activity arc: stays at full strength over a stale reading, like codenotch.
+		switch rt.workState(cell.Provider) {
+		case "busy":
+			seconds := float64(now.UnixNano()) / 1e9
+			step := tbActivitySpin(seconds)
+			c.strokeArcs(cx, cy, 19*su, 1.25*su, []tbArcSpan{{Start: step, Sweep: 0.28}}, true, ink, 1)
+		case "waiting":
+			seconds := float64(now.UnixNano()) / 1e9
+			watch := tbColor{0xb0, 0x88, 0x00}
+			if dark {
+				watch = tbColor{0xf2, 0xff, 0x00}
+			}
+			c.strokeArcs(cx, cy, 19*su, 1.25*su, []tbArcSpan{{Start: 0, Sweep: 1}}, true, watch, tbActivityPulse(seconds))
 		}
 		// Provider fallback letter, dimmed when stale or used up.
 		letter := taskbarGlyphLetter(cell.Provider)
@@ -1098,6 +1140,28 @@ func tbCardHeaderRowH(cs float64) float64 {
 	return math.Max(16*cs, tbLineH(14*cs))
 }
 
+// tbCardHeaderHeight grows the header when a long account title wraps beside
+// the provider mark; a single line keeps the mark's 16-unit row.
+func tbCardHeaderHeight(title string, innerW, cs float64, te *tbTextEngine) float64 {
+	base := tbCardHeaderRowH(cs)
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return base
+	}
+	titleW := innerW - (16+8)*cs
+	if titleW < 1 {
+		titleW = 1
+	}
+	n := len(tbWrapLines(title, titleW, 14*cs, 700, "Segoe UI", te))
+	if n < 1 {
+		n = 1
+	}
+	if h := float64(n) * tbLineH(14*cs); h > base {
+		return h
+	}
+	return base
+}
+
 func tbNoteLineH(cs float64) float64 {
 	v := math.Round(12 * cs * 1.5)
 	if v < 1 {
@@ -1170,7 +1234,7 @@ func tbCardRowsHeight(rows []notchCardWindow, width, cs float64, te *tbTextEngin
 }
 
 func tbCardContentHeight(cell notchCell, width, cs float64, te *tbTextEngine) float64 {
-	h := 2*notchCardPad*cs + tbCardHeaderRowH(cs) + 4*cs
+	h := 2*notchCardPad*cs + tbCardHeaderHeight(cell.Title, width, cs, te) + 4*cs
 	if n := len(tbWrapLines(cell.Subtitle, width, 11*cs, 400, "Segoe UI", te)); n > 0 {
 		h += float64(n)*tbLineH(11*cs) + 10*cs
 	}
@@ -1324,15 +1388,18 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64)
 	if te == nil {
 		return c
 	}
+	// Content scrolls inside the card body when it is taller than the monitor.
+	c.setClip(0, int(math.Round(cardTop)), w, int(math.Round(cardTop+float64(cardH))))
+	scroll := float64(rt.cardScroll)
 	pad := notchCardPad * cs
 	x := pad
-	y := cardTop + pad
+	y := cardTop + pad - scroll
 	innerW := float64(w) - 2*pad
 	if innerW < 1 {
 		return c
 	}
 	// Header: provider mark and title.
-	headH := tbCardHeaderRowH(cs)
+	headH := tbCardHeaderHeight(cell.Title, innerW, cs, te)
 	iconSize := 16 * cs
 	titleX := x + iconSize + 8*cs
 	if img := tbIconImage(rt.icons, cell.Icon, int(math.Round(iconSize)), dark, pal.ink2); img != nil {
@@ -1350,7 +1417,18 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64)
 		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), 16*cs*0.82, 700, "Segoe UI", 1, false, pal.ink2, 1)
 	}
 	if title := strings.TrimSpace(cell.Title); title != "" {
-		te.draw(c, title, int(math.Round(titleX)), int(math.Round(y)), int(math.Round(x+innerW-titleX)), int(math.Round(headH)), 14*cs, 700, "Segoe UI", 0, true, pal.ink, 1)
+		titleW := x + innerW - titleX
+		if titleW > 0 {
+			lines := tbWrapLines(title, titleW, 14*cs, 700, "Segoe UI", te)
+			lh := tbLineH(14 * cs)
+			ty := y + (headH-float64(len(lines))*lh)/2
+			for _, line := range lines {
+				if strings.TrimSpace(line) != "" {
+					te.draw(c, line, int(math.Round(titleX)), int(math.Round(ty)), int(math.Round(titleW)), int(math.Round(lh)), 14*cs, 700, "Segoe UI", 0, false, pal.ink, 1)
+				}
+				ty += lh
+			}
+		}
 	}
 	y += headH + 4*cs
 	if strings.TrimSpace(cell.Subtitle) != "" {
@@ -1408,6 +1486,26 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64)
 			y += 8*cs + cs
 		}
 		i = j
+	}
+	if rt.cardMaxScroll > 0 {
+		// Thin scrollbar on the trailing edge, like codenotch's scrollbar-width:thin.
+		barW := 2.5 * cs
+		barX := float64(w) - 6*cs - barW
+		top := cardTop + pad
+		trackH := float64(cardH) - 2*pad
+		if trackH > 0 {
+			c.fillRoundRect(barX, top, barW, trackH, barW/2, pal.inkDim, 0.16)
+			contentH := float64(cardH) + float64(rt.cardMaxScroll)
+			thumbH := trackH * float64(cardH) / contentH
+			if thumbH < 18*cs {
+				thumbH = 18 * cs
+			}
+			if thumbH > trackH {
+				thumbH = trackH
+			}
+			thumbY := top + (trackH-thumbH)*float64(rt.cardScroll)/float64(rt.cardMaxScroll)
+			c.fillRoundRect(barX, thumbY, barW, thumbH, barW/2, pal.inkDim, 0.55)
+		}
 	}
 	return c
 }
