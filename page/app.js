@@ -24,7 +24,21 @@
     notchShow: "hover",
     notchSlots: [],
     notchEdge: "right",
+    taskbarMode: "off",
     notchRecentreAt: 0,
+    notchScale: 1,
+    notchBorderWidth: 2.5,
+    notchBorderOpacity: 0.15,
+    notchBorderColor: "#ffffff",
+    notchWeeklyRing: "outside",
+    notchWeeklyRingDashed: false,
+    notchAdaptiveOff: false,
+    notchAA: "ssaa",
+    notchColorTransition: "hard_step",
+    notchWatchPct: 0,
+    notchCriticalPct: 100,
+    notchResetAlerts: true,
+    notchResetSound: true,
     knownAccounts: [],
   };
 
@@ -36,6 +50,12 @@
   const ICON_MODES = ["logo", "monogram", "dot", "off"];
   const NOTCH_SHOWS = ["show", "hover", "hide"];
   const NOTCH_EDGES = ["right", "left", "top", "bottom"];
+  const TASKBAR_MODES = ["off", "left", "right"];
+  const NOTCH_SCALES = [0.8, 1, 1.25];
+  const NOTCH_WEEKLY = ["off", "inside", "outside"];
+  const NOTCH_AAS = ["off", "subpixel", "vector", "ssaa", "ssaa8x", "ultra"];
+  const NOTCH_TRANSITIONS = ["hard_step", "ramp"];
+  const HEX_COLOR_RE = /^#[0-9a-f]{6}$/;
   const USER_FIELDS = [
     "style",
     "barColorMode",
@@ -60,7 +80,21 @@
     "notchShow",
     "notchSlots",
     "notchEdge",
+    "taskbarMode",
     "notchRecentreAt",
+    "notchScale",
+    "notchBorderWidth",
+    "notchBorderOpacity",
+    "notchBorderColor",
+    "notchWeeklyRing",
+    "notchWeeklyRingDashed",
+    "notchAdaptiveOff",
+    "notchAA",
+    "notchColorTransition",
+    "notchWatchPct",
+    "notchCriticalPct",
+    "notchResetAlerts",
+    "notchResetSound",
   ];
   const MAX_LOGO_CHARS = 256 * 1024;
   const MAX_LOGO_TOTAL = 256 * 1024;
@@ -95,8 +129,27 @@
   const accountsFollowInput = document.getElementById("accounts-follow");
   const notchShowBtns = Array.from(document.querySelectorAll("#notch-show-group .seg-btn"));
   const notchEdgeBtns = Array.from(document.querySelectorAll("#notch-edge-group .seg-btn"));
+  const taskbarModeBtns = Array.from(document.querySelectorAll("#taskbar-mode-group .seg-btn"));
+  const notchSizeBtns = Array.from(document.querySelectorAll("#notch-size-group .seg-btn"));
+  const notchWeeklyBtns = Array.from(document.querySelectorAll("#notch-weekly-group .seg-btn"));
+  const notchTransitionBtns = Array.from(document.querySelectorAll("#notch-transition-group .seg-btn"));
   const notchSlotsEl = document.getElementById("notch-slots");
   const btnNotchRecentre = document.getElementById("btn-notch-recentre");
+  const notchWeeklyDashedInput = document.getElementById("notch-weekly-dashed");
+  const notchAdaptiveInput = document.getElementById("notch-adaptive");
+  const notchAAInput = document.getElementById("notch-aa");
+  const notchWatchInput = document.getElementById("notch-watch-pct");
+  const notchWatchVal = document.getElementById("notch-watch-pct-val");
+  const notchCriticalInput = document.getElementById("notch-critical-pct");
+  const notchCriticalVal = document.getElementById("notch-critical-pct-val");
+  const notchBorderWidthInput = document.getElementById("notch-border-width");
+  const notchBorderWidthVal = document.getElementById("notch-border-width-val");
+  const notchBorderOpacityInput = document.getElementById("notch-border-opacity");
+  const notchBorderOpacityVal = document.getElementById("notch-border-opacity-val");
+  const notchBorderColorInput = document.getElementById("notch-border-color");
+  const notchBorderColorVal = document.getElementById("notch-border-color-val");
+  const notchResetAlertsInput = document.getElementById("notch-reset-alerts");
+  const notchResetSoundInput = document.getElementById("notch-reset-sound");
 
   let state = { ...DEFAULTS };
   let rawOptions = {};
@@ -194,9 +247,46 @@
       ? Array.from(new Set(src.notchSlots.filter((v) => typeof v === "string").map((v) => v.trim()).filter((v) => v.length > 0)))
       : [];
     const notchEdge = NOTCH_EDGES.includes(src.notchEdge) ? src.notchEdge : "right";
+    const rawTaskbarMode = typeof src.taskbarMode === "string" ? src.taskbarMode.trim().toLowerCase() : "";
+    const taskbarMode = TASKBAR_MODES.includes(rawTaskbarMode) ? rawTaskbarMode : "off";
     let notchRecentreAt = Number(src.notchRecentreAt);
     if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
     notchRecentreAt = Math.floor(notchRecentreAt);
+
+    let notchScale = Number(src.notchScale);
+    if (!Number.isFinite(notchScale) || notchScale <= 0) notchScale = 1;
+    notchScale = notchScale < 0.9 ? 0.8 : notchScale < 1.125 ? 1 : 1.25;
+
+    let notchBorderWidth = Number(src.notchBorderWidth);
+    if (!Number.isFinite(notchBorderWidth)) notchBorderWidth = DEFAULTS.notchBorderWidth;
+    notchBorderWidth = Math.round(Math.max(0, Math.min(3, notchBorderWidth)) * 100) / 100;
+
+    let notchBorderOpacity = Number(src.notchBorderOpacity);
+    if (!Number.isFinite(notchBorderOpacity)) notchBorderOpacity = DEFAULTS.notchBorderOpacity;
+    notchBorderOpacity = Math.round(Math.max(0, Math.min(1, notchBorderOpacity)) * 100) / 100;
+
+    const rawBorderColor = typeof src.notchBorderColor === "string" ? src.notchBorderColor.trim().toLowerCase() : "";
+    const notchBorderColor = HEX_COLOR_RE.test(rawBorderColor) ? rawBorderColor : DEFAULTS.notchBorderColor;
+
+    const rawWeekly = typeof src.notchWeeklyRing === "string" ? src.notchWeeklyRing.trim().toLowerCase() : "";
+    const notchWeeklyRing = NOTCH_WEEKLY.includes(rawWeekly) ? rawWeekly : "outside";
+    const notchWeeklyRingDashed = src.notchWeeklyRingDashed === true;
+    const notchAdaptiveOff = src.notchAdaptiveOff === true;
+    const rawAA = typeof src.notchAA === "string" ? src.notchAA.trim().toLowerCase() : "";
+    const notchAA = NOTCH_AAS.includes(rawAA) ? rawAA : "ssaa";
+    const rawTransition = typeof src.notchColorTransition === "string" ? src.notchColorTransition.trim().toLowerCase() : "";
+    const notchColorTransition = NOTCH_TRANSITIONS.includes(rawTransition) ? rawTransition : "hard_step";
+
+    let notchWatchPct = Number(src.notchWatchPct);
+    if (!Number.isFinite(notchWatchPct)) notchWatchPct = 0;
+    notchWatchPct = Math.max(0, Math.min(95, Math.round(notchWatchPct)));
+
+    let notchCriticalPct = Number(src.notchCriticalPct);
+    if (!Number.isFinite(notchCriticalPct) || notchCriticalPct <= 0) notchCriticalPct = 100;
+    notchCriticalPct = Math.max(50, Math.min(100, Math.round(notchCriticalPct)));
+
+    const notchResetAlerts = src.notchResetAlerts !== false;
+    const notchResetSound = src.notchResetSound !== false;
 
     return {
       style,
@@ -223,7 +313,21 @@
       notchShow,
       notchSlots,
       notchEdge,
+      taskbarMode,
       notchRecentreAt,
+      notchScale,
+      notchBorderWidth,
+      notchBorderOpacity,
+      notchBorderColor,
+      notchWeeklyRing,
+      notchWeeklyRingDashed,
+      notchAdaptiveOff,
+      notchAA,
+      notchColorTransition,
+      notchWatchPct,
+      notchCriticalPct,
+      notchResetAlerts,
+      notchResetSound,
       knownAccounts,
     };
   }
@@ -307,6 +411,47 @@
     for (const btn of notchEdgeBtns) {
       btn.classList.toggle("active", btn.dataset.notchEdge === state.notchEdge);
     }
+
+    for (const btn of taskbarModeBtns) {
+      btn.classList.toggle("active", btn.dataset.taskbarMode === state.taskbarMode);
+    }
+
+    for (const btn of notchSizeBtns) {
+      btn.classList.toggle("active", Number(btn.dataset.notchScale) === state.notchScale);
+    }
+
+    for (const btn of notchWeeklyBtns) {
+      btn.classList.toggle("active", btn.dataset.notchWeekly === state.notchWeeklyRing);
+    }
+
+    for (const btn of notchTransitionBtns) {
+      btn.classList.toggle("active", btn.dataset.notchTransition === state.notchColorTransition);
+    }
+
+    notchWeeklyDashedInput.checked = state.notchWeeklyRingDashed;
+    notchAdaptiveInput.checked = !state.notchAdaptiveOff;
+    notchAAInput.value = state.notchAA;
+    notchResetAlertsInput.checked = state.notchResetAlerts;
+    notchResetSoundInput.checked = state.notchResetSound;
+
+    notchBorderWidthInput.value = String(state.notchBorderWidth);
+    notchBorderWidthVal.textContent = state.notchBorderWidth + "px";
+    syncSliderFill(notchBorderWidthInput);
+
+    notchBorderOpacityInput.value = String(Math.round(state.notchBorderOpacity * 100));
+    notchBorderOpacityVal.textContent = Math.round(state.notchBorderOpacity * 100) + "%";
+    syncSliderFill(notchBorderOpacityInput);
+
+    notchBorderColorInput.value = state.notchBorderColor;
+    notchBorderColorVal.textContent = state.notchBorderColor;
+
+    notchWatchInput.value = String(state.notchWatchPct);
+    notchWatchVal.textContent = state.notchWatchPct > 0 ? state.notchWatchPct + "%" : t("Auto");
+    syncSliderFill(notchWatchInput);
+
+    notchCriticalInput.value = String(state.notchCriticalPct);
+    notchCriticalVal.textContent = state.notchCriticalPct + "%";
+    syncSliderFill(notchCriticalInput);
 
     showHeaderInput.checked = state.showHeader;
     showResetInput.checked = state.showResetCountdown;
@@ -731,6 +876,81 @@
       });
     }
 
+    for (const btn of taskbarModeBtns) {
+      btn.addEventListener("click", () => {
+        state.taskbarMode = TASKBAR_MODES.includes(btn.dataset.taskbarMode) ? btn.dataset.taskbarMode : "off";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of notchSizeBtns) {
+      btn.addEventListener("click", () => {
+        const scale = Number(btn.dataset.notchScale);
+        state.notchScale = NOTCH_SCALES.includes(scale) ? scale : 1;
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of notchWeeklyBtns) {
+      btn.addEventListener("click", () => {
+        state.notchWeeklyRing = NOTCH_WEEKLY.includes(btn.dataset.notchWeekly) ? btn.dataset.notchWeekly : "outside";
+        render();
+        scheduleSave();
+      });
+    }
+
+    for (const btn of notchTransitionBtns) {
+      btn.addEventListener("click", () => {
+        state.notchColorTransition = NOTCH_TRANSITIONS.includes(btn.dataset.notchTransition) ? btn.dataset.notchTransition : "hard_step";
+        render();
+        scheduleSave();
+      });
+    }
+
+    notchAAInput.addEventListener("change", () => {
+      state.notchAA = NOTCH_AAS.includes(notchAAInput.value) ? notchAAInput.value : "ssaa";
+      scheduleSave();
+    });
+
+    notchWatchInput.addEventListener("input", () => {
+      state.notchWatchPct = Math.max(0, Math.min(95, Math.round(Number(notchWatchInput.value) || 0)));
+      notchWatchVal.textContent = state.notchWatchPct > 0 ? state.notchWatchPct + "%" : t("Auto");
+      syncSliderFill(notchWatchInput);
+      scheduleSave();
+    });
+
+    notchCriticalInput.addEventListener("input", () => {
+      state.notchCriticalPct = Math.max(50, Math.min(100, Math.round(Number(notchCriticalInput.value) || 100)));
+      notchCriticalVal.textContent = state.notchCriticalPct + "%";
+      syncSliderFill(notchCriticalInput);
+      scheduleSave();
+    });
+
+    notchBorderWidthInput.addEventListener("input", () => {
+      const v = Number(notchBorderWidthInput.value);
+      state.notchBorderWidth = Number.isFinite(v) ? Math.round(Math.max(0, Math.min(3, v)) * 100) / 100 : 2.5;
+      notchBorderWidthVal.textContent = state.notchBorderWidth + "px";
+      syncSliderFill(notchBorderWidthInput);
+      scheduleSave();
+    });
+
+    notchBorderOpacityInput.addEventListener("input", () => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(notchBorderOpacityInput.value) || 0)));
+      state.notchBorderOpacity = pct / 100;
+      notchBorderOpacityVal.textContent = pct + "%";
+      syncSliderFill(notchBorderOpacityInput);
+      scheduleSave();
+    });
+
+    notchBorderColorInput.addEventListener("input", () => {
+      const hex = String(notchBorderColorInput.value || "").trim().toLowerCase();
+      state.notchBorderColor = HEX_COLOR_RE.test(hex) ? hex : "#ffffff";
+      notchBorderColorVal.textContent = state.notchBorderColor;
+      scheduleSave();
+    });
+
     if (notchSlotsEl) {
       notchSlotsEl.addEventListener("change", () => {
         const boxes = Array.from(notchSlotsEl.querySelectorAll('input[data-slot-pin]'));
@@ -773,6 +993,13 @@
     bindSwitch(showSparklineInput, "showSparkline");
     bindSwitch(alwaysOnTopInput, "alwaysOnTop");
     bindSwitch(startHiddenInput, "startHidden");
+    bindSwitch(notchWeeklyDashedInput, "notchWeeklyRingDashed");
+    bindSwitch(notchResetAlertsInput, "notchResetAlerts");
+    bindSwitch(notchResetSoundInput, "notchResetSound");
+    notchAdaptiveInput.addEventListener("change", () => {
+      state.notchAdaptiveOff = !notchAdaptiveInput.checked;
+      scheduleSave();
+    });
 
     const disarmReset = () => {
       resetArmed = false;

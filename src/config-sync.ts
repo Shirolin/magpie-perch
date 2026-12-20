@@ -25,6 +25,10 @@ export type AlertMode = "off" | "follow" | "warn" | "critical";
 export type ProviderIconMode = "logo" | "monogram" | "dot" | "off";
 export type NotchShow = "show" | "hover" | "hide";
 export type NotchEdge = "right" | "left" | "top" | "bottom";
+export type TaskbarMode = "off" | "left" | "right";
+export type NotchWeeklyRing = "off" | "inside" | "outside";
+export type NotchColorTransition = "hard_step" | "ramp";
+export type NotchAA = "off" | "subpixel" | "vector" | "ssaa" | "ssaa8x" | "ultra";
 
 export interface ProviderLogo {
   src: string;
@@ -45,6 +49,7 @@ export const PERCENT_MODES: readonly PercentMode[] = ["follow", "remaining", "us
 export const PROVIDER_ICON_MODES: readonly ProviderIconMode[] = ["logo", "monogram", "dot", "off"];
 export const NOTCH_SHOWS: readonly NotchShow[] = ["show", "hover", "hide"];
 export const NOTCH_EDGES: readonly NotchEdge[] = ["right", "left", "top", "bottom"];
+export const TASKBAR_MODES: readonly TaskbarMode[] = ["off", "left", "right"];
 
 const MAX_ICON_SRC_CHARS = 256 << 10;
 const MAX_LOGO_BYTES = 256 << 10;
@@ -97,7 +102,21 @@ export interface PluginOptions {
   notchShow?: NotchShow;
   notchSlots?: string[];
   notchEdge?: NotchEdge;
+  taskbarMode?: TaskbarMode;
   notchRecentreAt?: number;
+  notchWeeklyRing?: NotchWeeklyRing;
+  notchWeeklyRingDashed?: boolean;
+  notchAdaptiveOff?: boolean;
+  notchAA?: NotchAA;
+  notchColorTransition?: NotchColorTransition;
+  notchWatchPct?: number;
+  notchCriticalPct?: number;
+  notchResetAlerts?: boolean;
+  notchResetSound?: boolean;
+  notchScale?: number;
+  notchBorderWidth?: number;
+  notchBorderOpacity?: number;
+  notchBorderColor?: string;
   knownAccounts?: KnownAccount[];
   updatedAt?: number;
   [key: string]: unknown;
@@ -128,7 +147,21 @@ export interface HelperConfig {
   notchShow: NotchShow;
   notchSlots: string[];
   notchEdge: NotchEdge;
+  taskbarMode: TaskbarMode;
   notchRecentreAt: number;
+  notchWeeklyRing: NotchWeeklyRing;
+  notchWeeklyRingDashed: boolean;
+  notchAdaptiveOff: boolean;
+  notchAA: NotchAA;
+  notchColorTransition: NotchColorTransition;
+  notchWatchPct: number;
+  notchCriticalPct: number;
+  notchResetAlerts: boolean;
+  notchResetSound: boolean;
+  notchScale: number;
+  notchBorderWidth: number;
+  notchBorderOpacity: number;
+  notchBorderColor: string;
   updatedAt: number;
 }
 
@@ -327,9 +360,46 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
   const notchEdge: NotchEdge = NOTCH_EDGES.includes(rawNotchEdge as NotchEdge)
     ? (rawNotchEdge as NotchEdge)
     : "right";
+  const rawTaskbarMode = typeof options.taskbarMode === "string" ? options.taskbarMode.trim().toLowerCase() : "";
+  const taskbarMode: TaskbarMode = TASKBAR_MODES.includes(rawTaskbarMode as TaskbarMode)
+    ? (rawTaskbarMode as TaskbarMode)
+    : "off";
   let notchRecentreAt = Number(options.notchRecentreAt);
   if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
   notchRecentreAt = Math.floor(notchRecentreAt);
+  const rawWeekly = typeof options.notchWeeklyRing === "string" ? options.notchWeeklyRing.trim().toLowerCase() : "";
+  const notchWeeklyRing: NotchWeeklyRing =
+    rawWeekly === "off" || rawWeekly === "inside" || rawWeekly === "outside" ? rawWeekly : "outside";
+  const notchWeeklyRingDashed = options.notchWeeklyRingDashed === true;
+  const notchAdaptiveOff = options.notchAdaptiveOff === true;
+  const rawAA = typeof options.notchAA === "string" ? options.notchAA.trim().toLowerCase() : "";
+  const notchAA: NotchAA =
+    rawAA === "off" || rawAA === "subpixel" || rawAA === "vector" || rawAA === "ssaa8x" || rawAA === "ultra"
+      ? rawAA
+      : "ssaa";
+  const notchColorTransition: NotchColorTransition =
+    typeof options.notchColorTransition === "string" && options.notchColorTransition.trim().toLowerCase() === "ramp"
+      ? "ramp"
+      : "hard_step";
+  let notchWatchPct = Number(options.notchWatchPct);
+  if (!Number.isFinite(notchWatchPct)) notchWatchPct = 0;
+  notchWatchPct = Math.max(0, Math.min(95, Math.round(notchWatchPct)));
+  let notchCriticalPct = Number(options.notchCriticalPct);
+  if (!Number.isFinite(notchCriticalPct)) notchCriticalPct = 0;
+  notchCriticalPct = Math.max(0, Math.min(100, Math.round(notchCriticalPct)));
+  const notchResetAlerts = options.notchResetAlerts !== false;
+  const notchResetSound = options.notchResetSound !== false;
+  let notchScale = Number(options.notchScale);
+  if (!Number.isFinite(notchScale) || notchScale <= 0) notchScale = 1;
+  notchScale = notchScale < 0.9 ? 0.8 : notchScale < 1.125 ? 1 : 1.25;
+  let notchBorderWidth = Number(options.notchBorderWidth);
+  if (!Number.isFinite(notchBorderWidth)) notchBorderWidth = 2.5;
+  notchBorderWidth = Math.round(Math.max(0, Math.min(3, notchBorderWidth)) * 100) / 100;
+  let notchBorderOpacity = Number(options.notchBorderOpacity);
+  if (!Number.isFinite(notchBorderOpacity)) notchBorderOpacity = 0.15;
+  notchBorderOpacity = Math.round(Math.max(0, Math.min(1, notchBorderOpacity)) * 100) / 100;
+  const rawBorderColor = typeof options.notchBorderColor === "string" ? options.notchBorderColor.trim().toLowerCase() : "";
+  const notchBorderColor = /^#[0-9a-f]{6}$/.test(rawBorderColor) ? rawBorderColor : "#ffffff";
 
   return {
     style,
@@ -356,7 +426,21 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
     notchShow,
     notchSlots,
     notchEdge,
+    taskbarMode,
     notchRecentreAt,
+    notchWeeklyRing,
+    notchWeeklyRingDashed,
+    notchAdaptiveOff,
+    notchAA,
+    notchColorTransition,
+    notchWatchPct,
+    notchCriticalPct,
+    notchResetAlerts,
+    notchResetSound,
+    notchScale,
+    notchBorderWidth,
+    notchBorderOpacity,
+    notchBorderColor,
     updatedAt,
   };
 }

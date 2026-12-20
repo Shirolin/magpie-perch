@@ -42,6 +42,7 @@ type perchApp struct {
 	client         *QuotasClient
 	lastConnLogged *bool
 	alertStates    map[string]bool
+	resetStates    map[string]resetWindowTrack
 	magpiePrefs    MagpiePrefs
 	iconSet        *ProviderIconSet
 	history        *HistoryStore
@@ -50,6 +51,7 @@ type perchApp struct {
 	modelSig    *ui.Signal[RenderModel]
 	win         *mygo.Window
 	notch       *notchRuntime
+	taskbar     *taskbarRuntime
 	tray        *mygo.Tray
 	trayMenuSig string
 	suppressMv  atomic.Bool
@@ -261,6 +263,10 @@ func (a *perchApp) pushModel(resize bool) {
 			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now, m.Lang))
 		}
 		a.rebuildTrayMenu()
+		if a.taskbarActive() {
+			a.taskbarOnModel()
+			return
+		}
 		if a.isDocked() {
 			a.applyNotch()
 			return
@@ -338,7 +344,7 @@ func (a *perchApp) createWindow() {
 	m := a.snapshotModelLocked(time.Now())
 	hasPos := a.winState.HasPosition
 	savedX, savedY := a.winState.X, a.winState.Y
-	hidden := a.winState.Hidden || a.cfg.StartHidden || a.winState.Docked
+	hidden := a.winState.Hidden || a.cfg.StartHidden || a.winState.Docked || a.taskbarActiveLocked()
 	locked := a.winState.Locked
 	alwaysOnTop := a.cfg.AlwaysOnTop
 	preset := a.cfg.PositionPreset
@@ -432,6 +438,7 @@ func (a *perchApp) createWindow() {
 		a.applyNotch()
 	}
 	a.rebuildTrayMenu()
+	a.applyTaskbarMode()
 }
 
 func (a *perchApp) currentLang() string {
@@ -455,6 +462,10 @@ func (a *perchApp) rebuildTrayMenu() {
 	m := a.snapshotModelLocked(time.Now())
 	notchShow := EffectiveNotchShow(a.cfg, a.winState)
 	notchEdge := EffectiveNotchEdge(a.cfg, a.winState)
+	taskbarMode := EffectiveTaskbarMode(a.cfg, a.winState)
+	if taskbarMode != "off" {
+		visible = !a.winState.Hidden
+	}
 	a.mu.Unlock()
 
 	var sig strings.Builder
@@ -465,6 +476,7 @@ func (a *perchApp) rebuildTrayMenu() {
 	} else {
 		sig.WriteString("|d0")
 	}
+	sig.WriteString("|t:" + taskbarMode)
 	if m.PrioritySort {
 		sig.WriteString("|p1")
 	} else {
@@ -653,12 +665,32 @@ func (a *perchApp) rebuildTrayMenu() {
 		},
 	}
 
+	taskbarSub := make([]*mygo.MenuItem, 0, 3)
+	for _, it := range []struct{ id, zh, en string }{
+		{"off", "关闭", "Off"},
+		{"left", "任务栏左侧空档", "Left gap"},
+		{"right", "任务栏右侧空档", "Right gap"},
+	} {
+		entry := it
+		taskbarSub = append(taskbarSub, &mygo.MenuItem{
+			Label:   tr(m.Lang, entry.zh, entry.en),
+			Type:    mygo.MenuItemCheckbox,
+			Checked: taskbarMode == entry.id,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setTaskbarModeLocal(entry.id) },
+		})
+	}
+	taskbarItem := &mygo.MenuItem{
+		Label:   tr(m.Lang, "任务栏模式", "Taskbar mode"),
+		Submenu: taskbarSub,
+	}
+
 	trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 		toggle,
 		refresh,
 		openSettings,
 		styleItem,
 		notchItem,
+		taskbarItem,
 		prioItem,
 		mygo.Separator(),
 		{
@@ -690,6 +722,13 @@ func (a *perchApp) hideWindow() {
 		})
 		return
 	}
+	if a.taskbarActive() {
+		mygo.RunOnMain(func() {
+			a.applyTaskbarMode()
+			a.rebuildTrayMenu()
+		})
+		return
+	}
 	if a.win != nil && !a.win.IsDestroyed() {
 		a.win.Hide()
 	}
@@ -715,6 +754,17 @@ func (a *perchApp) showWindow() {
 		})
 		return
 	}
+	a.mu.Lock()
+	a.winState.Hidden = false
+	a.persistStateLocked()
+	a.mu.Unlock()
+	if a.taskbarActive() {
+		mygo.RunOnMain(func() {
+			a.applyTaskbarMode()
+			a.rebuildTrayMenu()
+		})
+		return
+	}
 	if a.win != nil && !a.win.IsDestroyed() {
 		b := a.win.Bounds()
 		nx, ny := a.clampOnCurrentDisplays(true, b.X, b.Y, b.Width, b.Height)
@@ -725,14 +775,21 @@ func (a *perchApp) showWindow() {
 		}
 		a.win.ShowInactive()
 	}
-	a.mu.Lock()
-	a.winState.Hidden = false
-	a.persistStateLocked()
-	a.mu.Unlock()
 	a.rebuildTrayMenu()
 }
 
 func (a *perchApp) toggleVisible() {
+	if a.taskbarActive() {
+		a.mu.Lock()
+		hidden := a.winState.Hidden
+		a.mu.Unlock()
+		if hidden {
+			a.showWindow()
+		} else {
+			a.hideWindow()
+		}
+		return
+	}
 	if a.isDocked() {
 		a.mu.Lock()
 		hidden := a.winState.Hidden
@@ -995,7 +1052,14 @@ func (a *perchApp) evaluateAlerts(accounts []AccountQuota) {
 	lang := resolvedPrefsLang(a.magpiePrefs)
 	next, alerts := EvaluateQuotaAlerts(prev, accountsForAlerts, hidden, warnPct, mode, lang)
 	a.alertStates = next
+	resetNext, resetAlerts := EvaluateResetAlerts(a.resetStates, accountsForAlerts, hidden, lang, time.Now())
+	a.resetStates = resetNext
 	a.mu.Unlock()
+
+	for _, ra := range resetAlerts {
+		alert := ra
+		mygo.RunOnMain(func() { a.showNotchResetAlert(alert) })
+	}
 
 	for _, al := range alerts {
 		alert := al
@@ -1044,6 +1108,7 @@ func (a *perchApp) reloadConfigIfChanged() {
 
 	a.applyWindowConfig(oldCfg, cfg)
 	a.applyNotchConfig(oldCfg, cfg)
+	a.applyTaskbarConfig(oldCfg, cfg)
 	a.pushModel(true)
 	if portChanged {
 		a.triggerKeptRefresh()
@@ -1230,6 +1295,7 @@ func (a *perchApp) shutdown() {
 	a.cancel()
 	a.history.Flush()
 	mygo.RunOnMain(func() {
+		a.stopTaskbar()
 		if a.tray != nil {
 			a.tray.Destroy()
 			a.tray = nil
@@ -1310,6 +1376,9 @@ func main() {
 
 		// Re-clamp window position whenever monitors are added/removed or DPI changes.
 		mygo.Screen.OnDisplaysChanged(func() {
+			if app.taskbarActive() {
+				return
+			}
 			if app.isDocked() {
 				if app.notch != nil {
 					app.notch.hasLastBnds = false
@@ -1331,6 +1400,7 @@ func main() {
 		})
 
 		app.startNotchPoller()
+		app.startTaskbar()
 		go app.runBackgroundLoop()
 
 		if *stdinEOFExit {

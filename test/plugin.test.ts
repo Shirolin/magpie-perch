@@ -144,6 +144,20 @@ describe("config-sync & plugins.json lifecycle", () => {
       notchSlots: [],
       notchEdge: "right",
       notchRecentreAt: 0,
+      notchWeeklyRing: "outside",
+      notchWeeklyRingDashed: false,
+      notchAdaptiveOff: false,
+      notchAA: "ssaa",
+      notchColorTransition: "hard_step",
+      notchWatchPct: 0,
+      notchCriticalPct: 0,
+      notchResetAlerts: true,
+      notchResetSound: true,
+      notchScale: 1,
+      notchBorderWidth: 2.5,
+      notchBorderOpacity: 0.15,
+      notchBorderColor: "#ffffff",
+      taskbarMode: "off",
       updatedAt: 12345,
     });
 
@@ -165,6 +179,9 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(custom.style).toBe("rings");
     expect(normalizeHelperConfig({ style: "tabs" }).style).toBe("tabs");
     expect(normalizeHelperConfig({ style: "codex" as never }).style).toBe("tabs");
+    expect(normalizeHelperConfig({ taskbarMode: "left" }).taskbarMode).toBe("left");
+    expect(normalizeHelperConfig({ taskbarMode: "right" }).taskbarMode).toBe("right");
+    expect(normalizeHelperConfig({ taskbarMode: "top" as never }).taskbarMode).toBe("off");
     expect(custom.barColorMode).toBe("provider");
     expect(custom.percentMode).toBe("used");
     expect(custom.showHeader).toBe(false);
@@ -227,6 +244,56 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(bogus.notchSlots).toEqual([]);
     expect(bogus.notchRecentreAt).toBe(0);
     expect(normalizeHelperConfig({ notchShow: "hidden" as never }).notchShow).toBe("hide");
+
+    const notchBogus = normalizeHelperConfig({
+      notchWeeklyRing: "around" as never,
+      notchAA: "msaa" as never,
+      notchColorTransition: "fade" as never,
+      notchScale: 9,
+      notchBorderWidth: 99,
+      notchBorderOpacity: -1,
+      notchBorderColor: "#12345g",
+      notchWatchPct: 500,
+      notchCriticalPct: -3,
+      notchResetAlerts: false,
+      notchResetSound: false,
+    });
+    expect(notchBogus.notchWeeklyRing).toBe("outside");
+    expect(notchBogus.notchAA).toBe("ssaa");
+    expect(notchBogus.notchColorTransition).toBe("hard_step");
+    expect(notchBogus.notchScale).toBe(1.25);
+    expect(notchBogus.notchBorderWidth).toBe(3);
+    expect(notchBogus.notchBorderOpacity).toBe(0);
+    expect(notchBogus.notchBorderColor).toBe("#ffffff");
+    expect(notchBogus.notchWatchPct).toBe(95);
+    expect(notchBogus.notchCriticalPct).toBe(0);
+    expect(notchBogus.notchResetAlerts).toBe(false);
+    expect(notchBogus.notchResetSound).toBe(false);
+
+    const notchCustom = normalizeHelperConfig({
+      notchWeeklyRing: "inside",
+      notchWeeklyRingDashed: true,
+      notchAdaptiveOff: true,
+      notchAA: "ultra",
+      notchColorTransition: "ramp",
+      notchScale: 0.8,
+      notchBorderWidth: 1.25,
+      notchBorderOpacity: 0.4,
+      notchBorderColor: "#AABBCC",
+      notchWatchPct: 60,
+      notchCriticalPct: 85,
+    });
+    expect(notchCustom.notchWeeklyRing).toBe("inside");
+    expect(notchCustom.notchWeeklyRingDashed).toBe(true);
+    expect(notchCustom.notchAdaptiveOff).toBe(true);
+    expect(notchCustom.notchAA).toBe("ultra");
+    expect(notchCustom.notchColorTransition).toBe("ramp");
+    expect(notchCustom.notchScale).toBe(0.8);
+    expect(notchCustom.notchBorderWidth).toBe(1.25);
+    expect(notchCustom.notchBorderOpacity).toBe(0.4);
+    expect(notchCustom.notchBorderColor).toBe("#aabbcc");
+    expect(notchCustom.notchWatchPct).toBe(60);
+    expect(notchCustom.notchCriticalPct).toBe(85);
   });
 
   test("provider icon settings are sanitized and size-capped", () => {

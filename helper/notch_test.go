@@ -18,12 +18,13 @@ func TestNotchPillLayoutCentersRingsInsidePill(t *testing.T) {
 		t.Fatalf("length = %v, want %v", length, wantLen)
 	}
 	mid := float32(notchLong) / 2
-	// Rings sit 8px above each cell's centre (the percentage line is below them),
-	// so the ring column is symmetric around mid-8, not around the pill centre.
-	if math.Abs(float64(centers[1]-(mid-8))) > 0.01 {
-		t.Fatalf("middle ring = %v, want %v", centers[1], mid-8)
+	// Rings sit notchCellH/2-notchRingDepth (12) above each cell's centre (the
+	// percentage line is below them), so the ring column is symmetric around mid-12.
+	ringLift := float32(notchCellH/2 - notchRingDepth)
+	if math.Abs(float64(centers[1]-(mid-ringLift))) > 0.01 {
+		t.Fatalf("middle ring = %v, want %v", centers[1], mid-ringLift)
 	}
-	if math.Abs(float64((centers[0]+centers[2])/2-(mid-8))) > 0.01 {
+	if math.Abs(float64((centers[0]+centers[2])/2-(mid-ringLift))) > 0.01 {
 		t.Fatalf("rings not symmetric around their column centre")
 	}
 	if got := centers[1] - centers[0]; math.Abs(float64(got-(notchCellH+notchPillGap))) > 0.01 {
@@ -321,7 +322,7 @@ func TestNotchHorizontalCardKeepsLandscapeLayout(t *testing.T) {
 			t.Fatalf("%s card height = %d, want %d", edge, rect.Height, wantH)
 		}
 		// Centred on the hovered ring along the edge (unless clamped to the window margin).
-		_, centers := NotchPillLayout(len(cells))
+		_, centers := NotchPillLayoutFor(edge, len(cells))
 		wantX := centers[0] - notchCardW/2
 		if wantX < notchCardMargin {
 			wantX = notchCardMargin
@@ -333,28 +334,28 @@ func TestNotchHorizontalCardKeepsLandscapeLayout(t *testing.T) {
 }
 
 func TestNotchGripIsTheOnlyFarHandle(t *testing.T) {
-	cy := float32(notchPillDepth) / 2
 	for _, n := range []int{4, 8} {
 		cells := make([]notchCell, n)
-		pillLen, _ := NotchPillLayout(n)
-		gripAlong := notchGripAlong(pillLen)
-		if !notchGripAt(cy, gripAlong, pillLen) {
-			t.Fatalf("n=%d grip centre not hit", n)
-		}
-		if notchGripAt(cy, float32(notchLong)/2, pillLen) {
-			t.Fatalf("n=%d pill centre taken by the grip", n)
-		}
-		if notchGripAt(cy, gripAlong-notchGripHot-1, pillLen) {
-			t.Fatalf("n=%d grip hot zone extends before its centre", n)
-		}
-		if outer := gripAlong + notchGripPitch/2 + notchGripDotR + 1; outer > float32(notchLong) {
-			t.Fatalf("n=%d grip outer edge %v exceeds the %d DIP window", n, outer, notchLong)
-		}
-		if outer := gripAlong + notchGripHot; outer > float32(notchLong) {
-			t.Fatalf("n=%d grip hot edge %v exceeds the %d DIP window", n, outer, notchLong)
-		}
 		for _, edge := range []string{"right", "left", "top", "bottom"} {
 			W, H := NotchWindowSize(edge)
+			cy := notchPillDepthFor(edge) / 2
+			pillLen, _ := NotchPillLayoutFor(edge, n)
+			gripAlong := notchGripAlong(pillLen)
+			if !notchGripAt(edge, cy, gripAlong, pillLen) {
+				t.Fatalf("n=%d %s grip centre not hit", n, edge)
+			}
+			if notchGripAt(edge, cy, float32(notchLong)/2, pillLen) {
+				t.Fatalf("n=%d %s pill centre taken by the grip", n, edge)
+			}
+			if notchGripAt(edge, cy, gripAlong-notchGripHot-1, pillLen) {
+				t.Fatalf("n=%d %s grip hot zone extends before its centre", n, edge)
+			}
+			if outer := gripAlong + notchGripPitch/2 + notchGripDotR + 1; outer > float32(notchLong) {
+				t.Fatalf("n=%d %s grip outer edge %v exceeds the %d DIP window", n, edge, outer, notchLong)
+			}
+			if outer := gripAlong + notchGripHot; outer > float32(notchLong) {
+				t.Fatalf("n=%d %s grip hot edge %v exceeds the %d DIP window", n, edge, outer, notchLong)
+			}
 			vertical := NotchEdgeIsVertical(edge)
 			for _, dl := range []float32{-notchGripPitch / 2, notchGripPitch / 2} {
 				for _, dd := range []float32{-notchGripPitch, 0, notchGripPitch} {
@@ -364,7 +365,7 @@ func TestNotchGripIsTheOnlyFarHandle(t *testing.T) {
 					} else {
 						depth, along = depth+dl, along+dd
 					}
-					if !notchGripAt(depth, along, pillLen) {
+					if !notchGripAt(edge, depth, along, pillLen) {
 						t.Fatalf("n=%d %s grip dot at (%v,%v) misses the grip", n, edge, depth, along)
 					}
 				}
@@ -376,5 +377,539 @@ func TestNotchGripIsTheOnlyFarHandle(t *testing.T) {
 				t.Fatalf("n=%d %s grip centre is outside the input region", n, edge)
 			}
 		}
+	}
+}
+
+func TestNotchDragStretchStaysInsideWindow(t *testing.T) {
+	for _, n := range []int{3, 8} {
+		for _, edge := range []string{"right", "left", "top", "bottom"} {
+			W, H := NotchWindowSize(edge)
+			pillLen, _ := NotchPillLayoutFor(edge, n)
+			pillDepth := notchPillDepthFor(edge)
+			for _, vel := range []float64{3000, -3000} {
+				s, shift, dir := notchDragStretchState(edge, n, vel)
+				if s <= 0.05 || s > notchDragMaxStretch+1e-6 || dir == 0 {
+					t.Fatalf("n=%d %s vel=%v stretch=%v shift=%v dir=%v", n, edge, vel, s, shift, dir)
+				}
+				snap := NotchSnapshot{Edge: edge, Width: W, Height: H, Dragging: true, DragStretch: s, DragShift: shift, DragDir: dir, Cells: make([]notchCell, n)}
+				pc, dl, dd, grip := notchPillDrawGeom(snap, pillLen, pillDepth)
+				if dl <= pillLen || dd >= pillDepth {
+					t.Fatalf("n=%d %s vel=%v pill did not stretch/thin: len %v->%v depth %v->%v", n, edge, vel, pillLen, dl, pillDepth, dd)
+				}
+				if pc-dl/2 < 2-0.01 || pc+dl/2 > float32(notchLong)-2+0.01 {
+					t.Fatalf("n=%d %s vel=%v pill [%v,%v] leaves the window", n, edge, vel, pc-dl/2, pc+dl/2)
+				}
+				if outer := grip + notchGripPitch/2 + notchGripDotR*1.3*1.3; outer > float32(notchLong)+0.5 {
+					t.Fatalf("n=%d %s vel=%v grip outer %v exceeds window", n, edge, vel, outer)
+				}
+				rects := notchInputRects(snap)
+				gx, gy := notchLocal(edge, W, H, pillDepth/2, grip)
+				pt := Rect2D{X: int(math.Round(float64(gx))), Y: int(math.Round(float64(gy))), Width: 1, Height: 1}
+				if !pointInInputRects(rects, pt, mygo.Rectangle{}) {
+					t.Fatalf("n=%d %s vel=%v grip centre outside drag input region", n, edge, vel)
+				}
+			}
+		}
+	}
+	if s, shift, dir := notchDragStretchState("right", 3, 0.2); s != 0 || shift != 0 || dir != 0 {
+		t.Fatalf("slow drag should not stretch: %v %v %v", s, shift, dir)
+	}
+}
+
+func TestNotchRefreshPressTiming(t *testing.T) {
+	t0 := time.Unix(100, 0)
+	rt := &notchRuntime{}
+	rt.markRefreshing("claude", t0)
+	if !rt.isRefreshing("claude", t0.Add(300*time.Millisecond)) {
+		t.Fatal("ring should stay pressed before its reading lands")
+	}
+	if p, ok := rt.refreshProgress("claude", t0.Add(475*time.Millisecond)); !ok || math.Abs(float64(p)-0.5) > 0.01 {
+		t.Fatalf("turn progress at 475ms = %v ok=%v, want 0.5", p, ok)
+	}
+	// Reading lands early: pressed holds until PRESS_MIN, turn keeps going.
+	rt.settleRefreshing("claude", t0.Add(100*time.Millisecond))
+	if !rt.isRefreshing("claude", t0.Add(379*time.Millisecond)) {
+		t.Fatal("pressed should hold to PRESS_MIN")
+	}
+	if rt.isRefreshing("claude", t0.Add(380*time.Millisecond)) {
+		t.Fatal("pressed should release at PRESS_MIN after reading landed")
+	}
+	if p, ok := rt.refreshProgress("claude", t0.Add(475*time.Millisecond)); !ok || math.Abs(float64(p)-0.5) > 0.01 {
+		t.Fatalf("turn should continue after settle: p=%v ok=%v", p, ok)
+	}
+	rt.pruneRefreshing(t0.Add(notchTurnDur))
+	if _, ok := rt.refreshProgress("claude", t0.Add(notchTurnDur)); ok {
+		t.Fatal("refresh state should clear once press and turn are done")
+	}
+
+	// Reading lands late: pressed holds until the reading arrives.
+	rt2 := &notchRuntime{}
+	rt2.markRefreshing("codex", t0)
+	rt2.settleRefreshing("codex", t0.Add(2000*time.Millisecond))
+	if !rt2.isRefreshing("codex", t0.Add(1999*time.Millisecond)) {
+		t.Fatal("pressed should hold until a late reading lands")
+	}
+	if rt2.isRefreshing("codex", t0.Add(2000*time.Millisecond)) {
+		t.Fatal("pressed should release when the late reading lands")
+	}
+
+	// No reading at all: PRESS_MAX fallback clears it.
+	rt3 := &notchRuntime{}
+	rt3.markRefreshing("grok", t0)
+	rt3.pruneRefreshing(t0.Add(notchPressMax + time.Millisecond))
+	if rt3.isRefreshing("grok", t0.Add(notchPressMax+time.Millisecond)) {
+		t.Fatal("PRES_MAX fallback should release the press")
+	}
+}
+
+func TestNotchPerimCarryWrapsCornersContinuously(t *testing.T) {
+	area := Rect2D{X: 0, Y: 0, Width: 1563, Height: 994}
+	W, H := float64(area.Width), float64(area.Height)
+	P := notchPerimLen(area)
+	screenPoint := func(edge string, along float64) (float64, float64) {
+		switch edge {
+		case "top":
+			return along, float64(area.Y)
+		case "right":
+			return float64(area.X) + W, along
+		case "bottom":
+			return along, float64(area.Y) + H
+		default:
+			return float64(area.X), along
+		}
+	}
+	// Crossing each corner in perimeter space must keep the hand's screen point
+	// continuous (no jump between edges).
+	for _, p := range []float64{0, W, W + H, 2*W + H} {
+		e1, a1 := notchPlaceAtPerim(p-0.01, area)
+		e2, a2 := notchPlaceAtPerim(p+0.01, area)
+		x1, y1 := screenPoint(e1, a1)
+		x2, y2 := screenPoint(e2, a2)
+		if d := math.Hypot(x2-x1, y2-y1); d > 0.05 {
+			t.Fatalf("corner at p=%v jumped: (%s %v) -> (%s %v) dist=%.3f", p, e1, a1, e2, a2, d)
+		}
+	}
+	// Wrapping past the end equals starting again at zero.
+	e1, a1 := notchPlaceAtPerim(-10, area)
+	e2, a2 := notchPlaceAtPerim(P-10, area)
+	if e1 != e2 || math.Abs(a1-a2) > 1e-9 {
+		t.Fatalf("perimeter wrap mismatch: (%s %v) vs (%s %v)", e1, a1, e2, a2)
+	}
+	// Edge+along round-trip to the perimeter.
+	for _, tc := range []struct {
+		edge  string
+		along float64
+	}{
+		{"top", 300}, {"right", 400}, {"bottom", 900}, {"left", 250},
+	} {
+		e, a := notchPlaceAtPerim(notchPerimFromEdge(tc.edge, tc.along, area), area)
+		if e != tc.edge || math.Abs(a-tc.along) > 1e-6 {
+			t.Fatalf("round-trip %s %v -> %s %v", tc.edge, tc.along, e, a)
+		}
+	}
+	// A cursor point near a corner projects onto the same perimeter coordinate
+	// whether approached on one edge or the other.
+	nearRight := notchPerimForPoint(area, W-2, H-3)
+	nearBottom := notchPerimForPoint(area, W-3, H-2)
+	if math.Abs(nearRight-nearBottom) > 3 {
+		t.Fatalf("corner projection mismatch: %v vs %v", nearRight, nearBottom)
+	}
+}
+
+func TestNotchAAFeatherGrowsWithTier(t *testing.T) {
+	if got := normalizeNotchAA(""); got != "ssaa" {
+		t.Fatalf("default AA = %q, want ssaa", got)
+	}
+	if got := normalizeNotchAA("bogus"); got != "ssaa" {
+		t.Fatalf("unknown AA = %q, want ssaa", got)
+	}
+	if w, a := notchAAHalo("vector"); w != 0 || a != 0 {
+		t.Fatalf("vector AA should have no feather, got %.2f/%.2f", w, a)
+	}
+	prevW := float32(0)
+	for _, mode := range []string{"subpixel", "ssaa", "ssaa8x", "ultra"} {
+		w, a := notchAAHalo(mode)
+		if w <= prevW || a <= 0 {
+			t.Fatalf("AA %s feather %.2f/%.2f not wider than previous %.2f", mode, w, a, prevW)
+		}
+		prevW = w
+	}
+	if !notchBackdropIsDark(20) || notchBackdropIsDark(220) {
+		t.Fatalf("backdrop luminance threshold broken")
+	}
+}
+
+func TestNotchCellScalesSpringOnHover(t *testing.T) {
+	rt := &notchRuntime{}
+	now := time.Now()
+	rt.advanceCellScales(3, 1, nil, now)
+	settled := false
+	for i := 0; i < 120; i++ {
+		now = now.Add(16 * time.Millisecond)
+		s := rt.advanceCellScales(3, 1, nil, now)
+		if s[1] > 1.039 && s[0] == 1 && s[2] == 1 {
+			settled = true
+		}
+	}
+	if !settled {
+		t.Fatalf("hovered cell never reached its grown scale: %v", rt.cellScale)
+	}
+	if rt.cellScaleOn {
+		t.Fatalf("cell scale spring kept animating after settling")
+	}
+	// Moving hover away springs the old cell back to 1 and the new one up.
+	s := rt.advanceCellScales(3, 0, nil, now)
+	if s[0] == 1 && s[1] == 1 {
+		t.Fatalf("hover change did not start a scale transition: %v", s)
+	}
+	for i := 0; i < 120; i++ {
+		now = now.Add(16 * time.Millisecond)
+		s = rt.advanceCellScales(3, 0, nil, now)
+	}
+	if math.Abs(float64(s[0])-1.04) > 0.002 || math.Abs(float64(s[1])-1) > 0.002 {
+		t.Fatalf("scales did not settle on new hover: %v", s)
+	}
+	// A pressed or refreshing cell springs down below rest and back.
+	s = rt.advanceCellScales(3, 0, []bool{false, true, false}, now)
+	if s[1] != 0.93 && s[1] > 1.039 {
+		t.Fatalf("pressed cell did not start shrinking: %v", s)
+	}
+	for i := 0; i < 120; i++ {
+		now = now.Add(16 * time.Millisecond)
+		s = rt.advanceCellScales(3, 0, []bool{false, true, false}, now)
+	}
+	if math.Abs(float64(s[1])-0.93) > 0.002 || math.Abs(float64(s[0])-1.04) > 0.002 {
+		t.Fatalf("pressed scale did not settle: %v", s)
+	}
+	// Reduced motion jumps straight to the target.
+	rt.Reduced = true
+	now = now.Add(16 * time.Millisecond)
+	s = rt.advanceCellScales(3, 1, []bool{false, false, true}, now)
+	if s[0] != 1 || s[1] != 1.04 || s[2] != 0.93 || rt.cellScaleOn {
+		t.Fatalf("reduced motion did not snap scales: %v", s)
+	}
+}
+
+func TestNotchPressPulseScale(t *testing.T) {
+	if got := notchPressPulseScale(0); got != 1 {
+		t.Fatalf("pulse at 0 = %v, want 1", got)
+	}
+	if got := notchPressPulseScale(0.21); math.Abs(float64(got)-0.84) > 0.0001 {
+		t.Fatalf("pulse at .21 = %v, want .84", got)
+	}
+	if got := notchPressPulseScale(1); math.Abs(float64(got)-1) > 0.0001 {
+		t.Fatalf("pulse at 1 = %v, want 1", got)
+	}
+	overshoot := false
+	for i := 22; i < 100; i++ {
+		if notchPressPulseScale(float32(i)/100) > 1.001 {
+			overshoot = true
+			break
+		}
+	}
+	if !overshoot {
+		t.Fatalf("press pulse never overshoots on return")
+	}
+}
+
+func TestResolveNotchToneSpecAndRamp(t *testing.T) {
+	spec := resolveNotchToneSpec("ramp", 50, 80, 70)
+	if !spec.Ramp || spec.Watch != 0.5 || spec.Crit != 0.8 {
+		t.Fatalf("ramp spec = %+v", spec)
+	}
+	// Follow-config watch uses the warn threshold; critical stays above watch.
+	spec = resolveNotchToneSpec("", 0, 0, 70)
+	if spec.Ramp || spec.Watch != 0.7 || spec.Crit != 1 {
+		t.Fatalf("default spec = %+v", spec)
+	}
+	spec = resolveNotchToneSpec("hard_step", 80, 60, 80)
+	if spec.Crit <= spec.Watch {
+		t.Fatalf("crit %v not above watch %v", spec.Crit, spec.Watch)
+	}
+	ample := [3]uint8{0, 255, 136}
+	watch := [3]uint8{242, 255, 0}
+	crit := [3]uint8{255, 63, 0}
+	if r, g, b := notchRampRGB(0, 0.5, ample, watch, crit); r != ample[0] || g != ample[1] || b != ample[2] {
+		t.Fatalf("ramp at 0 = %v,%v,%v", r, g, b)
+	}
+	if r, g, b := notchRampRGB(0.5, 0.5, ample, watch, crit); r != watch[0] || g != watch[1] || b != watch[2] {
+		t.Fatalf("ramp at watch = %v,%v,%v", r, g, b)
+	}
+	if r, g, b := notchRampRGB(1, 0.5, ample, watch, crit); r != crit[0] || g != crit[1] || b != crit[2] {
+		t.Fatalf("ramp at 1 = %v,%v,%v", r, g, b)
+	}
+	if r, g, b := notchRampRGB(0.25, 0.5, ample, watch, crit); r <= ample[0] || r >= watch[0] || b >= ample[2] || b <= watch[2] {
+		t.Fatalf("ramp at .25 not between ample and watch: %v,%v,%v", r, g, b)
+	}
+}
+
+func TestEvaluateResetAlerts(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	resetAt := now.Add(5 * time.Hour).Format(time.RFC3339)
+	account := func(used float64, resetsAt string) []AccountQuota {
+		return []AccountQuota{{
+			Provider: "codex",
+			Name:     "Codex",
+			Windows:  []QuotaWindow{{Name: "5h", Used: used, Remaining: 100 - used, ResetsAt: resetsAt}},
+		}}
+	}
+	state, alerts := EvaluateResetAlerts(nil, account(60, resetAt), nil, "en", now)
+	if len(alerts) != 0 {
+		t.Fatalf("seed emitted alerts: %+v", alerts)
+	}
+	if len(state) != 1 {
+		t.Fatalf("seed state = %+v", state)
+	}
+	// Same reading does not fire.
+	state, alerts = EvaluateResetAlerts(state, account(60, resetAt), nil, "en", now)
+	if len(alerts) != 0 {
+		t.Fatalf("unchanged reading fired: %+v", alerts)
+	}
+	// A usage drop after >=10% use fires once with fresh available quota.
+	nextReset := now.Add(10 * time.Hour).Format(time.RFC3339)
+	state, alerts = EvaluateResetAlerts(state, account(0, nextReset), nil, "en", now)
+	if len(alerts) != 1 {
+		t.Fatalf("reset alerts = %d, want 1", len(alerts))
+	}
+	a := alerts[0]
+	if a.Provider != "codex" || a.Status != "Quota available · 0%" || a.Subtitle == "" || a.Title == "" {
+		t.Fatalf("alert = %+v", a)
+	}
+	// Tiny prior use (<10%) never triggers.
+	state, _ = EvaluateResetAlerts(nil, account(5, resetAt), nil, "en", now)
+	if _, alerts = EvaluateResetAlerts(state, account(0, nextReset), nil, "en", now); len(alerts) != 0 {
+		t.Fatalf("reset under 10%% use fired: %+v", alerts)
+	}
+}
+
+func TestNotchScalePresetsAndScaledWindow(t *testing.T) {
+	cases := []struct {
+		in, want float64
+	}{
+		{0, 1},
+		{-1, 1},
+		{math.NaN(), 1},
+		{0.5, 0.8},
+		{0.8, 0.8},
+		{0.899, 0.8},
+		{0.9, 1},
+		{1.1, 1},
+		{1.125, 1.25},
+		{3, 1.25},
+	}
+	for _, tc := range cases {
+		if got := snapNotchScale(tc.in); got != tc.want {
+			t.Fatalf("snapNotchScale(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+	for _, edge := range []string{"right", "left", "top", "bottom"} {
+		baseW, baseH := NotchWindowSize(edge)
+		for _, scale := range []float64{0.8, 1, 1.25} {
+			w, h := notchWindowSizeScaled(edge, scale)
+			wantW := int(math.Round(float64(baseW) * scale))
+			wantH := int(math.Round(float64(baseH) * scale))
+			if w != wantW || h != wantH {
+				t.Fatalf("%s @%v size = %dx%d, want %dx%d", edge, scale, w, h, wantW, wantH)
+			}
+		}
+	}
+}
+
+func TestNotchScaledCursorAndInputRects(t *testing.T) {
+	baseW, baseH := NotchWindowSize("right")
+	scale := float32(0.8)
+	w := float32(baseW) * scale
+	h := float32(baseH) * scale
+	b := mygo.Rectangle{X: 100, Y: 50, Width: int(math.Round(float64(w))), Height: int(math.Round(float64(h)))}
+	// Base-space point (depth 20, along 100) maps to scaled window DIPs.
+	baseDepth, baseAlong := float32(20), float32(100)
+	relX := float32(baseW) - baseDepth
+	relY := baseAlong
+	cur := mygo.Point{X: b.X + int(math.Round(float64(relX*scale))), Y: b.Y + int(math.Round(float64(relY*scale)))}
+	depth, along, inside := notchCursorLocalScaled("right", b, cur, scale)
+	if !inside || math.Abs(float64(depth-baseDepth)) > 1 || math.Abs(float64(along-baseAlong)) > 1 {
+		t.Fatalf("scaled cursor = depth %v along %v inside %v, want %v/%v true", depth, along, inside, baseDepth, baseAlong)
+	}
+	// Just past the bottom-right corner is outside even though it is inside the
+	// unscaled 360x650 base rectangle.
+	curOut := mygo.Point{X: b.X + int(math.Round(float64(w))) + 2, Y: b.Y + int(math.Round(float64(h))) + 2}
+	if _, _, in := notchCursorLocalScaled("right", b, curOut, scale); in {
+		t.Fatalf("cursor beyond scaled bounds reported inside")
+	}
+
+	rects := []mygo.Rectangle{{X: 10, Y: 100, Width: 40, Height: 40}}
+	bounds := mygo.Rectangle{X: 0, Y: 0, Width: int(math.Round(float64(w))), Height: int(math.Round(float64(h)))}
+	hit := Rect2D{X: int(math.Round(float64(20 * scale))), Y: int(math.Round(float64(110 * scale))), Width: 1, Height: 1}
+	if !pointInInputRectsScaled(rects, hit, bounds, scale) {
+		t.Fatalf("scaled input rect miss")
+	}
+	// A point inside the base rect but outside its scaled position must miss.
+	miss := Rect2D{X: 55, Y: int(math.Round(float64(110 * scale))), Width: 1, Height: 1}
+	if pointInInputRectsScaled(rects, miss, bounds, scale) {
+		t.Fatalf("scaled input rect matched unscaled coordinate")
+	}
+}
+
+func TestNotchEffectiveStyleAndBorderFocus(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.UpdatedAt = 2000
+	cfg.NotchScale = 1.25
+	cfg.NotchBorderWidth = 1
+	cfg.NotchBorderOpacity = 0.5
+	cfg.NotchBorderColor = "#112233"
+	cfg.NotchWeeklyRing = "inside"
+	cfg.NotchWeeklyDashed = true
+	cfg.NotchAdaptiveOff = true
+	cfg.NotchAA = "ultra"
+	cfg.NotchColorMode = "ramp"
+	cfg.NotchWatchPct = 60
+	cfg.NotchCriticalPct = 90
+	cfg.NotchResetAlerts = false
+	cfg.NotchResetSound = false
+	cfg.Normalize()
+
+	localW, localO := 0.2, 0.9
+	st := WindowState{
+		NotchStyleAt:          1000, // stale local override
+		NotchWeeklyRing:       "off",
+		NotchAA:               "off",
+		NotchColorTransition:  "hard_step",
+		NotchWatchPct:         10,
+		NotchCriticalPct:      20,
+		NotchResetAlertsOff:   true,
+		NotchResetSoundOff:    true,
+		NotchScale:            0.8,
+		NotchBorderWidth:      &localW,
+		NotchBorderOpacity:    &localO,
+		NotchBorderColor:      "#000000",
+		NotchWeeklyRingDashed: false,
+		NotchAdaptiveOff:      false,
+	}
+	if got := EffectiveNotchScale(cfg, st); got != 1.25 {
+		t.Fatalf("stale local scale = %v", got)
+	}
+	if got := EffectiveNotchBorderWidth(cfg, st); got != 1 {
+		t.Fatalf("stale local border width = %v", got)
+	}
+	if got := EffectiveNotchBorderOpacity(cfg, st); got != 0.5 {
+		t.Fatalf("stale local border opacity = %v", got)
+	}
+	if got := EffectiveNotchBorderColor(cfg, st); got != "#112233" {
+		t.Fatalf("stale local border color = %q", got)
+	}
+	if got := EffectiveNotchWeeklyRing(cfg, st); got != "inside" {
+		t.Fatalf("stale local weekly ring = %q", got)
+	}
+	if !EffectiveNotchWeeklyDashed(cfg, st) || !EffectiveNotchAdaptiveOff(cfg, st) {
+		t.Fatalf("stale local dashed/adaptive = %v/%v", EffectiveNotchWeeklyDashed(cfg, st), EffectiveNotchAdaptiveOff(cfg, st))
+	}
+	if got := EffectiveNotchAA(cfg, st); got != "ultra" {
+		t.Fatalf("stale local AA = %q", got)
+	}
+	if got := EffectiveNotchColorTransition(cfg, st); got != "ramp" {
+		t.Fatalf("stale local transition = %q", got)
+	}
+	if got := EffectiveNotchWatchPct(cfg, st); got != 60 {
+		t.Fatalf("stale local watch = %d", got)
+	}
+	if got := EffectiveNotchCriticalPct(cfg, st); got != 90 {
+		t.Fatalf("stale local critical = %d", got)
+	}
+	if !EffectiveNotchResetAlertsOff(cfg, st) || !EffectiveNotchResetSoundOff(cfg, st) {
+		t.Fatalf("stale local reset disable = %v/%v", EffectiveNotchResetAlertsOff(cfg, st), EffectiveNotchResetSoundOff(cfg, st))
+	}
+
+	st.NotchStyleAt = 2000
+	if got := EffectiveNotchScale(cfg, st); got != 0.8 {
+		t.Fatalf("fresh local scale = %v, want 0.8", got)
+	}
+	if got := EffectiveNotchBorderWidth(cfg, st); got != 0.2 {
+		t.Fatalf("fresh local border width = %v, want 0.2", got)
+	}
+	if got := EffectiveNotchBorderOpacity(cfg, st); got != 0.9 {
+		t.Fatalf("fresh local border opacity = %v, want 0.9", got)
+	}
+	if got := EffectiveNotchBorderColor(cfg, st); got != "#000000" {
+		t.Fatalf("fresh local border color = %q", got)
+	}
+	if got := EffectiveNotchWeeklyRing(cfg, st); got != "off" {
+		t.Fatalf("fresh local weekly ring = %q", got)
+	}
+	if got := EffectiveNotchAA(cfg, st); got != "off" {
+		t.Fatalf("fresh local AA = %q", got)
+	}
+	if got := EffectiveNotchColorTransition(cfg, st); got != "hard_step" {
+		t.Fatalf("fresh local transition = %q", got)
+	}
+	if got := EffectiveNotchWatchPct(cfg, st); got != 10 || EffectiveNotchCriticalPct(cfg, st) != 20 {
+		t.Fatalf("fresh local thresholds = %d/%d", EffectiveNotchWatchPct(cfg, st), EffectiveNotchCriticalPct(cfg, st))
+	}
+	if !EffectiveNotchResetAlertsOff(cfg, st) || !EffectiveNotchResetSoundOff(cfg, st) {
+		t.Fatalf("fresh local reset disable = %v/%v", EffectiveNotchResetAlertsOff(cfg, st), EffectiveNotchResetSoundOff(cfg, st))
+	}
+}
+
+func TestSeedNotchStyleSnapshotsEffectiveConfig(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.UpdatedAt = 2000
+	cfg.NotchScale = 1.25
+	cfg.NotchBorderWidth = 2.5
+	cfg.NotchBorderOpacity = 0.15
+	cfg.NotchBorderColor = "#aabbcc"
+	cfg.NotchWeeklyRing = "inside"
+	cfg.NotchAA = "ultra"
+	cfg.NotchColorMode = "ramp"
+	cfg.NotchWatchPct = 65
+	cfg.NotchCriticalPct = 90
+	cfg.NotchResetAlerts = false
+	cfg.NotchResetSound = false
+	cfg.Normalize()
+	app := &perchApp{cfg: cfg}
+	app.seedNotchStyleLocalLocked()
+	if app.winState.NotchScale != 1.25 || app.winState.NotchWeeklyRing != "inside" || app.winState.NotchAA != "ultra" {
+		t.Fatalf("seed snapshot = scale %v weekly %q aa %q", app.winState.NotchScale, app.winState.NotchWeeklyRing, app.winState.NotchAA)
+	}
+	if app.winState.NotchColorTransition != "ramp" || app.winState.NotchWatchPct != 65 || app.winState.NotchCriticalPct != 90 {
+		t.Fatalf("seed tone = %q %d/%d", app.winState.NotchColorTransition, app.winState.NotchWatchPct, app.winState.NotchCriticalPct)
+	}
+	if !app.winState.NotchResetAlertsOff || !app.winState.NotchResetSoundOff {
+		t.Fatalf("seed reset alerts/sound off = %v/%v", app.winState.NotchResetAlertsOff, app.winState.NotchResetSoundOff)
+	}
+	if app.winState.NotchBorderWidth == nil || *app.winState.NotchBorderWidth != 2.5 || app.winState.NotchBorderOpacity == nil || *app.winState.NotchBorderOpacity != 0.15 {
+		t.Fatalf("seed border = %v/%v", app.winState.NotchBorderWidth, app.winState.NotchBorderOpacity)
+	}
+	if app.winState.NotchBorderColor != "#aabbcc" || app.winState.NotchStyleAt == 0 {
+		t.Fatalf("seed border color/timestamp = %q %d", app.winState.NotchBorderColor, app.winState.NotchStyleAt)
+	}
+}
+
+func TestNormalizeNotchStyleFields(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.NotchWeeklyRing = "around"
+	cfg.NotchAA = "msaa"
+	cfg.NotchColorMode = "fade"
+	cfg.NotchWatchPct = -5
+	cfg.NotchCriticalPct = 300
+	cfg.NotchScale = 0.9
+	cfg.NotchBorderWidth = 9
+	cfg.NotchBorderOpacity = -1
+	cfg.NotchBorderColor = "#12345G"
+	cfg.Normalize()
+	if cfg.NotchWeeklyRing != "outside" || cfg.NotchAA != "ssaa" || cfg.NotchColorMode != "hard_step" {
+		t.Fatalf("normalized enums = %q/%q/%q", cfg.NotchWeeklyRing, cfg.NotchAA, cfg.NotchColorMode)
+	}
+	if cfg.NotchWatchPct != 0 || cfg.NotchCriticalPct != 100 {
+		t.Fatalf("normalized thresholds = %d/%d", cfg.NotchWatchPct, cfg.NotchCriticalPct)
+	}
+	if cfg.NotchScale != 1 || cfg.NotchBorderWidth != 3 || cfg.NotchBorderOpacity != 0 || cfg.NotchBorderColor != "#ffffff" {
+		t.Fatalf("normalized style = scale %v width %v opacity %v color %q", cfg.NotchScale, cfg.NotchBorderWidth, cfg.NotchBorderOpacity, cfg.NotchBorderColor)
+	}
+	cfg.NotchColorMode = "ramp"
+	cfg.NotchAA = "ssaa8x"
+	cfg.NotchBorderWidth = 1.256
+	cfg.NotchBorderColor = " #AABBCC "
+	cfg.Normalize()
+	if cfg.NotchColorMode != "ramp" || cfg.NotchAA != "ssaa8x" || cfg.NotchBorderWidth != 1.26 || cfg.NotchBorderColor != "#aabbcc" {
+		t.Fatalf("normalized valid style = %q/%q/%v/%q", cfg.NotchColorMode, cfg.NotchAA, cfg.NotchBorderWidth, cfg.NotchBorderColor)
 	}
 }

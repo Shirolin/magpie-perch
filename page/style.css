@@ -584,6 +584,57 @@ h2 {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.select-wrap select {
+  min-width: 132px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.select-wrap select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.select-wrap option {
+  background: #16191d;
+  color: #f2f4f7;
+}
+
+.color-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.color-wrap input[type="color"] {
+  width: 42px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-wrap input[type="color"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.color-wrap output {
+  min-width: 62px;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-transform: lowercase;
+}
+
 .head-actions {
   display: flex;
   gap: 8px;

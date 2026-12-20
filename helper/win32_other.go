@@ -21,5 +21,17 @@ type Win32Probe struct{}
 
 func probeWindow(_ uintptr) Win32Probe { return Win32Probe{} }
 
+// foregroundFullScreen is Windows-only; other platforms never report fullscreen.
+func foregroundFullScreen(_ uintptr) bool { return false }
+
+// screenLuminanceAt is Windows-only; other platforms have no backdrop probe.
+func screenLuminanceAt(_, _ int) (float64, bool) { return 0, false }
+
+// systemAnimationsEnabled defaults to motion on non-Windows platforms.
+func systemAnimationsEnabled() bool { return true }
+
+// playAlertSound is a no-op off Windows.
+func playAlertSound() {}
+
 // systemLocale falls back to the POSIX locale environment variables off Windows.
 func systemLocale() string { return systemLocaleFallback() }

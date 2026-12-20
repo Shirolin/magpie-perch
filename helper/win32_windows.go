@@ -18,10 +18,21 @@ var (
 	user32DLL               = syscall.NewLazyDLL("user32.dll")
 	dwmapiDLL               = syscall.NewLazyDLL("dwmapi.dll")
 	comctl32DLL             = syscall.NewLazyDLL("comctl32.dll")
+	gdi32DLL                = syscall.NewLazyDLL("gdi32.dll")
 	procCreateMutexW        = kernel32DLL.NewProc("CreateMutexW")
+	procGetDC               = user32DLL.NewProc("GetDC")
+	procReleaseDC           = user32DLL.NewProc("ReleaseDC")
+	procGetPixel            = gdi32DLL.NewProc("GetPixel")
+	procSystemParamInfoW    = user32DLL.NewProc("SystemParametersInfoW")
+	procMessageBeep         = user32DLL.NewProc("MessageBeep")
 	procCloseHandle         = kernel32DLL.NewProc("CloseHandle")
 	procGetWindowLongPtrW   = user32DLL.NewProc("GetWindowLongPtrW")
 	procGetForegroundWindow = user32DLL.NewProc("GetForegroundWindow")
+	procIsWindowVisible     = user32DLL.NewProc("IsWindowVisible")
+	procGetWindowRect       = user32DLL.NewProc("GetWindowRect")
+	procGetClassNameW       = user32DLL.NewProc("GetClassNameW")
+	procMonitorFromWindow   = user32DLL.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW     = user32DLL.NewProc("GetMonitorInfoW")
 	procGetUserLocaleName   = kernel32DLL.NewProc("GetUserDefaultLocaleName")
 	procDefWindowProcW      = user32DLL.NewProc("DefWindowProcW")
 	procDwmGetWindowAttr    = dwmapiDLL.NewProc("DwmGetWindowAttribute")
@@ -49,8 +60,10 @@ const (
 	wmNCActivate = 0x0086
 
 	dwmwaExtendedFrameBounds    = 9
+	dwmwaCloaked                = 14
 	dwmwaWindowCornerPreference = 33
 	dwmwaSystemBackdropType     = 38
+	monitorDefaultToNearest     = 2
 
 	activeBackdropSubclassID = 0x50455243 // 'PERC'
 )
@@ -191,6 +204,94 @@ func probeWindow(hwnd uintptr) Win32Probe {
 		ExtFrameRight:       rect.Right,
 		ExtFrameBottom:      rect.Bottom,
 	}
+}
+
+type winMonitorInfo struct {
+	Size    uint32
+	Monitor winRect
+	Work    winRect
+	Flags   uint32
+}
+
+// foregroundFullScreen reports whether the foreground app is a borderless or
+// exclusive fullscreen window covering one whole monitor (not the desktop/shell
+// and not our own notch window), mirroring codenotch's full_screen flag.
+func foregroundFullScreen(own uintptr) bool {
+	fg, _, _ := procGetForegroundWindow.Call()
+	if fg == 0 || fg == own {
+		return false
+	}
+	if vis, _, _ := procIsWindowVisible.Call(fg); vis == 0 {
+		return false
+	}
+	var cloaked uint32
+	procDwmGetWindowAttr.Call(fg, dwmwaCloaked, uintptr(unsafe.Pointer(&cloaked)), 4)
+	if cloaked != 0 {
+		return false
+	}
+	var cls [64]uint16
+	if n, _, _ := procGetClassNameW.Call(fg, uintptr(unsafe.Pointer(&cls[0])), uintptr(len(cls))); n > 0 {
+		switch syscall.UTF16ToString(cls[:n]) {
+		case "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
+			return false
+		}
+	}
+	var rect winRect
+	if ok, _, _ := procGetWindowRect.Call(fg, uintptr(unsafe.Pointer(&rect))); ok == 0 {
+		return false
+	}
+	mon, _, _ := procMonitorFromWindow.Call(fg, monitorDefaultToNearest)
+	if mon == 0 {
+		return false
+	}
+	mi := winMonitorInfo{Size: uint32(unsafe.Sizeof(winMonitorInfo{}))}
+	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return false
+	}
+	covers := rect.Left <= mi.Monitor.Left && rect.Top <= mi.Monitor.Top &&
+		rect.Right >= mi.Monitor.Right && rect.Bottom >= mi.Monitor.Bottom
+	if !covers {
+		return false
+	}
+	style, _, _ := procGetWindowLongPtrW.Call(fg, gwlStyle)
+	// Maximized ordinary windows still carry caption + thick frame; borderless
+	// fullscreen apps and exclusive games do not.
+	return (style&wsCaption) != wsCaption || (style&wsThickFrame) == 0
+}
+
+// screenLuminanceAt samples one physical screen pixel and returns its perceived
+// luminance (0..255). It fails if the pixel cannot be read.
+func screenLuminanceAt(x, y int) (float64, bool) {
+	hdc, _, _ := procGetDC.Call(0)
+	if hdc == 0 {
+		return 0, false
+	}
+	defer procReleaseDC.Call(0, hdc)
+	v, _, _ := procGetPixel.Call(hdc, uintptr(x), uintptr(y))
+	if uint32(v) == 0xFFFFFFFF { // CLR_INVALID
+		return 0, false
+	}
+	r := float64(v & 0xFF)
+	g := float64((v >> 8) & 0xFF)
+	b := float64((v >> 16) & 0xFF)
+	return 0.2126*r + 0.7152*g + 0.0722*b, true
+}
+
+// systemAnimationsEnabled reports the Windows "Show animations in Windows"
+// accessibility setting (SPI_GETCLIENTAREAANIMATION), used like codenotch's
+// prefers-reduced-motion to skip motion when the user asks for less of it.
+func systemAnimationsEnabled() bool {
+	var on int32
+	r, _, _ := procSystemParamInfoW.Call(0x1042, 0, uintptr(unsafe.Pointer(&on)), 0)
+	if r == 0 {
+		return true
+	}
+	return on != 0
+}
+
+// playAlertSound plays the standard Windows asterisk chime for reset alerts.
+func playAlertSound() {
+	procMessageBeep.Call(0x00000040)
 }
 
 // systemLocale returns the Windows user default UI locale (e.g. "zh-CN") for resolving Magpie's lang=system.

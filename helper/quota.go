@@ -633,6 +633,89 @@ func EvaluateQuotaAlerts(prev map[string]bool, accounts []AccountQuota, hidden [
 	return next, alerts
 }
 
+// ResetAlert describes a quota window that has just renewed, for the notch's
+// reset card (codenotch's reset_alert).
+type ResetAlert struct {
+	Provider string
+	Title    string
+	Subtitle string
+	Status   string
+	Next     string
+}
+
+func resetTimelineChanged(prev, cur string) bool {
+	if prev == "" || cur == "" || prev == cur {
+		return false
+	}
+	pt, pok := ParseRFC3339(prev)
+	ct, cok := ParseRFC3339(cur)
+	if pok && cok {
+		d := ct.Sub(pt)
+		if d < 0 {
+			d = -d
+		}
+		return d >= time.Minute
+	}
+	return true
+}
+
+// EvaluateResetAlerts tracks each quota window's previous reading and reports
+// windows that renewed after at least 10% use. The first call seeds state
+// quietly.
+func EvaluateResetAlerts(prev map[string]resetWindowTrack, accounts []AccountQuota, hidden []string, lang string, now time.Time) (map[string]resetWindowTrack, []ResetAlert) {
+	seed := prev == nil
+	next := make(map[string]resetWindowTrack)
+	var alerts []ResetAlert
+	for _, a := range FilterAndSortAccounts(accounts, hidden, nil) {
+		if strings.TrimSpace(a.Error) != "" {
+			continue
+		}
+		for _, w := range PrimaryWindows(a, 4) {
+			if !w.HasPercentBar() || w.Unlimited || w.IsNotReadSinceReset() {
+				continue
+			}
+			key := a.StableKey() + "|" + strings.ToLower(strings.TrimSpace(w.Name))
+			used := w.ClampedUsed()
+			cur := resetWindowTrack{Used: used, ResetsAt: strings.TrimSpace(w.ResetsAt), HasRead: true}
+			next[key] = cur
+			if seed {
+				continue
+			}
+			p, ok := prev[key]
+			if !ok || !p.HasRead || p.Used < 10 {
+				continue
+			}
+			timeline := resetTimelineChanged(p.ResetsAt, cur.ResetsAt) && used <= 25
+			dropped := used <= p.Used-10 && used <= 15
+			if !timeline && !dropped {
+				continue
+			}
+			label := ShortWindowLabel(w.Name, lang)
+			title := tr(lang,
+				fmt.Sprintf("%s 已重置", a.DisplayTitle()),
+				fmt.Sprintf("%s renewed", a.DisplayTitle()))
+			subtitle := tr(lang,
+				fmt.Sprintf("%s 限额已重置", label),
+				fmt.Sprintf("%s limit renewed", label))
+			status := tr(lang,
+				fmt.Sprintf("额度可用 · %.0f%%", used),
+				fmt.Sprintf("Quota available · %.0f%%", used))
+			nextText := ""
+			if cd := FormatResetCountdownText(w.ResetsAt, now, lang); cd != "" {
+				nextText = tr(lang, "下次重置 · ", "Next reset · ") + cd
+			}
+			alerts = append(alerts, ResetAlert{
+				Provider: strings.ToLower(strings.TrimSpace(a.Provider)),
+				Title:    title,
+				Subtitle: subtitle,
+				Status:   status,
+				Next:     nextText,
+			})
+		}
+	}
+	return next, alerts
+}
+
 // BuildTrayTooltip formats the system tray hover tooltip.
 func BuildTrayTooltip(connected bool, accounts []AccountQuota, now time.Time, lang string) string {
 	if !connected {

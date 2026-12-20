@@ -301,6 +301,176 @@
 
       <div class="control-row">
         <div class="control-label">
+          <span data-i18n="Notch size">Notch size</span>
+          <span class="hint" data-i18n="Scales the docked notch and its cards; Small, Medium and Large match codenotch's 0.8 / 1 / 1.25 presets">缩放贴边 Notch 与卡片；小、中、大分别对应 codenotch 的 0.8 / 1 / 1.25 档位</span>
+        </div>
+        <div class="seg-group" id="notch-size-group" role="group" aria-label="Notch size" data-i18n-aria-label="Notch size">
+          <button type="button" class="seg-btn" data-notch-scale="0.8" data-i18n="Small">Small</button>
+          <button type="button" class="seg-btn" data-notch-scale="1" data-i18n="Medium">Medium</button>
+          <button type="button" class="seg-btn" data-notch-scale="1.25" data-i18n="Large">Large</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-border-width" data-i18n="Border thickness">Border thickness</label>
+          <span class="hint" data-i18n="Edge stroke width on the notch pill and expanded card; 0 hides the border">Notch 胶囊与展开卡片边缘描边宽度；0 为隐藏边框</span>
+        </div>
+        <div class="slider-wrap">
+          <input id="notch-border-width" type="range" min="0" max="3" step="0.05" value="2.5">
+          <output id="notch-border-width-val" for="notch-border-width">2.5px</output>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-border-opacity" data-i18n="Border opacity">Border opacity</label>
+          <span class="hint" data-i18n="Strength of the edge stroke; the resting pill is drawn slightly brighter than expanded cards">边框描边强度；收起胶囊的描边会略亮于展开卡片</span>
+        </div>
+        <div class="slider-wrap">
+          <input id="notch-border-opacity" type="range" min="0" max="100" step="1" value="15">
+          <output id="notch-border-opacity-val" for="notch-border-opacity">15%</output>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-border-color" data-i18n="Border color">Border color</label>
+          <span class="hint" data-i18n="Colour used for the notch border and edge highlights">用于 Notch 边框与边缘高光的颜色</span>
+        </div>
+        <div class="color-wrap">
+          <input id="notch-border-color" type="color" value="#ffffff" aria-label="Border color" data-i18n-aria-label="Border color">
+          <output id="notch-border-color-val" for="notch-border-color">#ffffff</output>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Color transition">Color transition</span>
+          <span class="hint" data-i18n="Hard step switches after watch/critical thresholds; Ramp blends smoothly as usage approaches them">硬切换在越过警戒/严重阈值时变色；渐变会随着用量逼近阈值平滑过渡</span>
+        </div>
+        <div class="seg-group" id="notch-transition-group" role="group" aria-label="Color transition" data-i18n-aria-label="Color transition">
+          <button type="button" class="seg-btn" data-notch-transition="hard_step" data-i18n="Hard step">Hard step</button>
+          <button type="button" class="seg-btn" data-notch-transition="ramp" data-i18n="Ramp">Ramp</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-watch-pct" data-i18n="Watch threshold">Watch threshold</label>
+          <span class="hint" data-i18n="Usage level where the notch shifts to warning color; Auto follows the warn threshold above">Notch 开始转为警戒色的用量水位；自动则跟随上方的警戒阈值</span>
+        </div>
+        <div class="slider-wrap">
+          <input id="notch-watch-pct" type="range" min="0" max="95" step="1" value="0">
+          <output id="notch-watch-pct-val" for="notch-watch-pct">Auto</output>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-critical-pct" data-i18n="Critical threshold">Critical threshold</label>
+          <span class="hint" data-i18n="Usage level where the notch turns critical; must sit above the watch threshold">Notch 转为严重告警色的用量水位，需高于警戒阈值</span>
+        </div>
+        <div class="slider-wrap">
+          <input id="notch-critical-pct" type="range" min="50" max="100" step="5" value="100">
+          <output id="notch-critical-pct-val" for="notch-critical-pct">100%</output>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Weekly ring">Weekly ring</span>
+          <span class="hint" data-i18n="Shows the weekly quota as a secondary ring inside or outside the notch rings">在 Notch 圆环内侧或外侧以副环显示周额度</span>
+        </div>
+        <div class="seg-group" id="notch-weekly-group" role="group" aria-label="Weekly ring" data-i18n-aria-label="Weekly ring">
+          <button type="button" class="seg-btn" data-notch-weekly="off" data-i18n="Off">Off</button>
+          <button type="button" class="seg-btn" data-notch-weekly="inside" data-i18n="Inside">Inside</button>
+          <button type="button" class="seg-btn" data-notch-weekly="outside" data-i18n="Outside">Outside</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-weekly-dashed" data-i18n="Dashed weekly ring">Dashed weekly ring</label>
+          <span class="hint" data-i18n="Draws the weekly ring with a dashed stroke so it reads apart from session rings">用虚线绘制周额度环，便于与周期环区分</span>
+        </div>
+        <label class="switch">
+          <input id="notch-weekly-dashed" type="checkbox">
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-adaptive" data-i18n="Adaptive pill">Adaptive pill</label>
+          <span class="hint" data-i18n="Collapses the resting notch into a compact pill when space gets tight; off keeps the full pill">空间紧凑时把收起态折叠为小胶囊；关闭后始终保留完整胶囊</span>
+        </div>
+        <label class="switch">
+          <input id="notch-adaptive" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-aa" data-i18n="Border anti-aliasing">Border anti-aliasing</label>
+          <span class="hint" data-i18n="Quality of edge strokes and curves; SSAA is the balanced default, Ultra is sharpest but costs more">边缘描边与曲线的抗锯齿质量；SSAA 为平衡默认，Ultra 最锐利但开销更高</span>
+        </div>
+        <div class="select-wrap">
+          <select id="notch-aa">
+            <option value="off" data-i18n="Off">Off</option>
+            <option value="subpixel" data-i18n="Subpixel">Subpixel</option>
+            <option value="vector" data-i18n="Vector">Vector</option>
+            <option value="ssaa" data-i18n="SSAA">SSAA</option>
+            <option value="ssaa8x" data-i18n="SSAA 8x">SSAA 8x</option>
+            <option value="ultra" data-i18n="Ultra">Ultra</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-reset-alerts" data-i18n="Reset notifications">Reset notifications</label>
+          <span class="hint" data-i18n="Shows a reset card when a provider's quota window resets">当服务商额度周期重置时弹出重置提示卡</span>
+        </div>
+        <label class="switch">
+          <input id="notch-reset-alerts" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <label for="notch-reset-sound" data-i18n="Reset sound">Reset sound</label>
+          <span class="hint" data-i18n="Plays a short chime with the reset notification">重置提醒出现时播放提示音</span>
+        </div>
+        <label class="switch">
+          <input id="notch-reset-sound" type="checkbox" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Taskbar mode">Taskbar mode</span>
+          <span class="hint" data-i18n="Docks a native strip of quota rings to the Windows taskbar, placed in a free gap on the chosen side of the taskbar buttons; hides the HUD and notch while active. Hover a ring for details, click to refresh.">把原生额度圆环条挂到 Windows 任务栏上，自动在任务栏按钮左侧或右侧的空档中停靠；启用期间隐藏悬浮窗与贴边 Notch。悬停圆环看详情，点击刷新。</span>
+        </div>
+        <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar mode" data-i18n-aria-label="Taskbar mode">
+          <button type="button" class="seg-btn" data-taskbar-mode="off" data-i18n="Off">Off</button>
+          <button type="button" class="seg-btn" data-taskbar-mode="left" data-i18n="Left">Left</button>
+          <button type="button" class="seg-btn" data-taskbar-mode="right" data-i18n="Right">Right</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span data-i18n="Notch screen">Notch screen</span>
+          <span class="hint" data-i18n="The monitor used by the docked notch is chosen from the right-click menu on the notch or tray icon (Screen), so it always lists the displays that are currently connected">Notch 使用的显示器在悬浮窗或托盘图标的右键菜单「屏幕」中选择，因此始终列出当前已连接的显示器</span>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="control-label">
           <span data-i18n="Notch rings">Notch rings</span>
           <span class="hint" data-i18n="Accounts shown as rings in notch mode; leave all checked to show every account">Accounts shown as rings in notch mode; leave all checked to show every account</span>
         </div>

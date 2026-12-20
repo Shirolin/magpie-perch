@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,18 +26,32 @@ type Config struct {
 	ShowPlanBadge      bool                    `json:"showPlanBadge"`
 	ShowPaceMarks      bool                    `json:"showPaceMarks"`
 	ShowSparkline      bool                    `json:"showSparkline"`
-	BarColorMode       string                  `json:"barColorMode"`       // "status" | "provider"
+	BarColorMode       string                  `json:"barColorMode"` // "status" | "provider"
 	AlwaysOnTop        bool                    `json:"alwaysOnTop"`
 	StartHidden        bool                    `json:"startHidden"`
-	PositionPreset     string                  `json:"positionPreset"` // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
-	AlertMode          string                  `json:"alertMode"`      // "off" | "follow" | "warn" | "critical"
-	AccountsFollow     bool                    `json:"accountsFollow"` // use Magpie panelUsageHidden / usageOrder
+	PositionPreset     string                  `json:"positionPreset"`   // "free" | "top-right" | "top-left" | "bottom-right" | "bottom-left"
+	AlertMode          string                  `json:"alertMode"`        // "off" | "follow" | "warn" | "critical"
+	AccountsFollow     bool                    `json:"accountsFollow"`   // use Magpie panelUsageHidden / usageOrder
 	ProviderIconMode   string                  `json:"providerIconMode"` // "logo" | "monogram" | "dot" | "off"
 	ProviderLogos      map[string]ProviderLogo `json:"providerLogos,omitempty"`
-	NotchShow          string                  `json:"notchShow"`       // "show" | "hover" | "hide"
-	NotchSlots         []string                `json:"notchSlots"`      // account pins shown as rings; empty = all
-	NotchEdge          string                  `json:"notchEdge"`       // "right" | "left" | "top" | "bottom"
-	NotchRecentreAt    int64                   `json:"notchRecentreAt"` // settings-requested recentre nonce (ms)
+	NotchShow          string                  `json:"notchShow"`             // "show" | "hover" | "hide"
+	NotchSlots         []string                `json:"notchSlots"`            // account pins shown as rings; empty = all
+	NotchEdge          string                  `json:"notchEdge"`             // "right" | "left" | "top" | "bottom"
+	TaskbarMode        string                  `json:"taskbarMode,omitempty"` // "off" | "left" | "right"
+	NotchRecentreAt    int64                   `json:"notchRecentreAt"`       // settings-requested recentre nonce (ms)
+	NotchWeeklyRing    string                  `json:"notchWeeklyRing,omitempty"`
+	NotchWeeklyDashed  bool                    `json:"notchWeeklyRingDashed,omitempty"`
+	NotchAdaptiveOff   bool                    `json:"notchAdaptiveOff,omitempty"`
+	NotchAA            string                  `json:"notchAA,omitempty"`
+	NotchColorMode     string                  `json:"notchColorTransition,omitempty"`
+	NotchWatchPct      int                     `json:"notchWatchPct,omitempty"`
+	NotchCriticalPct   int                     `json:"notchCriticalPct,omitempty"`
+	NotchResetAlerts   bool                    `json:"notchResetAlerts,omitempty"`
+	NotchResetSound    bool                    `json:"notchResetSound,omitempty"`
+	NotchScale         float64                 `json:"notchScale,omitempty"`
+	NotchBorderWidth   float64                 `json:"notchBorderWidth,omitempty"`
+	NotchBorderOpacity float64                 `json:"notchBorderOpacity,omitempty"`
+	NotchBorderColor   string                  `json:"notchBorderColor,omitempty"`
 	UpdatedAt          int64                   `json:"updatedAt,omitempty"`
 }
 
@@ -60,7 +76,77 @@ func DefaultConfig() Config {
 		ProviderIconMode:   "logo",
 		NotchShow:          "hover",
 		NotchEdge:          "right",
+		TaskbarMode:        "off",
+		NotchWeeklyRing:    "outside",
+		NotchAA:            "ssaa",
+		NotchColorMode:     "hard_step",
+		NotchResetAlerts:   true,
+		NotchResetSound:    true,
+		NotchScale:         1,
+		NotchBorderWidth:   2.5,
+		NotchBorderOpacity: 0.15,
+		NotchBorderColor:   "#ffffff",
 	}
+}
+
+func normalizeNotchWeeklyRing(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "hidden", "none":
+		return "off"
+	case "inside", "inner":
+		return "inside"
+	default:
+		return "outside"
+	}
+}
+
+// normalizeNotchAA maps the border anti-aliasing setting (codenotch's
+// antialias_border) to one of the supported tiers; default is SSAA 4x.
+func normalizeNotchAA(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off":
+		return "off"
+	case "subpixel":
+		return "subpixel"
+	case "vector":
+		return "vector"
+	case "ssaa8x":
+		return "ssaa8x"
+	case "ultra":
+		return "ultra"
+	default:
+		return "ssaa"
+	}
+}
+
+func normalizeNotchColorTransition(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "ramp":
+		return "ramp"
+	default:
+		return "hard_step"
+	}
+}
+
+func notchCardKey(c notchCard) string {
+	var b strings.Builder
+	b.WriteString(c.Title)
+	b.WriteByte('|')
+	b.WriteString(c.Subtitle)
+	b.WriteByte('|')
+	b.WriteString(c.Stale)
+	b.WriteByte('|')
+	b.WriteString(c.Error)
+	b.WriteByte('|')
+	b.WriteString(c.Notice)
+	for _, n := range c.Notes {
+		b.WriteByte('|')
+		b.WriteString(n)
+	}
+	for _, r := range c.Windows {
+		fmt.Fprintf(&b, "|%s|%s|%s|%s|%s|%.3f|%d|%v", r.Label, r.Group, r.PctText, r.ResetText, r.UsedText, r.Pct, r.Band, r.HasBar)
+	}
+	return b.String()
 }
 
 func normalizeNotchShow(raw string) string {
@@ -80,6 +166,17 @@ func normalizeNotchEdge(raw string) string {
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return "right"
+	}
+}
+
+func normalizeTaskbarMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "left":
+		return "left"
+	case "right":
+		return "right"
+	default:
+		return "off"
 	}
 }
 
@@ -192,7 +289,60 @@ func (c *Config) Normalize() {
 	c.ProviderLogos = normalizeProviderLogos(c.ProviderLogos)
 	c.NotchShow = normalizeNotchShow(c.NotchShow)
 	c.NotchEdge = normalizeNotchEdge(c.NotchEdge)
+	c.TaskbarMode = normalizeTaskbarMode(c.TaskbarMode)
 	c.NotchSlots = normalizeNotchSlots(c.NotchSlots)
+	c.NotchWeeklyRing = normalizeNotchWeeklyRing(c.NotchWeeklyRing)
+	c.NotchAA = normalizeNotchAA(c.NotchAA)
+	c.NotchColorMode = normalizeNotchColorTransition(c.NotchColorMode)
+	c.NotchWatchPct = clampInt(c.NotchWatchPct, 0, 95)
+	c.NotchCriticalPct = clampInt(c.NotchCriticalPct, 0, 100)
+	c.NotchScale = snapNotchScale(c.NotchScale)
+	c.NotchBorderWidth = clampNotchNumber(c.NotchBorderWidth, 0, 3, 2.5)
+	c.NotchBorderOpacity = clampNotchNumber(c.NotchBorderOpacity, 0, 1, 0.15)
+	c.NotchBorderColor = normalizeNotchHexColor(c.NotchBorderColor)
+}
+
+// snapNotchScale mirrors codenotch's Size presets: Small .8, Medium 1, Large 1.25.
+func snapNotchScale(v float64) float64 {
+	if v != v || v <= 0 {
+		return 1
+	}
+	if v < 0.9 {
+		return 0.8
+	}
+	if v < 1.125 {
+		return 1
+	}
+	return 1.25
+}
+
+func clampNotchNumber(v, lo, hi, fallback float64) float64 {
+	if v != v {
+		return fallback
+	}
+	if v < lo {
+		v = lo
+	} else if v > hi {
+		v = hi
+	}
+	return math.Round(v*100) / 100
+}
+
+func normalizeNotchHexColor(raw string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if len(v) == 7 && v[0] == '#' {
+		ok := true
+		for _, c := range v[1:] {
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return v
+		}
+	}
+	return "#ffffff"
 }
 
 // PresetWindowPosition computes the top-left corner for a named screen corner preset
@@ -240,15 +390,31 @@ type WindowState struct {
 	OverrideAt        int64    `json:"overrideAt,omitempty"`
 	FocusedPin        string   `json:"focusedPin,omitempty"`
 
-	Docked          bool               `json:"docked,omitempty"`
-	NotchEdge       string             `json:"notchEdge,omitempty"`
-	NotchAlong      map[string]float64 `json:"notchAlong,omitempty"`
-	NotchMonitor    string             `json:"notchMonitor,omitempty"`
-	NotchCfgEdge    string             `json:"notchCfgEdge,omitempty"` // last notchEdge value adopted from config
-	NotchShowLocal  string             `json:"notchShowOverride,omitempty"`
-	NotchEdgeLocal  string             `json:"notchEdgeOverride,omitempty"`
-	NotchOverrideAt int64              `json:"notchOverrideAt,omitempty"`
-	NotchRecentreAt int64              `json:"notchRecentreAt,omitempty"`
+	Docked                bool               `json:"docked,omitempty"`
+	NotchEdge             string             `json:"notchEdge,omitempty"`
+	NotchAlong            map[string]float64 `json:"notchAlong,omitempty"`
+	NotchMonitor          string             `json:"notchMonitor,omitempty"`
+	NotchCfgEdge          string             `json:"notchCfgEdge,omitempty"` // last notchEdge value adopted from config
+	NotchShowLocal        string             `json:"notchShowOverride,omitempty"`
+	NotchEdgeLocal        string             `json:"notchEdgeOverride,omitempty"`
+	NotchOverrideAt       int64              `json:"notchOverrideAt,omitempty"`
+	NotchRecentreAt       int64              `json:"notchRecentreAt,omitempty"`
+	NotchWeeklyRing       string             `json:"notchWeeklyRing,omitempty"`       // "off" | "inside" | "outside"
+	NotchWeeklyRingDashed bool               `json:"notchWeeklyRingDashed,omitempty"` // dashed ticks
+	NotchAdaptiveOff      bool               `json:"notchAdaptiveOff,omitempty"`      // folded pill follows the backdrop unless off
+	NotchAA               string             `json:"notchAA,omitempty"`               // border AA: off|subpixel|vector|ssaa|ssaa8x|ultra
+	NotchColorTransition  string             `json:"notchColorTransition,omitempty"`  // "hard_step" | "ramp"
+	NotchWatchPct         int                `json:"notchWatchPct,omitempty"`         // 0 = follow WarnThresholdPct
+	NotchCriticalPct      int                `json:"notchCriticalPct,omitempty"`      // 0 = 100%
+	NotchResetAlertsOff   bool               `json:"notchResetAlertsOff,omitempty"`   // reset-window cards off
+	NotchResetSoundOff    bool               `json:"notchResetSoundOff,omitempty"`    // reset-window card sound off
+	NotchStyleAt          int64              `json:"notchStyleAt,omitempty"`          // local tray overrides newer than config
+	NotchScale            float64            `json:"notchScale,omitempty"`            // 0.8 | 1 | 1.25
+	NotchBorderWidth      *float64           `json:"notchBorderWidth,omitempty"`      // 0..3 px, nil = config
+	NotchBorderOpacity    *float64           `json:"notchBorderOpacity,omitempty"`    // 0..1, nil = config
+	NotchBorderColor      string             `json:"notchBorderColor,omitempty"`      // #rrggbb, "" = config
+	TaskbarModeLocal      string             `json:"taskbarModeOverride,omitempty"`   // "off" | "left" | "right"
+	TaskbarOverrideAt     int64              `json:"taskbarOverrideAt,omitempty"`
 }
 
 // Rect2D is a lightweight platform-independent screen rectangle for multi-monitor clamping.
@@ -369,6 +535,14 @@ func EffectiveOpacity(cfg Config, st WindowState) float64 {
 	return cfg.Opacity
 }
 
+// EffectiveTaskbarMode resolves the Windows taskbar strip mode (config vs local tray override).
+func EffectiveTaskbarMode(cfg Config, st WindowState) string {
+	if st.TaskbarModeLocal != "" && st.TaskbarOverrideAt >= cfg.UpdatedAt {
+		return normalizeTaskbarMode(st.TaskbarModeLocal)
+	}
+	return normalizeTaskbarMode(cfg.TaskbarMode)
+}
+
 // EffectiveNotchShow resolves the notch visibility mode (config vs local tray/context override).
 func EffectiveNotchShow(cfg Config, st WindowState) string {
 	if st.NotchShowLocal != "" && st.NotchOverrideAt >= cfg.UpdatedAt {
@@ -386,6 +560,103 @@ func EffectiveNotchEdge(cfg Config, st WindowState) string {
 		return normalizeNotchEdge(st.NotchEdge)
 	}
 	return normalizeNotchEdge(cfg.NotchEdge)
+}
+
+// notchStyleLocalWins reports whether a tray-set Notch appearance override is
+// newer than the settings page's saved options.
+func notchStyleLocalWins(cfg Config, st WindowState) bool {
+	return st.NotchStyleAt > 0 && st.NotchStyleAt >= cfg.UpdatedAt
+}
+
+func EffectiveNotchWeeklyRing(cfg Config, st WindowState) string {
+	if notchStyleLocalWins(cfg, st) && st.NotchWeeklyRing != "" {
+		return normalizeNotchWeeklyRing(st.NotchWeeklyRing)
+	}
+	return normalizeNotchWeeklyRing(cfg.NotchWeeklyRing)
+}
+
+func EffectiveNotchWeeklyDashed(cfg Config, st WindowState) bool {
+	if notchStyleLocalWins(cfg, st) {
+		return st.NotchWeeklyRingDashed
+	}
+	return cfg.NotchWeeklyDashed
+}
+
+func EffectiveNotchAdaptiveOff(cfg Config, st WindowState) bool {
+	if notchStyleLocalWins(cfg, st) {
+		return st.NotchAdaptiveOff
+	}
+	return cfg.NotchAdaptiveOff
+}
+
+func EffectiveNotchAA(cfg Config, st WindowState) string {
+	if notchStyleLocalWins(cfg, st) && st.NotchAA != "" {
+		return normalizeNotchAA(st.NotchAA)
+	}
+	return normalizeNotchAA(cfg.NotchAA)
+}
+
+func EffectiveNotchColorTransition(cfg Config, st WindowState) string {
+	if notchStyleLocalWins(cfg, st) && st.NotchColorTransition != "" {
+		return normalizeNotchColorTransition(st.NotchColorTransition)
+	}
+	return normalizeNotchColorTransition(cfg.NotchColorMode)
+}
+
+func EffectiveNotchWatchPct(cfg Config, st WindowState) int {
+	if notchStyleLocalWins(cfg, st) {
+		return clampInt(st.NotchWatchPct, 0, 95)
+	}
+	return clampInt(cfg.NotchWatchPct, 0, 95)
+}
+
+func EffectiveNotchCriticalPct(cfg Config, st WindowState) int {
+	if notchStyleLocalWins(cfg, st) {
+		return clampInt(st.NotchCriticalPct, 0, 100)
+	}
+	return clampInt(cfg.NotchCriticalPct, 0, 100)
+}
+
+func EffectiveNotchResetAlertsOff(cfg Config, st WindowState) bool {
+	if notchStyleLocalWins(cfg, st) {
+		return st.NotchResetAlertsOff
+	}
+	return !cfg.NotchResetAlerts
+}
+
+func EffectiveNotchResetSoundOff(cfg Config, st WindowState) bool {
+	if notchStyleLocalWins(cfg, st) {
+		return st.NotchResetSoundOff
+	}
+	return !cfg.NotchResetSound
+}
+
+func EffectiveNotchScale(cfg Config, st WindowState) float64 {
+	if notchStyleLocalWins(cfg, st) && st.NotchScale > 0 {
+		return snapNotchScale(st.NotchScale)
+	}
+	return snapNotchScale(cfg.NotchScale)
+}
+
+func EffectiveNotchBorderWidth(cfg Config, st WindowState) float64 {
+	if notchStyleLocalWins(cfg, st) && st.NotchBorderWidth != nil {
+		return clampNotchNumber(*st.NotchBorderWidth, 0, 3, 2.5)
+	}
+	return clampNotchNumber(cfg.NotchBorderWidth, 0, 3, 2.5)
+}
+
+func EffectiveNotchBorderOpacity(cfg Config, st WindowState) float64 {
+	if notchStyleLocalWins(cfg, st) && st.NotchBorderOpacity != nil {
+		return clampNotchNumber(*st.NotchBorderOpacity, 0, 1, 0.15)
+	}
+	return clampNotchNumber(cfg.NotchBorderOpacity, 0, 1, 0.15)
+}
+
+func EffectiveNotchBorderColor(cfg Config, st WindowState) string {
+	if notchStyleLocalWins(cfg, st) && st.NotchBorderColor != "" {
+		return normalizeNotchHexColor(st.NotchBorderColor)
+	}
+	return normalizeNotchHexColor(cfg.NotchBorderColor)
 }
 
 // ClampWindowPosition guarantees a window of (winW, winH) stays visible inside at least one

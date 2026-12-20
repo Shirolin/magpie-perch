@@ -1,0 +1,1410 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/egoist/mygo"
+)
+
+// --- Win32 bindings for the taskbar child strip ---
+
+var (
+	tbUser32   = syscall.NewLazyDLL("user32.dll")
+	tbGdi32    = syscall.NewLazyDLL("gdi32.dll")
+	tbKernel32 = syscall.NewLazyDLL("kernel32.dll")
+	tbAdvapi32 = syscall.NewLazyDLL("advapi32.dll")
+	tbOle32    = syscall.NewLazyDLL("ole32.dll")
+
+	tbProcRegisterClassExW           = tbUser32.NewProc("RegisterClassExW")
+	tbProcUnregisterClassW           = tbUser32.NewProc("UnregisterClassW")
+	tbProcCreateWindowExW            = tbUser32.NewProc("CreateWindowExW")
+	tbProcDefWindowProcW             = tbUser32.NewProc("DefWindowProcW")
+	tbProcDestroyWindow              = tbUser32.NewProc("DestroyWindow")
+	tbProcFindWindowW                = tbUser32.NewProc("FindWindowW")
+	tbProcFindWindowExW              = tbUser32.NewProc("FindWindowExW")
+	tbProcIsWindow                   = tbUser32.NewProc("IsWindow")
+	tbProcIsWindowVisible            = tbUser32.NewProc("IsWindowVisible")
+	tbProcIsChild                    = tbUser32.NewProc("IsChild")
+	tbProcGetParent                  = tbUser32.NewProc("GetParent")
+	tbProcGetWindowRect              = tbUser32.NewProc("GetWindowRect")
+	tbProcGetClientRect              = tbUser32.NewProc("GetClientRect")
+	tbProcClientToScreen             = tbUser32.NewProc("ClientToScreen")
+	tbProcSetWindowPos               = tbUser32.NewProc("SetWindowPos")
+	tbProcShowWindow                 = tbUser32.NewProc("ShowWindow")
+	tbProcUpdateLayeredWindow        = tbUser32.NewProc("UpdateLayeredWindow")
+	tbProcGetWindowLongPtrW          = tbUser32.NewProc("GetWindowLongPtrW")
+	tbProcGetDpiForWindow            = tbUser32.NewProc("GetDpiForWindow")
+	tbProcGetWindowDpiAwarenessCtx   = tbUser32.NewProc("GetWindowDpiAwarenessContext")
+	tbProcSetThreadDpiAwarenessCtx   = tbUser32.NewProc("SetThreadDpiAwarenessContext")
+	tbProcMonitorFromWindow          = tbUser32.NewProc("MonitorFromWindow")
+	tbProcGetMonitorInfoW            = tbUser32.NewProc("GetMonitorInfoW")
+	tbProcGetForegroundWindow        = tbUser32.NewProc("GetForegroundWindow")
+	tbProcGetClassNameW              = tbUser32.NewProc("GetClassNameW")
+	tbProcGetWindowThreadProcessID   = tbUser32.NewProc("GetWindowThreadProcessId")
+	tbProcTrackMouseEvent            = tbUser32.NewProc("TrackMouseEvent")
+	tbProcValidateRect               = tbUser32.NewProc("ValidateRect")
+	tbProcLoadCursorW                = tbUser32.NewProc("LoadCursorW")
+	tbProcSetCursor                  = tbUser32.NewProc("SetCursor")
+	tbProcSetCapture                 = tbUser32.NewProc("SetCapture")
+	tbProcReleaseCapture             = tbUser32.NewProc("ReleaseCapture")
+	tbProcCreateCompatibleDC         = tbGdi32.NewProc("CreateCompatibleDC")
+	tbProcCreateDIBSection           = tbGdi32.NewProc("CreateDIBSection")
+	tbProcSelectObject               = tbGdi32.NewProc("SelectObject")
+	tbProcDeleteObject               = tbGdi32.NewProc("DeleteObject")
+	tbProcDeleteDC                   = tbGdi32.NewProc("DeleteDC")
+	tbProcCreateFontW                = tbGdi32.NewProc("CreateFontW")
+	tbProcSetBkMode                  = tbGdi32.NewProc("SetBkMode")
+	tbProcSetTextColor               = tbGdi32.NewProc("SetTextColor")
+	tbProcDrawTextW                  = tbUser32.NewProc("DrawTextW")
+	tbProcGetTextExtentPoint32W      = tbGdi32.NewProc("GetTextExtentPoint32W")
+	tbProcGetModuleHandleW           = tbKernel32.NewProc("GetModuleHandleW")
+	tbProcOpenProcess                = tbKernel32.NewProc("OpenProcess")
+	tbProcQueryFullProcessImageNameW = tbKernel32.NewProc("QueryFullProcessImageNameW")
+	tbProcCloseHandle                = tbKernel32.NewProc("CloseHandle")
+	tbProcRegOpenKeyExW              = tbAdvapi32.NewProc("RegOpenKeyExW")
+	tbProcRegQueryValueExW           = tbAdvapi32.NewProc("RegQueryValueExW")
+	tbProcRegCloseKey                = tbAdvapi32.NewProc("RegCloseKey")
+	tbProcCoInitializeEx             = tbOle32.NewProc("CoInitializeEx")
+	tbProcCoCreateInstance           = tbOle32.NewProc("CoCreateInstance")
+	tbProcCoUninitialize             = tbOle32.NewProc("CoUninitialize")
+)
+
+const (
+	tbStripClass = "PerchTaskbarStrip"
+	tbCardClass  = "PerchTaskbarCard"
+
+	tbWSChild        = 0x40000000
+	tbWSClipSiblings = 0x04000000
+	tbWSVisible      = 0x10000000
+	tbWSPopup        = 0x80000000
+
+	tbWSExLayered     = 0x00080000
+	tbWSExNoActivate  = 0x08000000
+	tbWSExToolWindow  = 0x00000080
+	tbWSExTopmost     = 0x00000008
+	tbWSExTransparent = 0x00000020
+
+	tbSWPHideWindow = 0x0080
+	tbSWPNoActivate = 0x0010
+	tbSWPShowWindow = 0x0040
+
+	tbHWNDTop     = 0
+	tbHWNDTopmost = ^uintptr(0)
+
+	tbWMNCCreate      = 0x0081
+	tbWMDestroy       = 0x0002
+	tbWMPaint         = 0x000F
+	tbWMEraseBkgnd    = 0x0014
+	tbWMSetCursor     = 0x0020
+	tbWMNCHitTest     = 0x0084
+	tbWMMouseActivate = 0x0021
+	tbWMMouseMove     = 0x0200
+	tbWMLButtonDown   = 0x0201
+	tbWMLButtonUp     = 0x0202
+	tbWMMouseLeave    = 0x02A3
+	tbWMNCDestroy     = 0x0082
+
+	tbSWHide = 0
+
+	tbTMELEAVE = 0x0002
+
+	tbDTLeft        = 0x0000
+	tbDTCenter      = 0x0001
+	tbDTRight       = 0x0002
+	tbDTVCenter     = 0x0004
+	tbDTSingleLine  = 0x0020
+	tbDTNoPrefix    = 0x0800
+	tbDTEndEllipsis = 0x8000
+
+	tbGWLStyle          = ^uintptr(15) // -16
+	tbWSWhatsCaption    = 0x00C00000
+	tbWSWhatsThickFrame = 0x00040000
+
+	tbProcessQueryLimitedInformation = 0x1000
+	tbMonitorDefaultToPrimary        = 1
+)
+
+type tbWinRect struct {
+	Left, Top, Right, Bottom int32
+}
+
+type tbRect = tbWinRect
+
+type tbWinPoint struct{ X, Y int32 }
+
+type tbSize struct{ W, H int32 }
+
+type tbWndClassEx struct {
+	cbSize        uint32
+	style         uint32
+	lpfnWndProc   uintptr
+	cbClsExtra    int32
+	cbWndExtra    int32
+	hInstance     uintptr
+	hIcon         uintptr
+	hCursor       uintptr
+	hbrBackground uintptr
+	lpszMenuName  *uint16
+	lpszClassName *uint16
+	hIconSm       uintptr
+}
+
+type tbBitmapInfoHeader struct {
+	Size          uint32
+	Width         int32
+	Height        int32
+	Planes        uint16
+	BitCount      uint16
+	Compression   uint32
+	SizeImage     uint32
+	XPelsPerMeter int32
+	YPelsPerMeter int32
+	ClrUsed       uint32
+	ClrImportant  uint32
+}
+
+type tbBitmapInfo struct {
+	Header tbBitmapInfoHeader
+	Colors uint32
+}
+
+type tbBlendFunction struct {
+	BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat byte
+}
+
+type tbMonitorInfo struct {
+	Size    uint32
+	Monitor tbWinRect
+	Work    tbWinRect
+	Flags   uint32
+}
+
+type tbTrackMouseEvent struct {
+	Size      uint32
+	Flags     uint32
+	HwndTrack uintptr
+	HoverTime uint32
+}
+
+type tbGUID struct {
+	Data1 uint32
+	Data2 uint16
+	Data3 uint16
+	Data4 [8]byte
+}
+
+var (
+	tbCLSIDCUIAutomation = tbGUID{0xff48dba4, 0x60ef, 0x4201, [8]byte{0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e}}
+	tbIIDIUIAutomation   = tbGUID{0x30cbe57d, 0xd9d0, 0x452a, [8]byte{0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}}
+	tbIIDIUIAutomation2  = tbGUID{0x34723aff, 0x0c9d, 0x49d0, [8]byte{0x98, 0x96, 0x7a, 0xb5, 0x2d, 0xf8, 0xcd, 0x8a}}
+)
+
+func tbUTF16(s string) *uint16 {
+	p, err := syscall.UTF16PtrFromString(s)
+	if err != nil {
+		p, _ = syscall.UTF16PtrFromString("")
+	}
+	return p
+}
+
+// --- bitmap surface for UpdateLayeredWindow ---
+
+type tbBitmapSurface struct {
+	dc, hbmp, oldBmp uintptr
+	bits             unsafe.Pointer
+	w, h             int
+}
+
+func newTbBitmapSurface() *tbBitmapSurface { return &tbBitmapSurface{} }
+
+func (s *tbBitmapSurface) ensure(w, h int) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	if s.dc != 0 && s.hbmp != 0 && s.w == w && s.h == h {
+		return true
+	}
+	s.release()
+	dc, _, _ := tbProcCreateCompatibleDC.Call(0)
+	if dc == 0 {
+		return false
+	}
+	bi := tbBitmapInfo{}
+	bi.Header = tbBitmapInfoHeader{
+		Size:        uint32(unsafe.Sizeof(tbBitmapInfoHeader{})),
+		Width:       int32(w),
+		Height:      -int32(h),
+		Planes:      1,
+		BitCount:    32,
+		Compression: 0,
+	}
+	var bits unsafe.Pointer
+	hbmp, _, _ := tbProcCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if hbmp == 0 || bits == nil {
+		tbProcDeleteDC.Call(dc)
+		return false
+	}
+	old, _, _ := tbProcSelectObject.Call(dc, hbmp)
+	s.dc, s.hbmp, s.bits, s.oldBmp = dc, hbmp, bits, old
+	s.w, s.h = w, h
+	return true
+}
+
+func (s *tbBitmapSurface) pixels() []uint32 {
+	if s.bits == nil || s.w <= 0 || s.h <= 0 {
+		return nil
+	}
+	return unsafe.Slice((*uint32)(s.bits), s.w*s.h)
+}
+
+func (s *tbBitmapSurface) release() {
+	if s.dc != 0 {
+		if s.oldBmp != 0 {
+			tbProcSelectObject.Call(s.dc, s.oldBmp)
+		}
+		tbProcDeleteDC.Call(s.dc)
+	}
+	if s.hbmp != 0 {
+		tbProcDeleteObject.Call(s.hbmp)
+	}
+	s.dc, s.hbmp, s.bits, s.oldBmp = 0, 0, nil, 0
+	s.w, s.h = 0, 0
+}
+
+// --- window class registration & helpers ---
+
+var (
+	tbWndProcCb uintptr
+	tbHinstance uintptr
+	tbClassOnce sync.Once
+	tbClassErr  error
+	tbWindows   sync.Map // hwnd -> *taskbarRuntime
+)
+
+func tbEnsureClasses() error {
+	tbClassOnce.Do(func() {
+		tbWndProcCb = syscall.NewCallback(tbWindowProc)
+		tbHinstance, _, _ = tbProcGetModuleHandleW.Call(0)
+		for _, name := range []string{tbStripClass, tbCardClass} {
+			cls := tbUTF16(name)
+			wc := tbWndClassEx{
+				cbSize:        uint32(unsafe.Sizeof(tbWndClassEx{})),
+				lpfnWndProc:   tbWndProcCb,
+				hInstance:     tbHinstance,
+				lpszClassName: cls,
+			}
+			r, _, _ := tbProcRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+			if r == 0 {
+				if e, ok := syscall.GetLastError().(syscall.Errno); ok && e != 0 && e != 1410 { // ERROR_CLASS_ALREADY_EXISTS
+					tbClassErr = e
+				}
+			}
+		}
+	})
+	return tbClassErr
+}
+
+func tbIsWindow(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	r, _, _ := tbProcIsWindow.Call(hwnd)
+	return r != 0
+}
+
+func tbGetWindowRect(hwnd uintptr) (taskbarRect, bool) {
+	var r tbWinRect
+	if ok, _, _ := tbProcGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return taskbarRect{}, false
+	}
+	return taskbarRect{int(r.Left), int(r.Top), int(r.Right), int(r.Bottom)}, true
+}
+
+func tbClientOrigin(hwnd uintptr) (int, int, bool) {
+	var p tbWinPoint
+	if ok, _, _ := tbProcClientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&p))); ok == 0 {
+		return 0, 0, false
+	}
+	return int(p.X), int(p.Y), true
+}
+
+func tbMonitorRectForWindow(hwnd uintptr) (taskbarRect, bool) {
+	mon, _, _ := tbProcMonitorFromWindow.Call(hwnd, tbMonitorDefaultToPrimary)
+	if mon == 0 {
+		return taskbarRect{}, false
+	}
+	mi := tbMonitorInfo{Size: uint32(unsafe.Sizeof(tbMonitorInfo{}))}
+	if ok, _, _ := tbProcGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return taskbarRect{}, false
+	}
+	m := mi.Monitor
+	return taskbarRect{int(m.Left), int(m.Top), int(m.Right), int(m.Bottom)}, true
+}
+
+func tbClientRect(hwnd uintptr) (taskbarRect, bool) {
+	var rc tbWinRect
+	if ok, _, _ := tbProcGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc))); ok == 0 {
+		return taskbarRect{}, false
+	}
+	var p tbWinPoint
+	if ok, _, _ := tbProcClientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&p))); ok == 0 {
+		return taskbarRect{}, false
+	}
+	return taskbarRect{int(p.X) + int(rc.Left), int(p.Y) + int(rc.Top), int(p.X) + int(rc.Right), int(p.Y) + int(rc.Bottom)}, true
+}
+
+func tbClassName(hwnd uintptr) string {
+	if hwnd == 0 {
+		return ""
+	}
+	var buf [256]uint16
+	n, _, _ := tbProcGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+type tbProcCache struct {
+	hwnd uintptr
+	pid  uint32
+	name string
+	ok   bool
+}
+
+func tbForegroundProcess(hwnd uintptr, cache *tbProcCache) string {
+	if hwnd == 0 {
+		return ""
+	}
+	var pid uint32
+	tbProcGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if cache != nil && cache.ok && cache.hwnd == hwnd && cache.pid == pid {
+		return cache.name
+	}
+	name := ""
+	if pid != 0 {
+		h, _, _ := tbProcOpenProcess.Call(tbProcessQueryLimitedInformation, 0, uintptr(pid))
+		if h != 0 {
+			defer tbProcCloseHandle.Call(h)
+			var buf [1024]uint16
+			size := uint32(len(buf))
+			r, _, _ := tbProcQueryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+			if r != 0 && size > 0 {
+				full := syscall.UTF16ToString(buf[:size])
+				if i := strings.LastIndex(full, "\\"); i >= 0 {
+					full = full[i+1:]
+				}
+				name = strings.ToLower(full)
+			}
+		}
+	}
+	if cache != nil {
+		*cache = tbProcCache{hwnd: hwnd, pid: pid, name: name, ok: true}
+	}
+	return name
+}
+
+func tbDesktopVisible(bar uintptr, bounds taskbarRect, fg uintptr, procCache *tbProcCache) bool {
+	if vis, _, _ := tbProcIsWindowVisible.Call(bar); vis == 0 {
+		return false
+	}
+	monitor, ok := tbMonitorRectForWindow(bar)
+	if !ok {
+		return false
+	}
+	if bounds.Top < monitor.Top || bounds.Bottom > monitor.Bottom || bounds.height() < 20 {
+		return false
+	}
+	cls := tbClassName(fg)
+	if taskbarShellSurface(cls, "") {
+		return true
+	}
+	client, ok := tbClientRect(fg)
+	if !ok {
+		style, _, _ := tbProcGetWindowLongPtrW.Call(fg, tbGWLStyle)
+		if uint32(style)&(tbWSWhatsCaption|tbWSWhatsThickFrame) == 0 {
+			if r, ok2 := tbGetWindowRect(fg); ok2 {
+				client = r
+				ok = true
+			}
+		}
+	}
+	if !ok || !taskbarClientCoversMonitor(client, monitor) {
+		return true
+	}
+	proc := tbForegroundProcess(fg, procCache)
+	return taskbarShellSurface(cls, proc)
+}
+
+func tbWithParentDPI(parent uintptr, fn func()) {
+	ctx, _, _ := tbProcGetWindowDpiAwarenessCtx.Call(parent)
+	if ctx == 0 {
+		fn()
+		return
+	}
+	old, _, _ := tbProcSetThreadDpiAwarenessCtx.Call(ctx)
+	fn()
+	if old != 0 {
+		tbProcSetThreadDpiAwarenessCtx.Call(old)
+	}
+}
+
+func tbUpdateLayered(hwnd uintptr, surf *tbBitmapSurface, w, h int) bool {
+	if hwnd == 0 || surf == nil || surf.dc == 0 {
+		return false
+	}
+	sz := tbSize{W: int32(w), H: int32(h)}
+	var src tbWinPoint
+	bf := tbBlendFunction{BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1}
+	r, _, _ := tbProcUpdateLayeredWindow.Call(
+		hwnd, 0, 0, uintptr(unsafe.Pointer(&sz)), surf.dc,
+		uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&bf)), 2, // ULW_ALPHA
+	)
+	return r != 0
+}
+
+// --- system theme ---
+
+func tbSystemDark() bool {
+	hkey := uintptr(0)
+	sub := tbUTF16(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
+	r, _, _ := tbProcRegOpenKeyExW.Call(0x80000001, uintptr(unsafe.Pointer(sub)), 0, 0x20019, uintptr(unsafe.Pointer(&hkey)))
+	if r != 0 || hkey == 0 {
+		return false
+	}
+	defer tbProcRegCloseKey.Call(hkey)
+	name := tbUTF16("AppsUseLightTheme")
+	var val, typ uint32
+	size := uint32(4)
+	r, _, _ = tbProcRegQueryValueExW.Call(hkey, uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&val)), uintptr(unsafe.Pointer(&size)))
+	if r == 0 && size >= 4 {
+		return val == 0
+	}
+	return false
+}
+
+// --- UIA occupancy detection (read-only tree walk, MTA thread) ---
+
+func tbComCall(obj unsafe.Pointer, idx int, args ...uintptr) uintptr {
+	if obj == nil {
+		return 0x80004003
+	}
+	vtbl := *(*unsafe.Pointer)(obj)
+	fn := *(*uintptr)(unsafe.Add(vtbl, uintptr(idx)*unsafe.Sizeof(uintptr(0))))
+	callArgs := make([]uintptr, 1+len(args))
+	callArgs[0] = uintptr(obj)
+	copy(callArgs[1:], args)
+	r, _, _ := syscall.SyscallN(fn, callArgs...)
+	return r
+}
+
+func tbComRelease(obj unsafe.Pointer) {
+	if obj != nil {
+		tbComCall(obj, 2)
+	}
+}
+
+func tbInitUIA() unsafe.Pointer {
+	hr, _, _ := tbProcCoInitializeEx.Call(0, 0) // COINIT_MULTITHREADED
+	if uint32(hr) != 0 && uint32(hr) != 1 {     // S_OK / S_FALSE
+		return nil
+	}
+	var uia unsafe.Pointer
+	clsid := tbCLSIDCUIAutomation
+	iid := tbIIDIUIAutomation
+	hr, _, _ = tbProcCoCreateInstance.Call(
+		uintptr(unsafe.Pointer(&clsid)), 0, 1, /* CLSCTX_INPROC_SERVER */
+		uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&uia)),
+	)
+	runtime.KeepAlive(&clsid)
+	runtime.KeepAlive(&iid)
+	if uint32(hr) != 0 || uia == nil {
+		tbProcCoUninitialize.Call()
+		return nil
+	}
+	var uia2 unsafe.Pointer
+	iid2 := tbIIDIUIAutomation2
+	hr = tbComCall(uia, 0, uintptr(unsafe.Pointer(&iid2)), uintptr(unsafe.Pointer(&uia2)))
+	runtime.KeepAlive(&iid2)
+	if uint32(hr) == 0 && uia2 != nil {
+		tbComCall(uia2, 61, 400) // put_ConnectionTimeout
+		tbComCall(uia2, 63, 400) // put_TransactionTimeout
+		tbComRelease(uia2)
+	}
+	return uia
+}
+
+func tbOccupied(uia unsafe.Pointer, bar uintptr, bounds taskbarRect, strip uintptr) ([]taskbarRect, bool) {
+	if uia == nil || bar == 0 {
+		return nil, false
+	}
+	var root unsafe.Pointer
+	if uint32(tbComCall(uia, 6, bar, uintptr(unsafe.Pointer(&root)))) != 0 || root == nil {
+		return nil, false
+	}
+	defer tbComRelease(root)
+	var walker unsafe.Pointer
+	if uint32(tbComCall(uia, 16, uintptr(unsafe.Pointer(&walker)))) != 0 || walker == nil {
+		return nil, false
+	}
+	defer tbComRelease(walker)
+	var first unsafe.Pointer
+	if uint32(tbComCall(walker, 4, uintptr(root), uintptr(unsafe.Pointer(&first)))) != 0 {
+		return nil, false
+	}
+	if first == nil {
+		return nil, false
+	}
+	stack := []unsafe.Pointer{first}
+	occupied := make([]taskbarRect, 0, 32)
+	visited := 0
+	selfPid := int32(os.Getpid())
+	releaseStack := func() {
+		for _, e := range stack {
+			tbComRelease(e)
+		}
+	}
+	for len(stack) > 0 {
+		n := len(stack) - 1
+		e := stack[n]
+		stack = stack[:n]
+		visited++
+		if visited > 1600 {
+			tbComRelease(e)
+			releaseStack()
+			return nil, false
+		}
+		var sib unsafe.Pointer
+		if uint32(tbComCall(walker, 6, uintptr(e), uintptr(unsafe.Pointer(&sib)))) == 0 && sib != nil {
+			stack = append(stack, sib)
+		}
+		var native unsafe.Pointer
+		tbComCall(e, 36, uintptr(unsafe.Pointer(&native)))
+		var pid int32
+		tbComCall(e, 20, uintptr(unsafe.Pointer(&pid)))
+		ours := pid == selfPid
+		if !ours && native != nil && strip != 0 {
+			nativeHWND := uintptr(native)
+			if nativeHWND == strip {
+				ours = true
+			} else if r, _, _ := tbProcIsChild.Call(strip, nativeHWND); r != 0 {
+				ours = true
+			}
+		}
+		if ours {
+			tbComRelease(e)
+			continue
+		}
+		var offscreen int32
+		if uint32(tbComCall(e, 38, uintptr(unsafe.Pointer(&offscreen)))) == 0 && offscreen != 0 {
+			tbComRelease(e)
+			continue
+		}
+		var child unsafe.Pointer
+		if uint32(tbComCall(walker, 4, uintptr(e), uintptr(unsafe.Pointer(&child)))) == 0 && child != nil {
+			stack = append(stack, child)
+		}
+		var ct int32
+		if uint32(tbComCall(e, 21, uintptr(unsafe.Pointer(&ct)))) != 0 {
+			tbComRelease(e)
+			continue
+		}
+		switch ct {
+		case 50000, 50007, 50011, 50020, 50006, 50005: // Button, ListItem, MenuItem, Text, Image, Hyperlink
+		default:
+			tbComRelease(e)
+			continue
+		}
+		var r tbWinRect
+		if uint32(tbComCall(e, 43, uintptr(unsafe.Pointer(&r)))) != 0 {
+			tbComRelease(e)
+			releaseStack()
+			return nil, false
+		}
+		w := int(r.Right - r.Left)
+		h := int(r.Bottom - r.Top)
+		if w > 0 && h > 0 && w < bounds.width()/2 {
+			occupied = append(occupied, taskbarRect{int(r.Left), int(r.Top), int(r.Right), int(r.Bottom)})
+		}
+		tbComRelease(e)
+	}
+	tray, _, _ := tbProcFindWindowExW.Call(bar, 0, uintptr(unsafe.Pointer(tbUTF16("TrayNotifyWnd"))), 0)
+	if tray != 0 {
+		if r, ok := tbGetWindowRect(tray); ok {
+			r.Right = bounds.Right
+			occupied = append(occupied, r)
+		}
+	}
+	if len(occupied) == 0 {
+		return nil, false
+	}
+	return occupied, true
+}
+
+// --- main-thread runtime ---
+
+type tbLayoutMsg struct {
+	enabled bool
+	parent  uintptr
+	monitor taskbarRect
+	screen  taskbarRect
+	local   taskbarRect
+	width   int
+	height  int
+	dpi     float64
+}
+
+type taskbarRuntime struct {
+	app  *perchApp
+	text *tbTextEngine
+
+	stripSurf *tbBitmapSurface
+	cardSurf  *tbBitmapSurface
+
+	stripHwnd       uintptr
+	cardHwnd        uintptr
+	stripParent     uintptr
+	stripHwndAtomic atomic.Uint64
+	stopped         atomic.Bool
+
+	enabled bool
+	visible bool
+
+	stripW, stripH int
+	stripScreen    taskbarRect
+	stripLocal     taskbarRect
+	monitor        taskbarRect
+	dpi            float64
+
+	snap taskbarSnapshot
+	dark bool
+
+	hover      int
+	pressed    int
+	pulseIdx   int
+	pulseUntil time.Time
+
+	cardVisible bool
+	cardIdx     int
+}
+
+func (a *perchApp) startTaskbar() {
+	if a.taskbar != nil {
+		return
+	}
+	rt := &taskbarRuntime{
+		app:       a,
+		text:      newTbTextEngine(),
+		stripSurf: newTbBitmapSurface(),
+		cardSurf:  newTbBitmapSurface(),
+		hover:     -1,
+		pressed:   -1,
+		pulseIdx:  -1,
+		cardIdx:   -1,
+	}
+	a.taskbar = rt
+	go rt.watch(a.ctx)
+	go func() {
+		t := time.NewTicker(80 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-t.C:
+				mygo.RunOnMain(func() {
+					if !rt.stopped.Load() {
+						rt.tick()
+					}
+				})
+			}
+		}
+	}()
+}
+
+func (a *perchApp) stopTaskbar() {
+	rt := a.taskbar
+	if rt == nil {
+		return
+	}
+	rt.stopped.Store(true)
+	rt.destroyWindows()
+	if rt.text != nil {
+		rt.text.release()
+	}
+	if rt.stripSurf != nil {
+		rt.stripSurf.release()
+	}
+	if rt.cardSurf != nil {
+		rt.cardSurf.release()
+	}
+	a.taskbar = nil
+}
+
+func (a *perchApp) taskbarActive() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.taskbarActiveLocked()
+}
+
+// applyTaskbarMode reconciles the HUD/notch and tray with the active mode.
+// Runs on the main thread.
+func (a *perchApp) applyTaskbarMode() {
+	a.mu.Lock()
+	active := EffectiveTaskbarMode(a.cfg, a.winState) != "off"
+	hidden := a.winState.Hidden
+	docked := a.winState.Docked
+	a.mu.Unlock()
+	rt := a.taskbar
+	if active {
+		if rt != nil {
+			rt.enabled = true
+		}
+		if a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible() {
+			a.win.Hide()
+		}
+		if a.notch != nil {
+			if a.notch.Dragging {
+				a.notch.Dragging = false
+			}
+			if a.notch.WinVisible && a.notch.win != nil && !a.notch.win.IsDestroyed() {
+				a.notch.win.Hide()
+			}
+			a.notch.WinVisible = false
+			if a.notch.win != nil && !a.notch.win.IsDestroyed() {
+				a.notch.win.SetInputRegion(nil)
+			}
+			a.notch.lastInputKey = ""
+		}
+		a.rebuildTrayMenu()
+		return
+	}
+	if rt != nil {
+		rt.enabled = false
+		rt.hideAll()
+	}
+	if docked {
+		if a.notch != nil {
+			a.notch.hasLastBnds = false
+		}
+		a.applyNotch()
+	} else if a.win != nil && !a.win.IsDestroyed() && !hidden {
+		b := a.win.Bounds()
+		nx, ny := a.clampOnCurrentDisplays(true, b.X, b.Y, b.Width, b.Height)
+		a.suppressMv.Store(true)
+		if nx != b.X || ny != b.Y {
+			a.win.SetPosition(nx, ny)
+		}
+		a.suppressMv.Store(false)
+		a.win.ShowInactive()
+	}
+	a.rebuildTrayMenu()
+}
+
+// taskbarOnModel refreshes the strip after new quota data lands (main thread).
+func (a *perchApp) taskbarOnModel() {
+	rt := a.taskbar
+	if rt == nil || rt.stopped.Load() {
+		return
+	}
+	if !rt.visible || rt.stripHwnd == 0 || !tbIsWindow(rt.stripHwnd) {
+		return
+	}
+	rt.dark = tbSystemDark()
+	rt.snap = a.buildTaskbarSnapshot()
+	if rt.hover >= len(rt.snap.Cells) {
+		rt.hover = -1
+		rt.hideCard()
+	}
+	if rt.pressed >= len(rt.snap.Cells) {
+		rt.pressed = -1
+	}
+	if rt.cardIdx >= len(rt.snap.Cells) {
+		rt.cardIdx = -1
+		rt.hideCard()
+	}
+	rt.renderStrip()
+	if rt.cardVisible {
+		rt.showCard()
+	}
+}
+
+func (rt *taskbarRuntime) createWindows(parent uintptr, local taskbarRect, w, h int) bool {
+	if err := tbEnsureClasses(); err != nil {
+		return false
+	}
+	var hinst uintptr
+	hinst, _, _ = tbProcGetModuleHandleW.Call(0)
+	var strip, card uintptr
+	tbWithParentDPI(parent, func() {
+		ex := uintptr(tbWSExNoActivate | tbWSExLayered)
+		style := uintptr(tbWSChild | tbWSClipSiblings | tbWSVisible)
+		strip, _, _ = tbProcCreateWindowExW.Call(
+			ex, uintptr(unsafe.Pointer(tbUTF16(tbStripClass))), 0, style,
+			uintptr(int32(local.Left)), uintptr(int32(local.Top)), uintptr(w), uintptr(h),
+			parent, 0, hinst, 0,
+		)
+		if strip != 0 {
+			ex2 := uintptr(tbWSExNoActivate | tbWSExLayered | tbWSExToolWindow | tbWSExTopmost | tbWSExTransparent)
+			card, _, _ = tbProcCreateWindowExW.Call(
+				ex2, uintptr(unsafe.Pointer(tbUTF16(tbCardClass))), 0, uintptr(tbWSPopup),
+				0, 0, 1, 1, 0, 0, hinst, 0,
+			)
+		}
+	})
+	if strip == 0 {
+		return false
+	}
+	rt.stripHwnd = strip
+	rt.stripParent = parent
+	rt.stripHwndAtomic.Store(uint64(strip))
+	rt.cardHwnd = card
+	tbWindows.Store(strip, rt)
+	if card != 0 {
+		tbWindows.Store(card, rt)
+	}
+	return true
+}
+
+func (rt *taskbarRuntime) destroyWindows() {
+	if rt.stripHwnd != 0 {
+		tbWindows.Delete(rt.stripHwnd)
+		if tbIsWindow(rt.stripHwnd) {
+			tbProcDestroyWindow.Call(rt.stripHwnd)
+		}
+	}
+	if rt.cardHwnd != 0 {
+		tbWindows.Delete(rt.cardHwnd)
+		if tbIsWindow(rt.cardHwnd) {
+			tbProcDestroyWindow.Call(rt.cardHwnd)
+		}
+	}
+	rt.stripHwnd, rt.cardHwnd, rt.stripParent = 0, 0, 0
+	rt.stripHwndAtomic.Store(0)
+	rt.visible = false
+	rt.cardVisible = false
+	rt.hover = -1
+	rt.pressed = -1
+}
+
+func (rt *taskbarRuntime) hideAll() {
+	if rt.stripHwnd != 0 && tbIsWindow(rt.stripHwnd) {
+		tbProcShowWindow.Call(rt.stripHwnd, tbSWHide)
+	}
+	if rt.cardHwnd != 0 && tbIsWindow(rt.cardHwnd) {
+		tbProcShowWindow.Call(rt.cardHwnd, tbSWHide)
+	}
+	rt.visible = false
+	rt.cardVisible = false
+	rt.hover = -1
+	rt.pressed = -1
+}
+
+func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
+	if rt.stopped.Load() {
+		return
+	}
+	if !m.enabled || m.parent == 0 || m.width <= 0 || m.height <= 0 {
+		if rt.stripHwnd != 0 || rt.cardHwnd != 0 {
+			rt.hideAll()
+		}
+		return
+	}
+	if rt.stripHwnd == 0 || rt.stripParent != m.parent || !tbIsWindow(rt.stripHwnd) {
+		rt.destroyWindows()
+		if !rt.createWindows(m.parent, m.local, m.width, m.height) {
+			return
+		}
+	}
+	rt.enabled = true
+	rt.visible = true
+	rt.dpi = m.dpi
+	rt.stripW, rt.stripH = m.width, m.height
+	rt.stripLocal = m.local
+	rt.stripScreen = m.screen
+	rt.monitor = m.monitor
+	rt.dark = tbSystemDark()
+	rt.snap = rt.app.buildTaskbarSnapshot()
+	if rt.hover >= len(rt.snap.Cells) {
+		rt.hover = -1
+	}
+	if rt.cardIdx >= len(rt.snap.Cells) {
+		rt.cardIdx = -1
+		rt.hideCard()
+	}
+	rt.renderStrip()
+	if rt.cardVisible {
+		rt.showCard()
+	}
+}
+
+func (rt *taskbarRuntime) slots() []taskbarSlot {
+	if rt.stripW <= 0 || rt.stripH <= 0 || len(rt.snap.Cells) == 0 {
+		return nil
+	}
+	return taskbarLayout(rt.snap.Cells, float64(rt.stripW), float64(rt.stripH), rt.dpi, rt.snap.Scale, rt.snap.WeeklyRing)
+}
+
+func (rt *taskbarRuntime) renderStrip() {
+	if !rt.visible || rt.stripHwnd == 0 || !tbIsWindow(rt.stripHwnd) || rt.stripW <= 0 || rt.stripH <= 0 {
+		return
+	}
+	if !rt.stripSurf.ensure(rt.stripW, rt.stripH) {
+		return
+	}
+	c := renderTaskbarStrip(rt, rt.stripW, rt.stripH)
+	c.writeTo(rt.stripSurf)
+	if tbUpdateLayered(rt.stripHwnd, rt.stripSurf, rt.stripW, rt.stripH) {
+		// SetWindowPos(HWND_TOP) keeps the child above the XAML content bridge.
+		tbProcSetWindowPos.Call(rt.stripHwnd, tbHWNDTop,
+			uintptr(int32(rt.stripLocal.Left)), uintptr(int32(rt.stripLocal.Top)),
+			uintptr(rt.stripW), uintptr(rt.stripH), tbSWPNoActivate|tbSWPShowWindow)
+	}
+}
+
+func (rt *taskbarRuntime) hideCard() {
+	if rt.cardHwnd != 0 && tbIsWindow(rt.cardHwnd) {
+		tbProcShowWindow.Call(rt.cardHwnd, tbSWHide)
+	}
+	rt.cardVisible = false
+}
+
+func (rt *taskbarRuntime) showCard() {
+	if !rt.visible || rt.cardHwnd == 0 || !tbIsWindow(rt.cardHwnd) || rt.cardIdx < 0 || rt.cardIdx >= len(rt.snap.Cells) {
+		rt.hideCard()
+		return
+	}
+	cell := rt.snap.Cells[rt.cardIdx]
+	cs := rt.dpi * rt.snap.Scale
+	if cs <= 0 {
+		cs = 1
+	}
+	w, h := taskbarCardSize(rt.snap, cell, rt.dpi, rt.text)
+	maxW := rt.monitor.width() - int(16*cs)
+	if maxW > 0 && w > maxW {
+		w = maxW
+	}
+	maxH := rt.monitor.height() - int(16*cs)
+	if maxH > 0 && h > maxH {
+		h = maxH
+	}
+	if w < 40 || h < 40 {
+		rt.hideCard()
+		return
+	}
+	slots := rt.slots()
+	aim := float64(rt.stripScreen.Left) + float64(rt.stripW)/2
+	for i := range slots {
+		if slots[i].Index == rt.cardIdx {
+			aim = float64(rt.stripScreen.Left) + float64(slots[i].CenterX)
+			break
+		}
+	}
+	x := int(math.Round(aim - float64(w)/2))
+	minX := rt.monitor.Left + int(8*cs)
+	maxX := rt.monitor.Right - int(8*cs) - w
+	if maxX < minX {
+		maxX = minX
+	}
+	if x < minX {
+		x = minX
+	} else if x > maxX {
+		x = maxX
+	}
+	y := rt.stripScreen.Top - h - int(10*cs)
+	if y < rt.monitor.Top+int(8*cs) {
+		y = rt.stripScreen.Bottom + int(10*cs)
+	}
+	if y+h > rt.monitor.Bottom-int(8*cs) {
+		y = rt.monitor.Top + int(8*cs)
+	}
+	if y < 0 {
+		y = 0
+	}
+	if !rt.cardSurf.ensure(w, h) {
+		rt.hideCard()
+		return
+	}
+	c := renderTaskbarCard(rt, w, h)
+	c.writeTo(rt.cardSurf)
+	tbWithParentDPI(rt.stripParent, func() {
+		if tbUpdateLayered(rt.cardHwnd, rt.cardSurf, w, h) {
+			tbProcSetWindowPos.Call(rt.cardHwnd, tbHWNDTopmost,
+				uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(h),
+				tbSWPNoActivate|tbSWPShowWindow)
+		}
+	})
+	rt.cardVisible = true
+}
+
+func (rt *taskbarRuntime) tick() {
+	if rt.stopped.Load() || !rt.visible {
+		return
+	}
+	if rt.pulseIdx >= 0 && !rt.pulseUntil.IsZero() && timeNow().After(rt.pulseUntil) {
+		rt.pulseIdx = -1
+		rt.pulseUntil = time.Time{}
+		rt.renderStrip()
+	}
+}
+
+func tbMouseXY(lp uintptr) (int, int) {
+	x := int(int16(uint16(lp & 0xffff)))
+	y := int(int16(uint16((lp >> 16) & 0xffff)))
+	return x, y
+}
+
+func (rt *taskbarRuntime) onMouseMove(x, y int) {
+	if !rt.visible || rt.stripHwnd == 0 {
+		return
+	}
+	tme := tbTrackMouseEvent{Size: uint32(unsafe.Sizeof(tbTrackMouseEvent{})), Flags: tbTMELEAVE, HwndTrack: rt.stripHwnd}
+	tbProcTrackMouseEvent.Call(uintptr(unsafe.Pointer(&tme)))
+	idx := taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	if idx == rt.hover {
+		return
+	}
+	rt.hover = idx
+	if idx >= 0 {
+		rt.cardIdx = idx
+		rt.showCard()
+	} else {
+		rt.hideCard()
+	}
+	rt.renderStrip()
+}
+
+func (rt *taskbarRuntime) onMouseLeave() {
+	if rt.hover == -1 && !rt.cardVisible {
+		return
+	}
+	rt.hover = -1
+	rt.hideCard()
+	rt.renderStrip()
+}
+
+func (rt *taskbarRuntime) onMouseDown(x, y int) {
+	if !rt.visible {
+		return
+	}
+	idx := taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	if idx < 0 {
+		return
+	}
+	rt.hover = idx
+	rt.cardIdx = idx
+	rt.pressed = idx
+	tbProcSetCapture.Call(rt.stripHwnd)
+	rt.renderStrip()
+	rt.showCard()
+}
+
+func (rt *taskbarRuntime) onMouseUp(x, y int) {
+	tbProcReleaseCapture.Call()
+	idx := rt.pressed
+	rt.pressed = -1
+	if idx >= 0 && idx < len(rt.snap.Cells) {
+		rt.pulseIdx = idx
+		rt.pulseUntil = timeNow().Add(380 * time.Millisecond)
+		cell := rt.snap.Cells[idx]
+		if cell.Key != "__empty" && strings.TrimSpace(cell.Provider) != "" {
+			go rt.app.refreshProvider(cell.Provider)
+		}
+	}
+	rt.hover = taskbarSlotAt(rt.slots(), float32(x), float32(y), float32(rt.stripH))
+	if rt.hover >= 0 {
+		rt.cardIdx = rt.hover
+		rt.showCard()
+	} else {
+		rt.hideCard()
+	}
+	rt.renderStrip()
+}
+
+func tbWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case tbWMNCCreate:
+		return 1
+	case tbWMNCHitTest:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			rt := v.(*taskbarRuntime)
+			if rt.cardHwnd == hwnd {
+				return ^uintptr(0) // HTTRANSPARENT
+			}
+		}
+		return 1 // HTCLIENT
+	case tbWMMouseActivate:
+		return 3 // MA_NOACTIVATE
+	case tbWMEraseBkgnd:
+		return 1
+	case tbWMPaint:
+		tbProcValidateRect.Call(hwnd, 0)
+		return 0
+	case tbWMSetCursor:
+		if v, ok := tbWindows.Load(hwnd); ok && v.(*taskbarRuntime).cardHwnd != hwnd {
+			hc, _, _ := tbProcLoadCursorW.Call(0, 32649) // IDC_HAND
+			if hc != 0 {
+				tbProcSetCursor.Call(hc)
+				return 1
+			}
+		}
+	case tbWMMouseMove:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			x, y := tbMouseXY(lParam)
+			v.(*taskbarRuntime).onMouseMove(x, y)
+		}
+		return 0
+	case tbWMMouseLeave:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			v.(*taskbarRuntime).onMouseLeave()
+		}
+		return 0
+	case tbWMLButtonDown:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			x, y := tbMouseXY(lParam)
+			v.(*taskbarRuntime).onMouseDown(x, y)
+		}
+		return 0
+	case tbWMLButtonUp:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			x, y := tbMouseXY(lParam)
+			v.(*taskbarRuntime).onMouseUp(x, y)
+		}
+		return 0
+	case tbWMNCDestroy:
+		tbWindows.Delete(hwnd)
+		return 0
+	}
+	r, _, _ := tbProcDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+	return r
+}
+
+// --- watcher goroutine: free-space layout, fullscreen gate & debounce ---
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func (rt *taskbarRuntime) sendLayout(m tbLayoutMsg) {
+	rt.app.mu.Lock()
+	stopped := rt.stopped.Load()
+	rt.app.mu.Unlock()
+	_ = stopped
+	if rt.stopped.Load() {
+		return
+	}
+	mygo.RunOnMain(func() {
+		if rt.stopped.Load() {
+			return
+		}
+		rt.applyLayout(m)
+	})
+}
+
+func (rt *taskbarRuntime) watch(ctx context.Context) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var uia unsafe.Pointer
+	defer func() {
+		if uia != nil {
+			tbComRelease(uia)
+			tbProcCoUninitialize.Call()
+		}
+	}()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	var (
+		layoutKey    string
+		hasLayoutKey bool
+		cachedPos    taskbarRect
+		hasCached    bool
+		pendingAt    time.Time
+		hasPending   bool
+		lastVerified time.Time
+		hasVerified  bool
+		nextRead     time.Time
+		lastWanted   int
+		nextUIA      time.Time
+		lastMsg      tbLayoutMsg
+		hasLastMsg   bool
+		sentAt       time.Time
+		procCache    tbProcCache
+	)
+	reset := func() {
+		hasLayoutKey = false
+		hasCached = false
+		hasPending = false
+		hasVerified = false
+		lastWanted = 0
+		cachedPos = taskbarRect{}
+		nextRead = time.Time{}
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if rt.stopped.Load() {
+			return
+		}
+		mode, hidden := rt.app.taskbarStatus()
+		enabled := mode != "off" && !hidden
+		if !enabled {
+			reset()
+			layoutKey = ""
+			msg := tbLayoutMsg{enabled: false}
+			if !hasLastMsg || lastMsg != msg {
+				rt.sendLayout(msg)
+				lastMsg, hasLastMsg, sentAt = msg, true, time.Now()
+			}
+			continue
+		}
+		now := time.Now()
+		if uia == nil && !now.Before(nextUIA) {
+			uia = tbInitUIA()
+			if uia == nil {
+				nextUIA = now.Add(2 * time.Second)
+			}
+		}
+		bar, _, _ := tbProcFindWindowW.Call(uintptr(unsafe.Pointer(tbUTF16("Shell_TrayWnd"))), 0)
+		if bar == 0 {
+			reset()
+			layoutKey = ""
+			msg := tbLayoutMsg{enabled: false}
+			if !hasLastMsg || lastMsg != msg {
+				rt.sendLayout(msg)
+				lastMsg, hasLastMsg, sentAt = msg, true, now
+			}
+			continue
+		}
+		var msg tbLayoutMsg
+		layoutKeyNow := ""
+		tbWithParentDPI(bar, func() {
+			bounds, ok := tbGetWindowRect(bar)
+			if !ok {
+				reset()
+				return
+			}
+			monitor, ok := tbMonitorRectForWindow(bar)
+			if !ok {
+				reset()
+				return
+			}
+			fg, _, _ := tbProcGetForegroundWindow.Call()
+			if !tbDesktopVisible(bar, bounds, fg, &procCache) {
+				reset()
+				return
+			}
+			height := bounds.height() - 6
+			if height <= 0 {
+				reset()
+				return
+			}
+			dpiRaw, _, _ := tbProcGetDpiForWindow.Call(bar)
+			dpi := float64(dpiRaw) / 96.0
+			if dpi < 1 {
+				dpi = 1
+			}
+			snap := rt.app.buildTaskbarSnapshot()
+			wanted := int(math.Ceil(taskbarContentWidth(snap.Cells, float64(height), dpi, snap.Scale, snap.WeeklyRing)))
+			if wanted <= 0 {
+				wanted = int(math.Round(taskbarFallbackWidth * dpi))
+			}
+			layoutKeyNow = fmt.Sprintf("%x|%d,%d,%d,%d|%s|%.3f|%.3f|%s",
+				bar, bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, mode, dpi, snap.Scale, snap.WeeklyRing)
+			if !hasLayoutKey || layoutKey != layoutKeyNow {
+				layoutKey = layoutKeyNow
+				hasLayoutKey = true
+				hasCached = false
+				hasPending = false
+				hasVerified = false
+				lastWanted = 0
+				nextRead = now
+			}
+			if wanted != lastWanted {
+				lastWanted = wanted
+				nextRead = now
+			}
+			if !now.Before(nextRead) {
+				occupied, ok := tbOccupied(uia, bar, bounds, uintptr(rt.stripHwndAtomic.Load()))
+				if ok {
+					lastVerified = now
+					hasVerified = true
+					candidate, has := taskbarRefreshPosition(bounds, occupied, true, cachedPos, hasCached, mode == "right",
+						wanted, int(8*dpi), minInt(wanted, int(100*dpi)))
+					if hasCached && has && candidate != cachedPos && (!hasPending || now.Sub(pendingAt) < taskbarSettleMs*time.Millisecond) {
+						if !hasPending {
+							pendingAt = now
+							hasPending = true
+						}
+						nextRead = now.Add(taskbarSettleMs * time.Millisecond)
+					} else {
+						cachedPos = candidate
+						hasCached = has
+						hasPending = false
+						if has {
+							nextRead = now.Add(taskbarLayoutPollMs * time.Millisecond)
+						} else {
+							nextRead = now.Add(taskbarLayoutRetryMs * time.Millisecond)
+						}
+					}
+				} else {
+					if !hasVerified || now.Sub(lastVerified) >= 6*time.Second {
+						hasCached = false
+						cachedPos = taskbarRect{}
+					}
+					hasPending = false
+					nextRead = now.Add(taskbarUIAFailedPoll * time.Millisecond)
+				}
+			}
+			if hasCached && cachedPos.width() > 0 {
+				ox, oy, ok := tbClientOrigin(bar)
+				if !ok {
+					return
+				}
+				local := taskbarRect{
+					Left:   cachedPos.Left - ox,
+					Top:    cachedPos.Top - oy,
+					Right:  cachedPos.Right - ox,
+					Bottom: cachedPos.Bottom - oy,
+				}
+				msg = tbLayoutMsg{
+					enabled: true,
+					parent:  bar,
+					monitor: monitor,
+					screen:  cachedPos,
+					local:   local,
+					width:   cachedPos.width(),
+					height:  height,
+					dpi:     dpi,
+				}
+			}
+		})
+		if !msg.enabled {
+			reset()
+		}
+		reassert := msg.enabled && now.Sub(sentAt) >= time.Second
+		if !hasLastMsg || msg != lastMsg || reassert {
+			rt.sendLayout(msg)
+			lastMsg, hasLastMsg, sentAt = msg, true, now
+		}
+	}
+}
