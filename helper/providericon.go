@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"image"
 	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"sort"
 	"strings"
 	"unicode"
@@ -97,7 +101,9 @@ func validDataURL(src string) bool {
 type providerIconAsset struct {
 	svg    *ui.SVG
 	bitmap *ui.Bitmap
-	mono   bool
+	// img is the decoded bitmap for the taskbar's software renderer.
+	img  image.Image
+	mono bool
 }
 
 // ProviderIconSet holds the decoded logos for one config generation. Parse once
@@ -151,18 +157,18 @@ func decodeProviderIcon(logo ProviderLogo) (*providerIconAsset, bool) {
 	// Magpie's providers:list types a stored .ico icon as image/svg+xml, so
 	// pick the decoder from the bytes rather than trusting the MIME label.
 	if isICO(raw) {
-		bmp, ok := decodeICO(raw)
+		bmp, img, ok := decodeICO(raw)
 		if !ok {
 			return nil, false
 		}
-		return &providerIconAsset{bitmap: bmp}, true
+		return &providerIconAsset{bitmap: bmp, img: img}, true
 	}
 	if isRasterImage(raw) {
 		bmp, err := ui.DecodeBitmap(raw)
 		if err != nil {
 			return nil, false
 		}
-		return &providerIconAsset{bitmap: bmp}, true
+		return &providerIconAsset{bitmap: bmp, img: decodeIconPreview(raw)}, true
 	}
 	switch mime {
 	case "image/svg+xml":
@@ -176,7 +182,7 @@ func decodeProviderIcon(logo ProviderLogo) (*providerIconAsset, bool) {
 		if err != nil {
 			return nil, false
 		}
-		return &providerIconAsset{bitmap: bmp}, true
+		return &providerIconAsset{bitmap: bmp, img: decodeIconPreview(raw)}, true
 	default:
 		return nil, false
 	}
@@ -201,9 +207,17 @@ func isRasterImage(b []byte) bool {
 	return false
 }
 
+func decodeIconPreview(raw []byte) image.Image {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil
+	}
+	return img
+}
+
 // decodeICO decodes the largest frame of an ICO file into a bitmap. Frames may
 // hold a PNG (passed straight to MyGo) or a 32-bit BMP DIB with an AND mask.
-func decodeICO(raw []byte) (*ui.Bitmap, bool) {
+func decodeICO(raw []byte) (*ui.Bitmap, image.Image, bool) {
 	count := int(binary.LittleEndian.Uint16(raw[4:6]))
 	bestOff, bestSize, bestScore := 0, 0, -1
 	for i := 0; i < count; i++ {
@@ -230,41 +244,41 @@ func decodeICO(raw []byte) (*ui.Bitmap, bool) {
 		}
 	}
 	if bestScore < 0 {
-		return nil, false
+		return nil, nil, false
 	}
 	frame := raw[bestOff : bestOff+bestSize]
 	if isRasterImage(frame) {
 		bmp, err := ui.DecodeBitmap(frame)
 		if err != nil {
-			return nil, false
+			return nil, nil, false
 		}
-		return bmp, true
+		return bmp, decodeIconPreview(frame), true
 	}
 	return decodeICODIB(frame)
 }
 
-func decodeICODIB(frame []byte) (*ui.Bitmap, bool) {
+func decodeICODIB(frame []byte) (*ui.Bitmap, image.Image, bool) {
 	if len(frame) < 40 {
-		return nil, false
+		return nil, nil, false
 	}
 	headerSize := int(binary.LittleEndian.Uint32(frame[0:4]))
 	if headerSize < 40 || headerSize > len(frame) {
-		return nil, false
+		return nil, nil, false
 	}
 	width := int(int32(binary.LittleEndian.Uint32(frame[4:8])))
 	doubleHeight := int(int32(binary.LittleEndian.Uint32(frame[8:12])))
 	bpp := int(binary.LittleEndian.Uint16(frame[14:16]))
 	compression := binary.LittleEndian.Uint32(frame[16:20])
 	if width <= 0 || width > 512 || doubleHeight <= 0 || doubleHeight > 1024 {
-		return nil, false
+		return nil, nil, false
 	}
 	height := doubleHeight / 2
 	if bpp != 32 || (compression != 0 && compression != 3) {
-		return nil, false
+		return nil, nil, false
 	}
 	rowSize := width * 4
 	if headerSize+rowSize*height > len(frame) {
-		return nil, false
+		return nil, nil, false
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
 	hasAlpha := false
@@ -302,7 +316,7 @@ func decodeICODIB(frame []byte) (*ui.Bitmap, bool) {
 			}
 		}
 	}
-	return ui.NewBitmap(img), true
+	return ui.NewBitmap(img), img, true
 }
 
 func providerAccentPalette(provider string) (light [3]uint8, dark [3]uint8) {

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"image"
+	"image/color"
 	"math"
 	"strings"
 	"syscall"
@@ -578,6 +580,10 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 		return c
 	}
 	dark := rt.dark
+	now := timeNow()
+	if rt.icons == nil {
+		rt.icons = tbIconCache{}
+	}
 	ink, glyphCol, trackCol, holeCol, trackA, holeA := tbPalette(dark)
 	for _, slot := range slots {
 		if slot.Index < 0 || slot.Index >= len(snap.Cells) {
@@ -587,7 +593,7 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 		u := float64(slot.Unit)
 		cx, cy := float64(slot.CenterX), float64(slot.CenterY)
 		scale := 1.0
-		if rt.pressed == slot.Index || (!rt.pulseUntil.IsZero() && timeNow().Before(rt.pulseUntil) && rt.pulseIdx == slot.Index) {
+		if rt.pressed == slot.Index || rt.isRefreshing(cell.Key, now) {
 			scale = 0.93
 		}
 		// ring geometry scales about its centre when pressed.
@@ -646,16 +652,20 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 		if cell.Stale || cell.Exhausted {
 			glyphAlpha = 0.55
 		}
-		fontPx := 20 * su
-		if len([]rune(letter)) > 1 {
-			fontPx = 15 * su
-		}
-		if rt.text != nil {
-			half := 18 * su
-			rt.text.draw(c,
-				letter,
-				int(math.Round(cx-half)), 0, int(math.Round(2*half)), h,
-				fontPx, 700, "Segoe UI", 1, false, glyphCol, glyphAlpha)
+		if iconPx := int(math.Round(26 * su)); iconPx > 0 {
+			if img := tbIconImage(rt.icons, cell.Icon, iconPx, dark, glyphCol); img != nil {
+				c.drawIcon(img, cx, cy, glyphAlpha)
+			} else if rt.text != nil {
+				fontPx := 20 * su
+				if len([]rune(letter)) > 1 {
+					fontPx = 15 * su
+				}
+				half := 28 * su
+				rt.text.draw(c,
+					letter,
+					int(math.Round(cx-half)), 0, int(math.Round(2*half)), h,
+					fontPx, 700, "Segoe UI", 1, false, glyphCol, glyphAlpha)
+			}
 		}
 		// Percentage figure to the right of the ring.
 		text := taskbarCellText(cell)
@@ -671,32 +681,454 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 	return c
 }
 
-func tbCardColors(dark bool) (bg, title, sub, muted, rule tbColor, trackA float32) {
-	if dark {
-		return tbColor{0x18, 0x18, 0x1a}, tbColor{0xf5, 0xf5, 0xf7}, tbColor{0xa1, 0xa1, 0xa6}, tbColor{0x86, 0x86, 0x8b}, tbColor{0x2c, 0x2c, 0x2e}, 0.15
-	}
-	return tbColor{0xff, 0xff, 0xff}, tbColor{0x1d, 0x1d, 0x1f}, tbColor{0x6b, 0x6b, 0x70}, tbColor{0x86, 0x86, 0x8b}, tbColor{0xe4, 0xe4, 0xe8}, 0.14
+// --- provider icons (shared by the strip and the card) ---
+
+type tbIconKey struct {
+	icon *providerIconAsset
+	px   int
+	dark bool
+	tint tbColor
 }
 
-func tbCardBorder(snap taskbarSnapshot, dark bool) (tbColor, float32) {
-	if r, g, b, ok := parseHexRGB(snap.BorderColor); ok {
-		a := float32(snap.BorderAlpha)
-		if a < 0.05 {
-			a = 0.05
-		}
-		if a > 0.6 {
-			a = 0.6
-		}
-		return tbColor{r, g, b}, a
+type tbIconCache map[tbIconKey]*image.NRGBA
+
+// tbIconImage rasterizes a provider logo at px×px and caches it per size and
+// theme. It returns nil when the asset has no renderable image.
+func tbIconImage(cache tbIconCache, icon *providerIconAsset, px int, dark bool, tint tbColor) *image.NRGBA {
+	if icon == nil || px <= 0 {
+		return nil
 	}
-	if dark {
-		return tbColor{0x3a, 0x3a, 0x3d}, 0.8
+	key := tbIconKey{icon: icon, px: px, dark: dark, tint: tint}
+	if img, ok := cache[key]; ok {
+		return img
 	}
-	return tbColor{0xd2, 0xd2, 0xd7}, 0.9
+	if len(cache) > 96 {
+		for k := range cache {
+			delete(cache, k)
+		}
+	}
+	var out *image.NRGBA
+	switch {
+	case icon.svg != nil:
+		doc := icon.svg.WithDark(dark)
+		var cur color.Color
+		if icon.mono {
+			cur = color.NRGBA{R: tint.R, G: tint.G, B: tint.B, A: 255}
+		}
+		out = tbNRGBAFromRGBA(doc.Image(px, px, cur))
+		if !icon.mono {
+			out = tbRoundIcon(out, 0.24)
+		}
+	case icon.img != nil:
+		out = tbScaleIcon(icon.img, px)
+		out = tbRoundIcon(out, 0.24)
+	}
+	if out != nil {
+		cache[key] = out
+	}
+	return out
 }
 
-// renderTaskbarCard draws the hovered cell's details card.
-func renderTaskbarCard(rt *taskbarRuntime, w, h int) *tbCanvas {
+func tbNRGBAFromRGBA(src *image.RGBA) *image.NRGBA {
+	if src == nil {
+		return nil
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+			out.SetNRGBA(x, y, c)
+		}
+	}
+	return out
+}
+
+func tbAtNRGBA(src image.Image, b image.Rectangle, x, y int) color.NRGBA {
+	if x < b.Min.X {
+		x = b.Min.X
+	} else if x >= b.Max.X {
+		x = b.Max.X - 1
+	}
+	if y < b.Min.Y {
+		y = b.Min.Y
+	} else if y >= b.Max.Y {
+		y = b.Max.Y - 1
+	}
+	return color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA)
+}
+
+func tbScaleIcon(src image.Image, px int) *image.NRGBA {
+	b := src.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw <= 0 || sh <= 0 || px <= 0 {
+		return nil
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, px, px))
+	for y := 0; y < px; y++ {
+		fy := (float64(y)+0.5)*float64(sh)/float64(px) - 0.5
+		y0 := int(math.Floor(fy))
+		ty := float32(fy - float64(y0))
+		if y0 < 0 {
+			y0, ty = 0, 0
+		} else if y0 >= sh-1 {
+			y0, ty = sh-1, 0
+		}
+		y1 := y0 + 1
+		if y1 >= sh {
+			y1 = sh - 1
+		}
+		for x := 0; x < px; x++ {
+			fx := (float64(x)+0.5)*float64(sw)/float64(px) - 0.5
+			x0 := int(math.Floor(fx))
+			tx := float32(fx - float64(x0))
+			if x0 < 0 {
+				x0, tx = 0, 0
+			} else if x0 >= sw-1 {
+				x0, tx = sw-1, 0
+			}
+			x1 := x0 + 1
+			if x1 >= sw {
+				x1 = sw - 1
+			}
+			c00 := tbAtNRGBA(src, b, b.Min.X+x0, b.Min.Y+y0)
+			c10 := tbAtNRGBA(src, b, b.Min.X+x1, b.Min.Y+y0)
+			c01 := tbAtNRGBA(src, b, b.Min.X+x0, b.Min.Y+y1)
+			c11 := tbAtNRGBA(src, b, b.Min.X+x1, b.Min.Y+y1)
+			// Interpolate in premultiplied alpha so transparent edges don't fringe.
+			mix := func(i int) float32 {
+				comp := [4]float32{}
+				for k, c := range []color.NRGBA{c00, c10, c01, c11} {
+					vals := [4]uint8{c.R, c.G, c.B, c.A}
+					if i == 3 {
+						comp[k] = float32(c.A)
+					} else {
+						comp[k] = float32(vals[i]) * float32(c.A) / 255
+					}
+				}
+				top := comp[0]*(1-tx) + comp[1]*tx
+				bot := comp[2]*(1-tx) + comp[3]*tx
+				return top*(1-ty) + bot*ty
+			}
+			a := mix(3)
+			if a <= 0 {
+				continue
+			}
+			i := y*out.Stride + x*4
+			for k := 0; k < 3; k++ {
+				v := mix(k) / (a / 255)
+				if v < 0 {
+					v = 0
+				} else if v > 255 {
+					v = 255
+				}
+				out.Pix[i+k] = uint8(v + 0.5)
+			}
+			out.Pix[i+3] = uint8(a + 0.5)
+		}
+	}
+	return out
+}
+
+func tbRoundIcon(img *image.NRGBA, frac float64) *image.NRGBA {
+	if img == nil || frac <= 0 {
+		return img
+	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	if w <= 0 || h <= 0 {
+		return img
+	}
+	radius := float64(minInt(w, h)) * frac
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			sdf := tbRoundRectSDF(float64(x)+0.5, float64(y)+0.5, 0, 0, float64(w), float64(h), radius)
+			cov := tbClampF01(float32(0.5 - sdf))
+			i := y*img.Stride + x*4 + 3
+			img.Pix[i] = uint8(float32(img.Pix[i])*cov + 0.5)
+		}
+	}
+	return img
+}
+
+func (c *tbCanvas) drawIcon(img *image.NRGBA, cx, cy float64, alpha float32) {
+	if img == nil || alpha <= 0 {
+		return
+	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	x0 := int(math.Round(cx - float64(w)/2))
+	y0 := int(math.Round(cy - float64(h)/2))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			i := y*img.Stride + x*4
+			a := float32(img.Pix[i+3]) / 255
+			if a <= 0 {
+				continue
+			}
+			c.blend(x0+x, y0+y, tbColor{img.Pix[i], img.Pix[i+1], img.Pix[i+2]}, a, alpha)
+		}
+	}
+}
+
+// --- curved hover-card tail ---
+
+func tbCubicSample(dst [][2]float64, p0, p1, p2, p3 [2]float64) [][2]float64 {
+	for i := 1; i <= 20; i++ {
+		t := float64(i) / 20
+		u := 1 - t
+		x := u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0]
+		y := u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1]
+		dst = append(dst, [2]float64{x, y})
+	}
+	return dst
+}
+
+// tbTailPolygon builds codenotch's curved wedge tail: 32.72 wide at the card
+// and 28.2 long to the tip, rotated up when dir is -1.
+func tbTailPolygon(cx, baseY, dir, scale float64) [][2]float64 {
+	if scale <= 0 {
+		return nil
+	}
+	to := func(x, y float64) [2]float64 {
+		return [2]float64{cx + (x-notchTailHalf)*scale, baseY + dir*y*scale}
+	}
+	half := notchTailHalf
+	poly := make([][2]float64, 0, 42)
+	poly = append(poly, to(0, 0))
+	poly = tbCubicSample(poly, to(0, 0), to(8.18, 0), to(12.43, 16.36), to(half, notchTailLen))
+	poly = tbCubicSample(poly, to(half, notchTailLen), to(20.29, 16.36), to(24.54, 0), to(2*half, 0))
+	return poly
+}
+
+func tbPointInPolygon(x, y float64, poly [][2]float64) bool {
+	inside := false
+	j := len(poly) - 1
+	for i := 0; i < len(poly); i++ {
+		xi, yi := poly[i][0], poly[i][1]
+		xj, yj := poly[j][0], poly[j][1]
+		if (yi > y) != (yj > y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi {
+			inside = !inside
+		}
+		j = i
+	}
+	return inside
+}
+
+func (c *tbCanvas) fillPolygon(poly [][2]float64, col tbColor, alpha float32) {
+	if len(poly) < 3 || alpha <= 0 {
+		return
+	}
+	minX, maxX := poly[0][0], poly[0][0]
+	minY, maxY := poly[0][1], poly[0][1]
+	for _, p := range poly[1:] {
+		if p[0] < minX {
+			minX = p[0]
+		}
+		if p[0] > maxX {
+			maxX = p[0]
+		}
+		if p[1] < minY {
+			minY = p[1]
+		}
+		if p[1] > maxY {
+			maxY = p[1]
+		}
+	}
+	x0 := int(math.Floor(minX))
+	x1 := int(math.Ceil(maxX))
+	y0 := int(math.Floor(minY))
+	y1 := int(math.Ceil(maxY))
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 >= c.w {
+		x1 = c.w - 1
+	}
+	if y1 >= c.h {
+		y1 = c.h - 1
+	}
+	const n = 3
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			hits := 0
+			for sy := 0; sy < n; sy++ {
+				py := float64(y) + (float64(sy)+0.5)/n
+				for sx := 0; sx < n; sx++ {
+					px := float64(x) + (float64(sx)+0.5)/n
+					if tbPointInPolygon(px, py, poly) {
+						hits++
+					}
+				}
+			}
+			if hits > 0 {
+				c.blend(x, y, col, float32(hits)/float32(n*n), alpha)
+			}
+		}
+	}
+}
+
+// --- taskbar hover card (codenotch's notch card) ---
+
+func tbLineH(size float64) float64 {
+	v := math.Round(size * 1.35)
+	if v < 10 {
+		v = 10
+	}
+	return v
+}
+
+type tbCardPalette struct {
+	bg, ink, ink2, ink3, inkDim, bar, cardLine tbColor
+	barA                                       float32
+}
+
+func tbCardPal(dark bool) tbCardPalette {
+	if dark {
+		return tbCardPalette{
+			bg:       tbColor{0x0a, 0x0a, 0x0a},
+			ink:      tbColor{0xff, 0xff, 0xff},
+			ink2:     tbColor{0xe8, 0xe8, 0xea},
+			ink3:     tbColor{0xc8, 0xc8, 0xc8},
+			inkDim:   tbColor{0x80, 0x80, 0x80},
+			bar:      tbColor{0x2d, 0x2d, 0x2d},
+			barA:     1,
+			cardLine: tbColor{0x24, 0x24, 0x24},
+		}
+	}
+	return tbCardPalette{
+		bg:       tbColor{0xff, 0xff, 0xff},
+		ink:      tbColor{0x1d, 0x1d, 0x1f},
+		ink2:     tbColor{0x1d, 0x1d, 0x1f},
+		ink3:     tbColor{0x3c, 0x3c, 0x43},
+		inkDim:   tbColor{0x6b, 0x6b, 0x6b},
+		bar:      tbColor{0, 0, 0},
+		barA:     0.15,
+		cardLine: tbColor{0xe4, 0xe4, 0xe8},
+	}
+}
+
+func tbCardHeaderRowH(cs float64) float64 {
+	return math.Max(16*cs, tbLineH(14*cs))
+}
+
+func tbCardRowHeight(row notchCardWindow, cs float64) float64 {
+	h := 10*cs + tbLineH(12*cs)
+	if row.HasBar {
+		h += 6*cs + 4*cs + 4*cs
+		if strings.TrimSpace(row.UsedText) != "" {
+			h += tbLineH(11 * cs)
+		}
+	} else if strings.TrimSpace(row.PctText) != "" {
+		h += 2*cs + tbLineH(11*cs)
+	}
+	return h
+}
+
+func tbCardRowsHeight(rows []notchCardWindow, cs float64) float64 {
+	total := 0.0
+	for i := 0; i < len(rows); {
+		grp := rows[i].Group
+		j := i + 1
+		for j < len(rows) && rows[j].Group == grp {
+			j++
+		}
+		if grp == "" {
+			for _, r := range rows[i:j] {
+				if r.Label == "" && r.PctText == "" {
+					continue
+				}
+				total += tbCardRowHeight(r, cs)
+			}
+		} else {
+			total += 12*cs + tbLineH(12*cs) + 6*cs + 2*cs + 8*cs
+			for _, r := range rows[i:j] {
+				total += tbCardRowHeight(r, cs)
+			}
+		}
+		i = j
+	}
+	return total
+}
+
+func tbCardContentHeight(cell notchCell, cs float64) float64 {
+	h := 2*notchCardPad*cs + tbCardHeaderRowH(cs) + 4*cs
+	if strings.TrimSpace(cell.Subtitle) != "" {
+		h += tbLineH(11*cs) + 10*cs
+	}
+	if strings.TrimSpace(cell.StaleText) != "" {
+		h += tbLineH(11*cs) + 10*cs
+	}
+	if strings.TrimSpace(cell.ErrorText) != "" {
+		h += tbLineH(11*cs) + 10*cs
+	}
+	for _, note := range cell.Notes {
+		if strings.TrimSpace(note) != "" {
+			h += 6*cs + tbLineH(12*cs)
+		}
+	}
+	h += tbCardRowsHeight(cell.Windows, cs)
+	return h
+}
+
+func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row notchCardWindow, x, y, innerW, cs float64, dark bool, te *tbTextEngine) float64 {
+	y += 10 * cs
+	lh := tbLineH(12 * cs)
+	label := strings.TrimSpace(row.Label)
+	reset := strings.TrimSpace(row.ResetText)
+	resetW := 0.0
+	if reset != "" {
+		resetW = float64(te.measure(reset, 11*cs, 400, "Segoe UI")) + 8*cs
+		if resetW > innerW/2 {
+			resetW = innerW / 2
+		}
+	}
+	if label != "" {
+		lw := innerW - resetW
+		if lw > 0 {
+			te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(lw)), int(math.Round(lh)), 12*cs, 600, "Segoe UI Semibold", 0, true, pal.ink2, 1)
+		}
+	}
+	if reset != "" {
+		te.draw(c, reset, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), 11*cs, 400, "Segoe UI", 2, true, pal.inkDim, 1)
+	}
+	y += lh
+	if row.HasBar {
+		y += 6 * cs
+		barH := 4 * cs
+		c.fillRoundRect(x, y, innerW, barH, 2*cs, pal.bar, pal.barA)
+		frac := row.Pct
+		if math.IsNaN(frac) || frac < 0 {
+			frac = 0
+		} else if frac > 1 {
+			frac = 1
+		}
+		if frac > 0 {
+			tone, _ := tbUsageTone(row.Used, snap, dark)
+			c.fillRoundRect(x, y, innerW*frac, barH, 2*cs, tone, 1)
+		}
+		y += barH + 4*cs
+		if used := strings.TrimSpace(row.UsedText); used != "" {
+			uh := tbLineH(11 * cs)
+			te.draw(c, used, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(uh)), 11*cs, 400, "Segoe UI", 0, true, pal.inkDim, 1)
+			y += uh
+		}
+	} else if txt := strings.TrimSpace(row.PctText); txt != "" {
+		y += 2 * cs
+		th := tbLineH(11 * cs)
+		te.draw(c, txt, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(th)), 11*cs, 400, "Segoe UI", 0, true, pal.inkDim, 1)
+		y += th
+	}
+	return y
+}
+
+// renderTaskbarCard draws the hovered cell's details card and its curved tail.
+func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64) *tbCanvas {
 	c := newTbCanvas(w, h)
 	snap := rt.snap
 	idx := rt.cardIdx
@@ -709,176 +1141,145 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int) *tbCanvas {
 	if cs <= 0 {
 		cs = 1
 	}
-	bg, titleCol, subCol, mutedCol, _, trackA := tbCardColors(dark)
-	radius := 14 * cs
-	c.fillRoundRect(0, 0, float64(w), float64(h), radius, bg, 1)
-	if snap.BorderW > 0 {
-		bcol, ba := tbCardBorder(snap, dark)
-		c.strokeRoundRect(0.5, 0.5, float64(w)-1, float64(h)-1, radius, math.Max(1, snap.BorderW*cs), bcol, ba)
+	if rt.icons == nil {
+		rt.icons = tbIconCache{}
 	}
-	pad := 16 * cs
-	innerW := float64(w) - 2*pad
-	x := pad
-	y := pad
-	alignLeft := int(x)
-	width := int(innerW)
+	tailLen := int(math.Round(notchTailLen * cs))
+	if tailLen < 1 {
+		tailLen = 1
+	}
+	if tailLen >= h {
+		tailLen = 0
+	}
+	cardH := h - tailLen
+	pal := tbCardPal(dark)
+	// The tail sits behind the card; the card's rounded edge covers its base.
+	if tailLen > 0 {
+		half := notchTailHalf * cs
+		lo := 16*cs + half
+		hi := float64(w) - 16*cs - half
+		tx := tailCX
+		if hi < lo {
+			tx = float64(w) / 2
+		} else if tx < lo {
+			tx = lo
+		} else if tx > hi {
+			tx = hi
+		}
+		if below {
+			c.fillPolygon(tbTailPolygon(tx, float64(tailLen), -1, cs), pal.bg, 1)
+		} else {
+			c.fillPolygon(tbTailPolygon(tx, float64(cardH), 1, cs), pal.bg, 1)
+		}
+	}
+	cardTop := 0.0
+	if below {
+		cardTop = float64(tailLen)
+	}
+	c.fillRoundRect(0, cardTop, float64(w), float64(cardH), notchCardRadius*cs, pal.bg, 1)
 	te := rt.text
 	if te == nil {
 		return c
 	}
-	drawLine := func(text string, size, weight float64, face string, col tbColor, alpha float32, align int) {
-		lineH := int(math.Round(size * 1.35))
-		if lineH < 10 {
-			lineH = 10
-		}
-		if text != "" {
-			te.draw(c, text, alignLeft, int(math.Round(y)), width, lineH, size, int(weight), face, align, true, col, alpha)
-		}
-		y += float64(lineH)
+	pad := notchCardPad * cs
+	x := pad
+	y := cardTop + pad
+	innerW := float64(w) - 2*pad
+	if innerW < 1 {
+		return c
 	}
-	// Header.
-	titleSize := 15 * cs
-	drawLine(strings.TrimSpace(cell.Title), titleSize, 600, "Segoe UI Semibold", titleCol, 1, 0)
-	if sub := strings.TrimSpace(cell.Subtitle); sub != "" {
-		y += 1 * cs
-		drawLine(sub, 12*cs, 400, "Segoe UI", subCol, 1, 0)
+	drawLine := func(text string, size, weight float64, face string, col tbColor, alpha float32, bottom float64) {
+		lh := tbLineH(size)
+		te.draw(c, text, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), size, int(weight), face, 0, true, col, alpha)
+		y += lh + bottom
 	}
-	if st := strings.TrimSpace(cell.StaleText); st != "" {
-		y += 2 * cs
-		drawLine(st, 11.5*cs, 400, "Segoe UI", tbColor{0xff, 0xb0, 0x20}, 0.95, 0)
-	}
-	if errText := strings.TrimSpace(cell.ErrorText); errText != "" {
-		y += 2 * cs
-		drawLine(errText, 11.5*cs, 400, "Segoe UI", tbColor{0xff, 0x5f, 0x52}, 0.95, 0)
-	}
-	// Quota windows.
-	rowGap := 11 * cs
-	for _, row := range cell.Windows {
-		if row.Label == "" && row.PctText == "" {
-			continue
-		}
-		y += rowGap
-		labelSize := 12 * cs
-		pctSize := 12 * cs
-		lineH := int(math.Round(17 * cs))
-		label := strings.TrimSpace(row.Label)
-		if label == "" {
-			label = cell.Title
-		}
-		pct := strings.TrimSpace(row.PctText)
-		if !row.HasBar && pct == "" {
-			pct = strings.TrimSpace(row.ValueText)
-		}
-		pctW := te.measure(pct, pctSize, 600, "Segoe UI Semibold")
-		pctW += 6
-		if pctW > width/2 {
-			pctW = width / 2
-		}
-		te.draw(c, label, int(math.Round(x)), int(math.Round(y)), width-pctW-6, lineH, labelSize, 400, "Segoe UI", 0, true, subCol, 1)
-		if pct != "" {
-			te.draw(c, pct, int(math.Round(x))+width-pctW, int(math.Round(y)), pctW, lineH, pctSize, 600, "Segoe UI Semibold", 2, true, titleCol, 1)
-		}
-		y += float64(lineH)
-		if row.HasBar {
-			y += 5 * cs
-			barH := 5 * cs
-			track := tbColor{255, 255, 255}
-			if !dark {
-				track = tbColor{0, 0, 0}
-			}
-			c.fillRoundRect(x, y, innerW, barH, barH/2, track, trackA)
-			fill := row.Pct
-			if math.IsNaN(fill) || fill < 0 {
-				fill = 0
-			} else if fill > 1 {
-				fill = 1
-			}
-			if fill > 0 {
-				tone, _ := tbUsageTone(row.Used, snap, dark)
-				fw := innerW * fill
-				if fw < barH {
-					fw = barH
-				}
-				if fw > innerW {
-					fw = innerW
-				}
-				c.fillRoundRect(x, y, fw, barH, barH/2, tone, 1)
-			}
-			y += barH + 5*cs
-			line2 := strings.TrimSpace(row.UsedText)
-			reset := strings.TrimSpace(row.ResetText)
-			if line2 != "" || reset != "" {
-				lh := int(math.Round(15 * cs))
-				mw := 0
-				if reset != "" {
-					mw = te.measure(reset, 11*cs, 400, "Segoe UI") + 8
-				}
-				if line2 != "" {
-					te.draw(c, line2, int(math.Round(x)), int(math.Round(y)), width-mw, lh, 11*cs, 400, "Segoe UI", 0, true, mutedCol, 1)
-				}
-				if reset != "" {
-					te.draw(c, reset, int(math.Round(x))+width-mw, int(math.Round(y)), mw, lh, 11*cs, 400, "Segoe UI", 2, true, mutedCol, 1)
-				}
-				y += float64(lh)
+	// Header: provider mark and title.
+	headH := tbCardHeaderRowH(cs)
+	iconSize := 16 * cs
+	titleX := x + iconSize + 8*cs
+	if img := tbIconImage(rt.icons, cell.Icon, int(math.Round(iconSize)), dark, pal.ink2); img != nil {
+		c.drawIcon(img, x+iconSize/2, y+headH/2, 1)
+	} else {
+		g := strings.TrimSpace(cell.Glyph)
+		if g == "" || g == "?" {
+			if l := taskbarGlyphLetter(cell.Provider); l != "?" {
+				g = l
 			}
 		}
+		if g == "" {
+			g = "?"
+		}
+		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), 16*cs*0.82, 700, "Segoe UI", 1, false, pal.ink2, 1)
+	}
+	if title := strings.TrimSpace(cell.Title); title != "" {
+		te.draw(c, title, int(math.Round(titleX)), int(math.Round(y)), int(math.Round(x+innerW-titleX)), int(math.Round(headH)), 14*cs, 700, "Segoe UI", 0, true, pal.ink, 1)
+	}
+	y += headH + 4*cs
+	if strings.TrimSpace(cell.Subtitle) != "" {
+		drawLine(cell.Subtitle, 11*cs, 400, "Segoe UI", pal.inkDim, 1, 10*cs)
+	}
+	if strings.TrimSpace(cell.StaleText) != "" {
+		drawLine(cell.StaleText, 11*cs, 400, "Segoe UI", pal.inkDim, 1, 10*cs)
+	}
+	if strings.TrimSpace(cell.ErrorText) != "" {
+		drawLine(cell.ErrorText, 11*cs, 400, "Segoe UI", tbColor{0xff, 0x3f, 0x00}, 1, 10*cs)
 	}
 	for _, note := range cell.Notes {
 		if strings.TrimSpace(note) == "" {
 			continue
 		}
-		y += 5 * cs
-		drawLine(note, 11*cs, 400, "Segoe UI", mutedCol, 1, 0)
+		y += 6 * cs
+		drawLine(note, 12*cs, 400, "Segoe UI", pal.ink3, 1, 0)
+	}
+	// Quota windows, wrapping grouped rows in a bordered box.
+	rows := cell.Windows
+	for i := 0; i < len(rows); {
+		grp := rows[i].Group
+		j := i + 1
+		for j < len(rows) && rows[j].Group == grp {
+			j++
+		}
+		if grp == "" {
+			for _, row := range rows[i:j] {
+				if row.Label == "" && row.PctText == "" {
+					continue
+				}
+				y = tbDrawCardRow(c, snap, pal, row, x, y, innerW, cs, dark, te)
+			}
+		} else {
+			y += 12 * cs
+			drawLine(notchGroupHeading(grp), 12*cs, 700, "Segoe UI", pal.ink2, 1, 0)
+			y += 6 * cs
+			boxTop := y
+			boxH := 2*cs + 8*cs
+			for _, row := range rows[i:j] {
+				boxH += tbCardRowHeight(row, cs)
+			}
+			c.strokeRoundRect(x, boxTop, innerW, boxH, 10*cs, cs, pal.cardLine, 1)
+			y = boxTop + cs
+			rowX := x + 11*cs
+			rowW := innerW - 22*cs
+			for _, row := range rows[i:j] {
+				y = tbDrawCardRow(c, snap, pal, row, rowX, y, rowW, cs, dark, te)
+			}
+			y += 8*cs + cs
+		}
+		i = j
 	}
 	return c
 }
 
-// taskbarCardSize computes the physical card dimensions for the hovered cell.
-func taskbarCardSize(snap taskbarSnapshot, cell notchCell, dpi float64, te *tbTextEngine) (int, int) {
+// taskbarCardSize computes the physical card dimensions for the hovered cell,
+// matching codenotch's 246-unit notch card.
+func taskbarCardSize(snap taskbarSnapshot, cell notchCell, dpi float64) (int, int) {
+	_ = snap
 	cs := dpi * snap.Scale
 	if cs <= 0 {
 		cs = 1
 	}
-	w := int(math.Round(300 * cs))
-	if w < 240 {
-		w = 240
-	}
-	h := 2 * 16 * cs
-	lineH := func(size float64) float64 {
-		v := math.Round(size * 1.35)
-		if v < 10 {
-			v = 10
-		}
-		return v
-	}
-	h += lineH(15 * cs)
-	if strings.TrimSpace(cell.Subtitle) != "" {
-		h += 1*cs + lineH(12*cs)
-	}
-	if strings.TrimSpace(cell.StaleText) != "" {
-		h += 2*cs + lineH(11.5*cs)
-	}
-	if strings.TrimSpace(cell.ErrorText) != "" {
-		h += 2*cs + lineH(11.5*cs)
-	}
-	for _, row := range cell.Windows {
-		if row.Label == "" && row.PctText == "" {
-			continue
-		}
-		h += 11*cs + lineH(12*cs)
-		if row.HasBar {
-			h += 5*cs + 5*cs + 5*cs
-			if strings.TrimSpace(row.UsedText) != "" || strings.TrimSpace(row.ResetText) != "" {
-				h += lineH(11 * cs)
-			}
-		}
-	}
-	for _, note := range cell.Notes {
-		if strings.TrimSpace(note) != "" {
-			h += 5*cs + lineH(11*cs)
-		}
-	}
-	return w, int(math.Ceil(h))
+	w := int(math.Round(notchCardW * cs))
+	h := math.Ceil(tbCardContentHeight(cell, cs))
+	return w, int(h)
 }
 
 // timeNow is overridable in tests; production uses the wall clock.

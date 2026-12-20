@@ -691,10 +691,12 @@ type taskbarRuntime struct {
 	snap taskbarSnapshot
 	dark bool
 
-	hover      int
-	pressed    int
-	pulseIdx   int
-	pulseUntil time.Time
+	hover   int
+	pressed int
+
+	// refreshing holds each clicked cell's key until its pressed size ends.
+	refreshing map[string]time.Time
+	icons      tbIconCache
 
 	cardVisible bool
 	cardIdx     int
@@ -711,7 +713,6 @@ func (a *perchApp) startTaskbar() {
 		cardSurf:  newTbBitmapSurface(),
 		hover:     -1,
 		pressed:   -1,
-		pulseIdx:  -1,
 		cardIdx:   -1,
 	}
 	a.taskbar = rt
@@ -897,6 +898,7 @@ func (rt *taskbarRuntime) destroyWindows() {
 	rt.cardVisible = false
 	rt.hover = -1
 	rt.pressed = -1
+	rt.refreshing = nil
 }
 
 func (rt *taskbarRuntime) hideAll() {
@@ -991,7 +993,7 @@ func (rt *taskbarRuntime) showCard() {
 	if cs <= 0 {
 		cs = 1
 	}
-	w, h := taskbarCardSize(rt.snap, cell, rt.dpi, rt.text)
+	w, h := taskbarCardSize(rt.snap, cell, rt.dpi)
 	maxW := rt.monitor.width() - int(16*cs)
 	if maxW > 0 && w > maxW {
 		w = maxW
@@ -1004,6 +1006,23 @@ func (rt *taskbarRuntime) showCard() {
 		rt.hideCard()
 		return
 	}
+	gap := int(math.Round(notchTailGap * cs))
+	if gap < 1 {
+		gap = 1
+	}
+	tailLen := int(math.Round(notchTailLen * cs))
+	if tailLen < 1 {
+		tailLen = 1
+	}
+	totalH := h + tailLen
+	if maxH > 0 && totalH > maxH {
+		totalH = maxH
+		h = totalH - tailLen
+	}
+	if h < 1 {
+		rt.hideCard()
+		return
+	}
 	slots := rt.slots()
 	aim := float64(rt.stripScreen.Left) + float64(rt.stripW)/2
 	for i := range slots {
@@ -1013,8 +1032,12 @@ func (rt *taskbarRuntime) showCard() {
 		}
 	}
 	x := int(math.Round(aim - float64(w)/2))
-	minX := rt.monitor.Left + int(8*cs)
-	maxX := rt.monitor.Right - int(8*cs) - w
+	margin := int(math.Round(8 * cs))
+	if margin < 1 {
+		margin = 1
+	}
+	minX := rt.monitor.Left + margin
+	maxX := rt.monitor.Right - margin - w
 	if maxX < minX {
 		maxX = minX
 	}
@@ -1023,26 +1046,31 @@ func (rt *taskbarRuntime) showCard() {
 	} else if x > maxX {
 		x = maxX
 	}
-	y := rt.stripScreen.Top - h - int(10*cs)
-	if y < rt.monitor.Top+int(8*cs) {
-		y = rt.stripScreen.Bottom + int(10*cs)
+	below := false
+	y := rt.stripScreen.Top - totalH - gap
+	if y < rt.monitor.Top+gap {
+		below = true
+		y = rt.stripScreen.Bottom + gap
 	}
-	if y+h > rt.monitor.Bottom-int(8*cs) {
-		y = rt.monitor.Top + int(8*cs)
+	if y+totalH > rt.monitor.Bottom-gap {
+		y = rt.monitor.Bottom - gap - totalH
+		if y < rt.monitor.Top+gap {
+			y = rt.monitor.Top + gap
+		}
 	}
 	if y < 0 {
 		y = 0
 	}
-	if !rt.cardSurf.ensure(w, h) {
+	if !rt.cardSurf.ensure(w, totalH) {
 		rt.hideCard()
 		return
 	}
-	c := renderTaskbarCard(rt, w, h)
+	c := renderTaskbarCard(rt, w, totalH, below, aim-float64(x))
 	c.writeTo(rt.cardSurf)
 	tbWithParentDPI(rt.stripParent, func() {
-		if tbUpdateLayered(rt.cardHwnd, rt.cardSurf, w, h) {
+		if tbUpdateLayered(rt.cardHwnd, rt.cardSurf, w, totalH) {
 			tbProcSetWindowPos.Call(rt.cardHwnd, tbHWNDTopmost,
-				uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(h),
+				uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(totalH),
 				tbSWPNoActivate|tbSWPShowWindow)
 		}
 	})
@@ -1050,14 +1078,28 @@ func (rt *taskbarRuntime) showCard() {
 }
 
 func (rt *taskbarRuntime) tick() {
-	if rt.stopped.Load() || !rt.visible {
+	if rt.stopped.Load() || !rt.visible || len(rt.refreshing) == 0 {
 		return
 	}
-	if rt.pulseIdx >= 0 && !rt.pulseUntil.IsZero() && timeNow().After(rt.pulseUntil) {
-		rt.pulseIdx = -1
-		rt.pulseUntil = time.Time{}
+	now := timeNow()
+	changed := false
+	for k, until := range rt.refreshing {
+		if !now.Before(until) {
+			delete(rt.refreshing, k)
+			changed = true
+		}
+	}
+	if changed {
 		rt.renderStrip()
 	}
+}
+
+func (rt *taskbarRuntime) isRefreshing(key string, now time.Time) bool {
+	if rt.refreshing == nil || key == "" {
+		return false
+	}
+	until, ok := rt.refreshing[key]
+	return ok && now.Before(until)
 }
 
 func tbMouseXY(lp uintptr) (int, int) {
@@ -1116,10 +1158,12 @@ func (rt *taskbarRuntime) onMouseUp(x, y int) {
 	idx := rt.pressed
 	rt.pressed = -1
 	if idx >= 0 && idx < len(rt.snap.Cells) {
-		rt.pulseIdx = idx
-		rt.pulseUntil = timeNow().Add(380 * time.Millisecond)
 		cell := rt.snap.Cells[idx]
-		if cell.Key != "__empty" && strings.TrimSpace(cell.Provider) != "" {
+		if cell.Key != "" && cell.Key != "__empty" && strings.TrimSpace(cell.Provider) != "" {
+			if rt.refreshing == nil {
+				rt.refreshing = map[string]time.Time{}
+			}
+			rt.refreshing[cell.Key] = timeNow().Add(time.Second)
 			go rt.app.refreshProvider(cell.Provider)
 		}
 	}
