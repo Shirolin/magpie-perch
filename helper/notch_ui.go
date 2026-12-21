@@ -220,7 +220,7 @@ func notchEdgeStroke(p *ui.Painter, path *ui.Path, col s.Color, round bool, alph
 	p.StrokePath(path, width, col)
 }
 
-func renderNotchView(sig *ui.Signal[NotchSnapshot], cb notchCallbacks) {
+func renderNotchView(rt *notchRuntime, cb notchCallbacks) {
 	ctx := ui.Current()
 	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
 	root := ui.ZStack().Style(
@@ -231,18 +231,18 @@ func renderNotchView(sig *ui.Signal[NotchSnapshot], cb notchCallbacks) {
 	}
 	root.Children(func() {
 		ui.Dynamic(func() {
-			renderNotchContent(sig.Get())
+			renderNotchContent(rt, rt.sig.Get())
 		})
 	})
 }
 
-func renderNotchContent(snap NotchSnapshot) {
+func renderNotchContent(rt *notchRuntime, snap NotchSnapshot) {
 	scale := snap.Scale
 	if scale <= 0 {
 		scale = 1
 	}
 	if scale == 1 {
-		renderNotchContentBase(snap)
+		renderNotchContentBase(rt, snap)
 		return
 	}
 	W, H := float32(snap.Width), float32(snap.Height)
@@ -251,11 +251,34 @@ func renderNotchContent(snap NotchSnapshot) {
 		s.Width(s.Px(W)), s.Height(s.Px(H)),
 		s.Scale(scale), s.Origin(0, 0),
 	).Children(func() {
-		renderNotchContentBase(snap)
+		renderNotchContentBase(rt, snap)
 	})
 }
 
-func renderNotchContentBase(snap NotchSnapshot) {
+// liveNotchSnap returns the most recent snapshot for Draw callbacks; animation
+// frames repaint with it without rebuilding the view tree.
+func (rt *notchRuntime) liveNotchSnap(fallback NotchSnapshot) NotchSnapshot {
+	if rt != nil && rt.hasSnap {
+		return rt.lastSnap
+	}
+	return fallback
+}
+
+// liveCellScale reads a cell's current hover/press spring for style bindings.
+func (rt *notchRuntime) liveCellScale(i int) float32 {
+	if rt == nil {
+		return 1
+	}
+	if rt.animSig != nil {
+		rt.animSig.Get()
+	}
+	if i >= 0 && i < len(rt.cellScale) && rt.cellScale[i] > 0.2 {
+		return rt.cellScale[i]
+	}
+	return 1
+}
+
+func renderNotchContentBase(rt *notchRuntime, snap NotchSnapshot) {
 	W, H := float32(snap.Width), float32(snap.Height)
 	pal := notchPaletteFor(snap)
 
@@ -264,7 +287,8 @@ func renderNotchContentBase(snap NotchSnapshot) {
 		s.Position(s.Absolute), s.Left(s.Px(0)), s.Top(s.Px(0)),
 		s.Width(s.Px(W)), s.Height(s.Px(H)),
 	).Draw(func(p *ui.Painter, r ui.Rect) {
-		drawNotchChrome(p, snap, pal)
+		live := rt.liveNotchSnap(snap)
+		drawNotchChrome(p, live, notchPaletteFor(live))
 	})
 
 	foldT := clamp01f(snap.FoldT)
@@ -363,21 +387,12 @@ func renderNotchContentBase(snap NotchSnapshot) {
 				pctAlong += notchPctShift * cellF
 			}
 			px, py := notchLocal(snap.Edge, snap.Width, snap.Height, pctD, pctAlong)
-			scale := cellF
-			if i < len(snap.CellScale) {
-				if cs := snap.CellScale[i]; cs > 0.2 {
-					scale *= cs
-				}
-			}
-			if snap.PulseRing == i {
-				scale *= notchPressPulseScale(snap.PulseT)
-			}
-			drawNotchCell(cell, rx, ry, px, py, scale, alpha, pal, snap.WeeklyRing, snap.WeeklyDash)
+			drawNotchCell(rt, i, cell, rx, ry, px, py, cellF, alpha, pal, snap.WeeklyRing, snap.WeeklyDash)
 		}
 
 		// Hover card.
 		if snap.CardVisible && snap.Hover >= 0 && foldT > 0.9 {
-			drawNotchCard(snap, pal)
+			drawNotchCard(rt, snap, pal)
 		}
 	}
 	if snap.Alert != nil {
@@ -460,7 +475,7 @@ func notchDashedArcPath(cx, cy, radius, dashOn, dashOff float32, frac float64) *
 	return path
 }
 
-func drawNotchCell(cell notchCell, rx, ry, px, py, scale, alpha float32, pal notchPalette, weeklyRing string, weeklyDashed bool) {
+func drawNotchCell(rt *notchRuntime, index int, cell notchCell, rx, ry, px, py, scale, alpha float32, pal notchPalette, weeklyRing string, weeklyDashed bool) {
 	staleDim := float32(1)
 	if cell.Stale {
 		staleDim = 0.55
@@ -477,11 +492,20 @@ func drawNotchCell(cell notchCell, rx, ry, px, py, scale, alpha float32, pal not
 		s.Position(s.Absolute), s.Left(s.Px(rx-boxSize/2)), s.Top(s.Px(ry-boxSize/2)),
 		s.Width(s.Px(boxSize)), s.Height(s.Px(boxSize)),
 		s.Align(s.Center), s.Justify(s.Center), s.Opacity(alpha),
+		s.Dynamic(func() s.Attr { return s.Scale(rt.liveCellScale(index)) }),
 	).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
+			now := p.Now()
 			kk := float32(notchRing) * scale / 56
 			if kk <= 0 {
 				return
+			}
+			// Press squeeze (codenotch pressIn) plays on the ring from the frame
+			// clock, so it never rebuilds the view while the refresh turn runs.
+			if !cell.RefreshAt.IsZero() {
+				if elapsed := now.Sub(cell.RefreshAt); elapsed >= 0 && elapsed < notchPressPulseDur {
+					kk *= notchPressPulseScale(float32(elapsed) / float32(notchPressPulseDur))
+				}
 			}
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
 			stroke := 5 * kk
@@ -502,10 +526,18 @@ func drawNotchCell(cell notchCell, rx, ry, px, py, scale, alpha float32, pal not
 			}
 			if cell.HasReading && cell.Pct > 0 {
 				// Refreshing turns the reading arc itself one full turn (codenotch turnReading).
-				if cell.Refreshing || cell.RefreshT > 0.001 {
-					phase := cubicBezierEase(cell.RefreshT, 0.32, 0, 0.14, 1)
+				// The turn is drawn from the frame clock and repaints only this drawing,
+				// so it stays smooth without rebuilding the view from the poll ticker.
+				if !cell.RefreshAt.IsZero() && now.Sub(cell.RefreshAt) < notchTurnDur {
+					elapsed := now.Sub(cell.RefreshAt)
+					if elapsed < 0 {
+						elapsed = 0
+					}
+					t := float32(elapsed) / float32(notchTurnDur)
+					phase := cubicBezierEase(t, 0.32, 0, 0.14, 1)
 					path := notchTurningArcPath(cx, cy, rad, float32(fill), phase)
 					p.StrokePath(path.Cap(ui.RoundCap), stroke, cell.Tone.Alpha(staleDim))
+					p.AnimationFrame()
 				} else if path := buildClockwiseArcRangePath(cx, cy, rad, 0, fill, true); path != nil {
 					p.StrokePath(path.Cap(ui.RoundCap), stroke, cell.Tone.Alpha(staleDim))
 				}
@@ -565,6 +597,7 @@ func drawNotchCell(cell notchCell, rx, ry, px, py, scale, alpha float32, pal not
 		s.Position(s.Absolute), s.Left(s.Px(px-32)), s.Top(s.Px(py-9*scale)),
 		s.Width(s.Px(64)), s.Height(s.Px(18*scale)),
 		s.Align(s.Center), s.Justify(s.Center), s.Opacity(alpha*staleDim),
+		s.Dynamic(func() s.Attr { return s.Scale(rt.liveCellScale(index)) }),
 	).Children(func() {
 		ui.Text(cell.PctText).Style(
 			s.FontSize(15*scale), s.FontWeight(s.Semibold), s.FontFeatures("tnum"),
@@ -585,14 +618,28 @@ func notchGroupHeading(pool string) string {
 	return string(r)
 }
 
-func drawNotchCard(snap NotchSnapshot, pal notchPalette) {
-	rect := notchCardRect(snap)
+func drawNotchCard(rt *notchRuntime, snap NotchSnapshot, pal notchPalette) {
+	// Lay the card out at its target ring; the animated glide is a paint-time
+	// translate driven by rt.animSig so sliding the card never rebuilds its rows.
+	targetTop, targetSize := notchStaticCardGeom(snap)
+	rect := notchCardRectFor(snap, targetTop, targetSize)
 	card := snap.Card
 	ui.Column().Style(
 		s.Position(s.Absolute), s.Left(s.Px(float32(rect.X))), s.Top(s.Px(float32(rect.Y))),
 		s.Width(s.Px(float32(rect.Width))), s.Height(s.Px(float32(rect.Height))),
 		s.Padding(notchCardPad),
 		s.Background(pal.card), s.Radius(notchCardRadius),
+		s.Dynamic(func() s.Attr {
+			if rt == nil {
+				return s.Translate(0, 0)
+			}
+			if rt.animSig != nil {
+				rt.animSig.Get()
+			}
+			live := rt.liveNotchSnap(snap)
+			cur := notchCardRect(live)
+			return s.Translate(float32(cur.X-rect.X), float32(cur.Y-rect.Y))
+		}),
 	).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 4, 0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -1161,7 +1208,7 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	}
 	resetOn := !EffectiveNotchResetAlertsOff(a.cfg, a.winState)
 	resetSound := !EffectiveNotchResetSoundOff(a.cfg, a.winState)
-	scale := EffectiveNotchScale(a.cfg, a.winState)
+	currentScale := EffectiveNotchScale(a.cfg, a.winState)
 	borderW := EffectiveNotchBorderWidth(a.cfg, a.winState)
 	borderOpacity := EffectiveNotchBorderOpacity(a.cfg, a.winState)
 	borderColor := EffectiveNotchBorderColor(a.cfg, a.winState)
@@ -1275,18 +1322,11 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	})
 
 	menu.Submenu(tr(lang, "尺寸", "Size"), func(sm *ui.Menu) {
-		for _, it := range []struct {
-			scale float64
-			zh    string
-			en    string
-		}{
-			{0.8, "小", "Small"},
-			{1, "中", "Medium"},
-			{1.25, "大", "Large"},
-		} {
-			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(math.Abs(scale-item.scale) < 0.01).OnClick(func() {
-				a.setNotchScale(item.scale)
+		for _, scale := range []float64{0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25} {
+			item := scale
+			label := fmt.Sprintf("%d%%", int(math.Round(item*100)))
+			sm.Item(label).Checked(math.Abs(currentScale-item) < 0.005).OnClick(func() {
+				a.setNotchScale(item)
 			})
 		}
 	})

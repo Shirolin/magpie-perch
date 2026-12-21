@@ -11,6 +11,7 @@ import (
 	_ "image/png"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	s "github.com/egoist/mygo/style"
@@ -111,10 +112,13 @@ type providerIconAsset struct {
 type ProviderIconSet struct {
 	mode   string
 	assets map[string]*providerIconAsset
+	id     uint64
 }
 
+var providerIconSetSeq atomic.Uint64
+
 func newProviderIconSet(mode string, logos map[string]ProviderLogo) *ProviderIconSet {
-	set := &ProviderIconSet{mode: normalizeIconMode(mode), assets: map[string]*providerIconAsset{}}
+	set := &ProviderIconSet{mode: normalizeIconMode(mode), assets: map[string]*providerIconAsset{}, id: providerIconSetSeq.Add(1)}
 	if set.mode != "logo" {
 		return set
 	}

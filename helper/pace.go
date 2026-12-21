@@ -38,11 +38,15 @@ type WindowPace struct {
 // Prefers explicit Period or (ResetsAt - StartsAt) when Magpie provides them,
 // then falls back to name-based span detection with resetsAt sanity checks.
 func InferWindowSpan(w QuotaWindow, now time.Time) time.Duration {
+	return inferWindowSpan(w, now, ParseRFC3339)
+}
+
+func inferWindowSpan(w QuotaWindow, now time.Time, parse func(string) (time.Time, bool)) time.Duration {
 	if w.Period > 0 {
 		return time.Duration(w.Period) * time.Second
 	}
-	if st, ok1 := ParseRFC3339(w.StartsAt); ok1 {
-		if rt, ok2 := ParseRFC3339(w.ResetsAt); ok2 && rt.After(st) {
+	if st, ok1 := parse(w.StartsAt); ok1 {
+		if rt, ok2 := parse(w.ResetsAt); ok2 && rt.After(st) {
 			return rt.Sub(st)
 		}
 	}
@@ -67,7 +71,7 @@ func InferWindowSpan(w QuotaWindow, now time.Time) time.Duration {
 		return 0
 	}
 
-	if resetsAt, ok := ParseRFC3339(w.ResetsAt); ok {
+	if resetsAt, ok := parse(w.ResetsAt); ok {
 		rem := resetsAt.Sub(now)
 		if rem <= 0 {
 			return 0
@@ -86,6 +90,10 @@ func InferWindowSpan(w QuotaWindow, now time.Time) time.Duration {
 // ComputePace computes burn pace relative to the window's reset timeline.
 // Guards against noise right after reset (<1% elapsed or <1m) and non-percentage windows.
 func ComputePace(w QuotaWindow, now time.Time, warnPct int) WindowPace {
+	return computePace(w, now, warnPct, ParseRFC3339)
+}
+
+func computePace(w QuotaWindow, now time.Time, warnPct int, parse func(string) (time.Time, bool)) WindowPace {
 	if warnPct <= 0 {
 		warnPct = 80
 	}
@@ -97,7 +105,7 @@ func ComputePace(w QuotaWindow, now time.Time, warnPct int) WindowPace {
 	if used >= 100 && !w.Credits {
 		return WindowPace{Zone: PaceDepleted}
 	}
-	resetsAt, ok := ParseRFC3339(w.ResetsAt)
+	resetsAt, ok := parse(w.ResetsAt)
 	if !ok {
 		return WindowPace{}
 	}
@@ -105,7 +113,7 @@ func ComputePace(w QuotaWindow, now time.Time, warnPct int) WindowPace {
 	if remTime <= 0 {
 		return WindowPace{}
 	}
-	span := InferWindowSpan(w, now)
+	span := inferWindowSpan(w, now, parse)
 	if span <= 0 {
 		return WindowPace{}
 	}

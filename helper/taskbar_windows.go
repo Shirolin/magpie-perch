@@ -713,6 +713,8 @@ type taskbarRuntime struct {
 
 	stripSurf *tbBitmapSurface
 	cardSurf  *tbBitmapSurface
+	stripCanv *tbCanvas
+	cardCanv  *tbCanvas
 
 	stripHwnd       uintptr
 	cardHwnd        uintptr
@@ -753,6 +755,9 @@ type taskbarRuntime struct {
 
 	cardX, cardY, cardW, cardH int
 	glideEpoch                 uint64
+
+	layoutKey   string
+	layoutSlots []taskbarSlot
 
 	watchStatus atomic.Int32
 }
@@ -1020,7 +1025,23 @@ func (rt *taskbarRuntime) slots() []taskbarSlot {
 	if rt.stripW <= 0 || rt.stripH <= 0 || len(rt.snap.Cells) == 0 {
 		return nil
 	}
-	return taskbarLayout(rt.snap.Cells, float64(rt.stripW), float64(rt.stripH), rt.dpi, rt.snap.Scale, rt.snap.WeeklyRing)
+	var b strings.Builder
+	b.Grow(32 + len(rt.snap.Cells)*8)
+	fmt.Fprintf(&b, "%d,%d,%.3f,%.3f,%s|", rt.stripW, rt.stripH, rt.dpi, rt.snap.Scale, rt.snap.WeeklyRing)
+	for _, c := range rt.snap.Cells {
+		b.WriteString(c.PctText)
+		if c.HasSecond {
+			b.WriteByte('+')
+		}
+		b.WriteByte(';')
+	}
+	key := b.String()
+	if key == rt.layoutKey && rt.layoutSlots != nil {
+		return rt.layoutSlots
+	}
+	slots := taskbarLayout(rt.snap.Cells, float64(rt.stripW), float64(rt.stripH), rt.dpi, rt.snap.Scale, rt.snap.WeeklyRing)
+	rt.layoutKey, rt.layoutSlots = key, slots
+	return slots
 }
 
 func (rt *taskbarRuntime) renderStrip() {
@@ -1030,8 +1051,12 @@ func (rt *taskbarRuntime) renderStrip() {
 	if !rt.stripSurf.ensure(rt.stripW, rt.stripH) {
 		return
 	}
-	c := renderTaskbarStrip(rt, rt.stripW, rt.stripH)
-	c.writeTo(rt.stripSurf)
+	if rt.stripCanv == nil {
+		rt.stripCanv = newTbCanvas(rt.stripW, rt.stripH)
+	}
+	rt.stripCanv.reset(rt.stripW, rt.stripH)
+	drawTaskbarStrip(rt, rt.stripW, rt.stripH, rt.stripCanv)
+	rt.stripCanv.writeTo(rt.stripSurf)
 	if tbUpdateLayered(rt.stripHwnd, rt.stripSurf, rt.stripW, rt.stripH) {
 		// SetWindowPos(HWND_TOP) keeps the child above the XAML content bridge.
 		tbProcSetWindowPos.Call(rt.stripHwnd, tbHWNDTop,
@@ -1165,8 +1190,12 @@ func (rt *taskbarRuntime) showCard() {
 		rt.cardMaxScroll = 0
 	}
 	rt.cardScroll = clampInt(rt.cardScroll, 0, rt.cardMaxScroll)
-	c := renderTaskbarCard(rt, w, totalH, below, aim-float64(x))
-	c.writeTo(rt.cardSurf)
+	if rt.cardCanv == nil {
+		rt.cardCanv = newTbCanvas(w, totalH)
+	}
+	rt.cardCanv.reset(w, totalH)
+	drawTaskbarCard(rt, w, totalH, below, aim-float64(x), rt.cardCanv)
+	rt.cardCanv.writeTo(rt.cardSurf)
 	wasVisible := rt.cardVisible
 	fromX := rt.cardX
 	rt.cardX, rt.cardY, rt.cardW, rt.cardH = x, y, w, totalH
@@ -1651,6 +1680,9 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		sentAt       time.Time
 		procCache    tbProcCache
 		lastReason   int32
+		snapCache    taskbarSnapshot
+		snapRev      uint64
+		hasSnapCache bool
 	)
 	setStatus := func(code int32) {
 		if rt.watchStatus.Swap(code) != code {
@@ -1665,6 +1697,7 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		lastWanted = 0
 		cachedPos = taskbarRect{}
 		nextRead = time.Time{}
+		hasSnapCache = false
 	}
 
 	for {
@@ -1747,7 +1780,17 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 			if dpi < 1 {
 				dpi = 1
 			}
-			snap := rt.app.buildTaskbarSnapshot()
+			// Rebuilding cells every 100ms is unnecessary while state is stable;
+			// stateRev bumps on data/config/window-state changes.
+			rt.app.mu.Lock()
+			rev := rt.app.stateRev
+			rt.app.mu.Unlock()
+			if !hasSnapCache || rev != snapRev {
+				snapCache = rt.app.buildTaskbarSnapshot()
+				snapRev = rev
+				hasSnapCache = true
+			}
+			snap := snapCache
 			wanted := int(math.Ceil(taskbarContentWidth(snap.Cells, float64(height), dpi, snap.Scale, snap.WeeklyRing)))
 			if wanted <= 0 {
 				wanted = int(math.Round(taskbarFallbackWidth * dpi))

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ type NotchSnapshot struct {
 	BehindDark  bool      // sampled backdrop is dark (rest pill turns light)
 	AA          string    // border anti-aliasing tier
 	Accent      string    // Magpie accent "#rrggbb", "" for default
-	Scale       float32   // notch size factor (Small .8, Medium 1, Large 1.25)
+	Scale       float32   // notch size factor (0.5..1.25 in 0.05 steps)
 	BorderW     float32   // notch outline width in logical DIPs (0..3)
 	BorderColor string    // #rrggbb outline colour
 	BorderAlpha float32   // 0..1 outline opacity
@@ -103,8 +104,6 @@ type NotchSnapshot struct {
 	GripSep     float32   // animated 0..1 dots divided out of the pill
 	Hover       int
 	PressedRing int // ring held down (scale feedback), -1 for none
-	PulseRing   int // ring playing the click press pulse, -1 for none
-	PulseT      float32
 	Alert       *notchResetAlert
 	AlertT      float32
 	Cells       []notchCell
@@ -146,11 +145,10 @@ type notchCell struct {
 	SecondPct  float64 // secondary window drawn as the thinner inner ring
 	SecondBand int
 	HasSecond  bool
-	Refreshing bool
-	Used       float64 // used fraction 0..1 of the headline window
-	SecondUsed float64 // used fraction 0..1 of the secondary (weekly) window
-	RefreshT   float32 // 0..1 progress of the refresh turn
-	Exhausted  bool    // used >= 100%, dims the glyph like codenotch
+	RefreshAt  time.Time // start of the refresh turn; the Draw callback animates from it
+	Used       float64   // used fraction 0..1 of the headline window
+	SecondUsed float64   // used fraction 0..1 of the secondary (weekly) window
+	Exhausted  bool      // used >= 100%, dims the glyph like codenotch
 	HasPace    bool
 	PaceTick   float32 // pace mark position in the meter's 0..1 direction
 	PaceUsed   bool    // meter is showing used (vs remaining)
@@ -250,16 +248,14 @@ type notchRuntime struct {
 
 	FullScreen bool // a foreground app currently covers a whole monitor
 
-	behindAt        time.Time
-	BehindKnown     bool
-	BehindDark      bool
-	cellScale       []float32 // per-cell hover spring, parallel to the current cells
-	cellScaleVel    []float64
-	cellScaleAt     time.Time
-	cellScaleOn     bool
-	pressPulseKey   string
-	pressPulseStart time.Time
-	Reduced         bool
+	behindAt     time.Time
+	BehindKnown  bool
+	BehindDark   bool
+	cellScale    []float32 // per-cell hover spring, parallel to the current cells
+	cellScaleVel []float64
+	cellScaleAt  time.Time
+	cellScaleOn  bool
+	Reduced      bool
 
 	ResetAlert   *notchResetAlert
 	resetAlertAt time.Time
@@ -267,6 +263,17 @@ type notchRuntime struct {
 	lastBounds   mygo.Rectangle
 	hasLastBnds  bool
 	lastInputKey string
+	lastSnap     NotchSnapshot // last painted snapshot, reused by idle poll ticks
+	hasSnap      bool
+	viewHash     uint64
+	viewValid    bool
+	animSeq      uint64
+	animSig      *ui.Signal[uint64]
+
+	baseValid bool
+	baseRev   uint64
+	baseSec   int64
+	baseSnap  NotchSnapshot
 
 	// Animation state (main thread only). FoldT is the rendered open amount in
 	// 0..1; Folded stays the target the cursor state machine switches between.
@@ -444,6 +451,11 @@ func (rt *notchRuntime) advanceGrip(now time.Time) {
 
 // setFolded changes the fold target, optionally animating from the rendered FoldT.
 func (rt *notchRuntime) setFolded(folded bool, animate bool, now time.Time) {
+	if folded && !rt.Folded {
+		// The rest pill contrasts against the live backdrop, so sample it afresh
+		// on every fold instead of reusing a stale probe from minutes ago.
+		rt.behindAt = time.Time{}
+	}
 	if rt.Reduced {
 		animate = false
 	}
@@ -493,14 +505,16 @@ func (rt *notchRuntime) advanceFold(now time.Time) {
 }
 
 func (rt *notchRuntime) animating(now time.Time) bool {
-	if !rt.foldStart.IsZero() || !rt.cardStart.IsZero() || !rt.gripHoverLast.IsZero() || !rt.gripSqueezeStart.IsZero() || !rt.gripSepStart.IsZero() || rt.Landing || rt.cellScaleOn || !rt.pressPulseStart.IsZero() {
+	if !rt.foldStart.IsZero() || !rt.cardStart.IsZero() || !rt.gripHoverLast.IsZero() || !rt.gripSqueezeStart.IsZero() || !rt.gripSepStart.IsZero() || rt.Landing || rt.cellScaleOn {
 		return true
 	}
 	if rt.ResetAlert != nil && now.Sub(rt.resetAlertAt) < 180*time.Millisecond {
 		return true
 	}
 	rt.pruneRefreshing(now)
-	return len(rt.refreshing) > 0
+	// The refresh turn itself is animated by the ring's Draw callback
+	// (Painter.AnimationFrame), so it needs no view rebuilds here.
+	return false
 }
 
 // notchPressPulseScale is codenotch's pressIn: down fast to .84 by 21%, then
@@ -581,7 +595,7 @@ func (rt *notchRuntime) advanceCellScales(n, hover int, pressed []bool, now time
 	return out
 }
 
-const notchBehindPoll = 300 * time.Millisecond
+const notchBehindPoll = 500 * time.Millisecond
 
 // notchBackdropIsDark decides the rest pill's contrast direction from the
 // average luminance of the strip sampled beside it.
@@ -1140,18 +1154,15 @@ func formatNotchPct(v float64) string {
 
 // --- snapshot building ---
 
-func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
-	now := time.Now()
+func (a *perchApp) buildNotchBaseSnapshot(now time.Time) (base NotchSnapshot) {
 	a.mu.Lock()
-	m := a.snapshotModelLocked(now)
+	m := a.notchModelLocked(now)
 	slots := append([]string(nil), a.cfg.NotchSlots...)
 	edge := EffectiveNotchEdge(a.cfg, a.winState)
 	weeklyRing := normalizeNotchWeeklyRing(EffectiveNotchWeeklyRing(a.cfg, a.winState))
 	weeklyDash := EffectiveNotchWeeklyDashed(a.cfg, a.winState)
 	aa := EffectiveNotchAA(a.cfg, a.winState)
-	adaptiveOff := EffectiveNotchAdaptiveOff(a.cfg, a.winState)
 	toneSpec := resolveNotchToneSpec(EffectiveNotchColorTransition(a.cfg, a.winState), EffectiveNotchWatchPct(a.cfg, a.winState), EffectiveNotchCriticalPct(a.cfg, a.winState), a.cfg.WarnThresholdPct)
-	resetAlertsOff := EffectiveNotchResetAlertsOff(a.cfg, a.winState)
 	scale := EffectiveNotchScale(a.cfg, a.winState)
 	borderW := EffectiveNotchBorderWidth(a.cfg, a.winState)
 	borderColor := EffectiveNotchBorderColor(a.cfg, a.winState)
@@ -1178,7 +1189,7 @@ func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
 		}
 	}
 	w, h := NotchWindowSize(edge)
-	snap = NotchSnapshot{
+	return NotchSnapshot{
 		Edge:        edge,
 		Width:       w,
 		Height:      h,
@@ -1193,6 +1204,35 @@ func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
 		Cells:       cells,
 		Lang:        m.Lang,
 	}
+}
+
+func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
+	now := time.Now()
+	adaptiveOff := false
+	resetAlertsOff := false
+	rt := a.notch
+	if rt != nil {
+		a.mu.Lock()
+		rev := a.stateRev
+		adaptiveOff = EffectiveNotchAdaptiveOff(a.cfg, a.winState)
+		resetAlertsOff = EffectiveNotchResetAlertsOff(a.cfg, a.winState)
+		a.mu.Unlock()
+		sec := now.Unix()
+		if rt.baseValid && rt.baseRev == rev && rt.baseSec == sec {
+			snap = rt.baseSnap
+		} else {
+			snap = a.buildNotchBaseSnapshot(now)
+			rt.baseSnap, rt.baseRev, rt.baseSec, rt.baseValid = snap, rev, sec, true
+		}
+	} else {
+		snap = a.buildNotchBaseSnapshot(now)
+	}
+	if rt != nil && len(rt.refreshing) > 0 {
+		// Refresh turns stamp RefreshAt per snapshot; copy before mutating so
+		// the cached base cells and earlier snapshots stay untouched.
+		snap.Cells = append([]notchCell(nil), snap.Cells...)
+	}
+	cells := snap.Cells
 	// main-thread runtime state
 	if a.notch != nil {
 		rt := a.notch
@@ -1214,43 +1254,20 @@ func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
 		snap.GripSep = rt.GripSep
 		snap.Hover = rt.Hover
 		snap.PressedRing = -1
-		snap.PulseRing = -1
 		if rt.PressActive && !rt.PressMoved && rt.PressHover >= 0 && rt.PressHover < len(cells) {
 			snap.PressedRing = rt.PressHover
 		}
 		for i := range snap.Cells {
 			p := strings.ToLower(strings.TrimSpace(snap.Cells[i].Provider))
-			if prog, active := rt.refreshProgress(p, now); active {
-				snap.Cells[i].Refreshing = rt.isRefreshing(p, now)
-				snap.Cells[i].RefreshT = prog
+			if r := rt.activeRefresh(p, now); r != nil {
+				snap.Cells[i].RefreshAt = r.at
 			}
 		}
 		pressed := make([]bool, len(snap.Cells))
-		for i := range snap.Cells {
-			pressed[i] = snap.Cells[i].Refreshing
-		}
 		if snap.PressedRing >= 0 && snap.PressedRing < len(pressed) {
 			pressed[snap.PressedRing] = true
 		}
 		snap.CellScale = rt.advanceCellScales(len(snap.Cells), hoverTarget, pressed, now)
-		if !rt.pressPulseStart.IsZero() {
-			t := float32(now.Sub(rt.pressPulseStart)) / float32(notchPressPulseDur)
-			if t >= 1 || rt.Reduced {
-				rt.pressPulseStart = time.Time{}
-				rt.pressPulseKey = ""
-			} else {
-				if t < 0 {
-					t = 0
-				}
-				for i := range snap.Cells {
-					if snap.Cells[i].Key == rt.pressPulseKey {
-						snap.PulseRing = i
-						snap.PulseT = t
-						break
-					}
-				}
-			}
-		}
 		if rt.ResetAlert != nil {
 			if resetAlertsOff || rt.Reduced || now.After(rt.ResetAlert.Until) {
 				rt.ResetAlert = nil
@@ -1287,6 +1304,151 @@ func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
 		rt.advanceCard(&snap, now)
 	}
 	return snap
+}
+
+// notchViewHash keys the fields that require rebuilding the notch view tree.
+// Animation-only fields (grip springs, card glide, ring hover/press springs)
+// are intentionally left out: those frames repaint through rt.animSig instead.
+func notchViewHash(snap NotchSnapshot) uint64 {
+	const (
+		offset = 14695981039346656037
+		prime  = 1099511628211
+	)
+	h := uint64(offset)
+	writeU := func(v uint64) {
+		h ^= v
+		h *= prime
+	}
+	writeS := func(v string) {
+		writeU(uint64(len(v)))
+		for i := 0; i < len(v); i++ {
+			h ^= uint64(v[i])
+			h *= prime
+		}
+	}
+	writeF := func(v float32) { writeU(uint64(math.Float32bits(v))) }
+	writeB := func(v bool) {
+		if v {
+			writeU(1)
+		} else {
+			writeU(0)
+		}
+	}
+	writeIcon := func(icon *providerIconAsset) {
+		if icon == nil {
+			writeU(0)
+			return
+		}
+		writeU(1)
+		writeB(icon.mono)
+		writeB(icon.svg != nil)
+		writeB(icon.bitmap != nil)
+	}
+	writeWindows := func(rows []notchCardWindow) {
+		writeU(uint64(len(rows)))
+		for _, row := range rows {
+			writeS(row.Label)
+			writeS(row.Group)
+			writeS(row.PctText)
+			writeS(row.ResetText)
+			writeS(row.ValueText)
+			writeS(row.UsedText)
+			writeF(float32(row.Pct))
+			writeB(row.HasBar)
+		}
+	}
+	writeNotes := func(notes []string) {
+		writeU(uint64(len(notes)))
+		for _, note := range notes {
+			writeS(note)
+		}
+	}
+
+	writeS(snap.Edge)
+	writeU(uint64(snap.Width))
+	writeU(uint64(snap.Height))
+	writeB(snap.Folded)
+	if snap.FoldT > 0.001 && snap.FoldT < 0.999 {
+		writeF(snap.FoldT)
+	} else {
+		writeU(0)
+	}
+	writeB(snap.CardVisible)
+	writeB(snap.Dragging)
+	writeF(snap.DragStretch)
+	writeF(snap.DragShift)
+	writeF(snap.DragDir)
+	writeS(snap.WeeklyRing)
+	writeB(snap.WeeklyDash)
+	writeB(snap.BehindKnown)
+	writeB(snap.BehindDark)
+	writeS(snap.AA)
+	writeS(snap.Accent)
+	writeF(snap.Scale)
+	writeF(snap.BorderW)
+	writeS(snap.BorderColor)
+	writeF(snap.BorderAlpha)
+	writeU(uint64(int64(snap.Hover)))
+	writeS(snap.Lang)
+	if snap.Alert != nil {
+		writeU(1)
+		writeS(snap.Alert.Provider)
+		writeS(snap.Alert.Title)
+		writeS(snap.Alert.Subtitle)
+		writeS(snap.Alert.Status)
+		writeS(snap.Alert.Next)
+		writeIcon(snap.Alert.Icon)
+		writeS(snap.Alert.Glyph)
+		writeU(uint64(snap.Alert.Until.UnixNano()))
+		writeF(snap.AlertT)
+	} else {
+		writeU(0)
+	}
+	writeU(uint64(len(snap.Cells)))
+	for _, cell := range snap.Cells {
+		writeS(cell.Key)
+		writeS(cell.Provider)
+		writeS(cell.Title)
+		writeS(cell.PctText)
+		writeF(float32(cell.Pct))
+		writeU(uint64(int64(cell.Band)))
+		writeB(cell.Stale)
+		writeB(cell.HasReading)
+		writeF(float32(cell.SecondPct))
+		writeU(uint64(int64(cell.SecondBand)))
+		writeB(cell.HasSecond)
+		if cell.RefreshAt.IsZero() {
+			writeU(0)
+		} else {
+			writeU(uint64(cell.RefreshAt.UnixNano()))
+		}
+		writeF(float32(cell.Used))
+		writeF(float32(cell.SecondUsed))
+		writeB(cell.Exhausted)
+		writeB(cell.HasPace)
+		writeF(cell.PaceTick)
+		writeB(cell.PaceUsed)
+		writeS(string(cell.PaceZone))
+		writeB(cell.PaceDef)
+		writeIcon(cell.Icon)
+		writeS(cell.Glyph)
+		writeWindows(cell.Windows)
+		writeNotes(cell.Notes)
+		writeS(cell.Subtitle)
+		writeS(cell.StaleText)
+		writeS(cell.ErrorText)
+	}
+	card := snap.Card
+	writeS(card.Title)
+	writeS(card.Subtitle)
+	writeS(card.Stale)
+	writeS(card.Error)
+	writeS(card.Notice)
+	writeNotes(card.Notes)
+	writeIcon(card.Icon)
+	writeS(card.Glyph)
+	writeWindows(card.Windows)
+	return h
 }
 
 func notchIconFor(m RenderModel, provider, title string) (*providerIconAsset, string) {
@@ -1406,14 +1568,14 @@ func notchSmallPct(v float64) string {
 	if t > 99.9 {
 		return ">99.9"
 	}
-	return fmt.Sprintf("%.1f", t)
+	return strconv.FormatFloat(t, 'f', 1, 64)
 }
 
 func notchPctNum(usedPct float64) string {
 	if usedPct > 0 && usedPct < 1 {
 		return notchSmallPct(usedPct)
 	}
-	return fmt.Sprintf("%.0f", math.Round(usedPct))
+	return strconv.FormatFloat(math.Round(usedPct), 'f', 0, 64)
 }
 
 func notchLeftPctNum(usedPct float64) string {
@@ -1424,28 +1586,40 @@ func notchLeftPctNum(usedPct float64) string {
 		}
 		return notchSmallPct(l)
 	}
-	return fmt.Sprintf("%.0f", math.Max(0, 100-math.Round(usedPct)))
+	return strconv.FormatFloat(math.Max(0, 100-math.Round(usedPct)), 'f', 0, 64)
 }
 
 func notchUsedCopy(usedPct float64, showRemaining bool, pace WindowPace, showPace bool, lang string) string {
 	u, l := notchPctNum(usedPct), notchLeftPctNum(usedPct)
 	var txt string
 	if showRemaining {
-		txt = fmt.Sprintf(tr(lang, "剩余 %s%% · 已用 %s%%", "%s%% left · %s%% used"), l, u)
+		if lang == "en" {
+			txt = l + "% left · " + u + "% used"
+		} else {
+			txt = "剩余 " + l + "% · 已用 " + u + "%"
+		}
 	} else {
-		txt = fmt.Sprintf(tr(lang, "已用 %s%% · 剩余 %s%%", "%s%% used · %s%% left"), u, l)
+		if lang == "en" {
+			txt = u + "% used · " + l + "% left"
+		} else {
+			txt = "已用 " + u + "% · 剩余 " + l + "%"
+		}
 	}
 	if showPace && pace.HasPace {
 		points := -pace.DeltaPct // used% ahead of elapsed%
 		if points > 0 {
 			r := math.Round(points*10) / 10
-			d := fmt.Sprintf("%.1f", r)
+			d := strconv.FormatFloat(r, 'f', 1, 64)
 			if r < 0.1 {
 				d = "<0.1"
 			} else if math.Abs(r-math.Round(r)) < 1e-9 {
-				d = fmt.Sprintf("%.0f", r)
+				d = strconv.FormatFloat(r, 'f', 0, 64)
 			}
-			txt += " · " + fmt.Sprintf(tr(lang, "%s%% 透支", "%s%% deficit"), d)
+			if lang == "en" {
+				txt += " · " + d + "% deficit"
+			} else {
+				txt += " · " + d + "% 透支"
+			}
 		}
 	}
 	return txt
@@ -1457,8 +1631,39 @@ func notchDaysApart(from, to time.Time) int {
 	return int(math.Round(day(b).Sub(day(a)).Hours() / 24))
 }
 
+// notchTimeCache memoizes timestamp parsing within one notch snapshot build:
+// reset strings repeat across windows/accounts and across reset-countdown and
+// pace calculations.
+type notchTimeCache struct {
+	keys [16]string
+	vals [16]time.Time
+	n    int
+}
+
+func (c *notchTimeCache) parse(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	for i := 0; i < c.n; i++ {
+		if c.keys[i] == s {
+			return c.vals[i], true
+		}
+	}
+	t, ok := ParseRFC3339(s)
+	if ok && c.n < len(c.keys) {
+		c.keys[c.n], c.vals[c.n] = s, t
+		c.n++
+	}
+	return t, ok
+}
+
 func notchResetCopy(resetsAt string, now time.Time, lang string, forceAbsolute bool) string {
-	t, ok := ParseRFC3339(resetsAt)
+	return notchResetCopyWith(resetsAt, now, lang, forceAbsolute, ParseRFC3339)
+}
+
+func notchResetCopyWith(resetsAt string, now time.Time, lang string, forceAbsolute bool, parse func(string) (time.Time, bool)) string {
+	t, ok := parse(resetsAt)
 	if !ok {
 		return ""
 	}
@@ -1472,7 +1677,10 @@ func notchResetCopy(resetsAt string, now time.Time, lang string, forceAbsolute b
 			if min < 1 {
 				min = 1
 			}
-			return fmt.Sprintf(tr(lang, "%d 分钟后重置", "Resets in %d min"), min)
+			if lang == "en" {
+				return "Resets in " + strconv.Itoa(min) + " min"
+			}
+			return strconv.Itoa(min) + " 分钟后重置"
 		}
 	}
 	localT := t.Local()
@@ -1506,13 +1714,21 @@ func buildNotchCells(m RenderModel, now time.Time, toneSpec notchToneSpec, pal n
 		return notchToneColor(used, toneSpec, pal)
 	}
 	cells := make([]notchCell, 0, len(m.Accounts))
-	for _, acc := range m.Accounts {
+	provCounts := make(map[string]int, len(m.Accounts))
+	provKeys := make([]string, len(m.Accounts))
+	for i, acc := range m.Accounts {
+		key := strings.ToLower(strings.TrimSpace(acc.Provider))
+		provKeys[i] = key
+		provCounts[key]++
+	}
+	var times notchTimeCache
+	for ai, acc := range m.Accounts {
 		cell := notchCell{
 			Key:      acc.StableKey(),
-			Provider: strings.ToLower(strings.TrimSpace(acc.Provider)),
+			Provider: provKeys[ai],
 			Title:    acc.CompactDisplayTitle(),
 		}
-		sub := AccountSubtitle(acc, m.Accounts)
+		sub := accountSubtitleForCount(acc, provCounts[provKeys[ai]])
 		if sub == "" {
 			sub = MaskIdentifier(acc.User)
 		}
@@ -1556,6 +1772,7 @@ func buildNotchCells(m RenderModel, now time.Time, toneSpec notchToneSpec, pal n
 			cell.Band = 0
 		}
 		showRemaining := m.PercentMode != "used"
+		cell.Windows = make([]notchCardWindow, 0, len(wins))
 		for i, w := range wins {
 			row := notchCardWindow{
 				Label:  ShortWindowLabel(w.Name, m.Lang),
@@ -1565,9 +1782,9 @@ func buildNotchCells(m RenderModel, now time.Time, toneSpec notchToneSpec, pal n
 				HasBar: w.HasPercentBar(),
 			}
 			if row.HasBar && m.ShowResetCountdown {
-				row.ResetText = notchResetCopy(w.ResetsAt, now, m.Lang, m.ResetTimeAbsolute)
+				row.ResetText = notchResetCopyWith(w.ResetsAt, now, m.Lang, m.ResetTimeAbsolute, times.parse)
 			}
-			pace := ComputePace(w, now, m.WarnThresholdPct)
+			pace := computePace(w, now, m.WarnThresholdPct, times.parse)
 			if row.HasBar {
 				rem := w.ClampedRemaining()
 				used := w.ClampedUsed()
@@ -1654,7 +1871,7 @@ func notchWindowValueText(acc AccountQuota, w QuotaWindow, lang string) string {
 		return w.BalanceText
 	}
 	if w.Balance != nil {
-		return fmt.Sprintf("%.2f", *w.Balance)
+		return strconv.FormatFloat(*w.Balance, 'f', 2, 64)
 	}
 	if strings.TrimSpace(acc.Balance) != "" {
 		return acc.Balance
@@ -1706,7 +1923,10 @@ func (a *perchApp) isDocked() bool {
 // ensureNotchWindow lazily creates the fixed-size transparent notch window (main thread).
 func (a *perchApp) ensureNotchWindow() {
 	if a.notch == nil {
-		a.notch = &notchRuntime{sig: ui.NewSignalFunc(NotchSnapshot{}, func(NotchSnapshot, NotchSnapshot) bool { return false })}
+		a.notch = &notchRuntime{
+			sig:     ui.NewSignalFunc(NotchSnapshot{}, func(NotchSnapshot, NotchSnapshot) bool { return false }),
+			animSig: ui.NewSignalFunc(uint64(0), func(uint64, uint64) bool { return false }),
+		}
 	}
 	if a.notch.win != nil && !a.notch.win.IsDestroyed() {
 		return
@@ -1732,7 +1952,7 @@ func (a *perchApp) ensureNotchWindow() {
 		CornerRadius:  0,
 		Opacity:       1.0,
 		Content: ui.View(func() {
-			renderNotchView(rt.sig, a.notchCallbacks())
+			renderNotchView(rt, a.notchCallbacks())
 		}),
 	})
 	rt.win = win
@@ -1808,7 +2028,21 @@ func (a *perchApp) applyNotch() {
 	}
 
 	snap := a.buildNotchSnapshot()
-	rt.sig.Set(snap)
+	rt.lastSnap = snap
+	rt.hasSnap = true
+	// Animation-only frames (grip springs, card glide, ring hover/press scale)
+	// update a small reactive signal read by Draw/style bindings instead of
+	// rebuilding the whole Dynamic subtree through sig.
+	h := notchViewHash(snap)
+	if !rt.viewValid || h != rt.viewHash || rt.animSig == nil {
+		rt.viewHash = h
+		rt.viewValid = true
+		rt.sig.Set(snap)
+	} else {
+		rt.animSeq++
+		rt.animSig.Set(rt.animSeq)
+		rt.win.Invalidate()
+	}
 
 	scale := float64(snap.Scale)
 	if scale <= 0 {
@@ -1859,7 +2093,7 @@ func (a *perchApp) applyNotch() {
 		rt.hasLastBnds = true
 	}
 	rects := notchScaleRects(notchInputRects(snap), snap.Scale)
-	key := fmt.Sprintf("%v", rects)
+	key := notchRectsKey(rects)
 	if key != rt.lastInputKey {
 		rt.win.SetInputRegion(rects)
 		rt.lastInputKey = key
@@ -1876,6 +2110,21 @@ func notchGripAlong(pillLen float32) float32 {
 func notchGripAt(edge string, depth, along, pillLen float32) bool {
 	cy := notchPillDepthFor(edge) / 2
 	return math.Abs(float64(depth-cy)) <= notchGripHot && math.Abs(float64(along-notchGripAlong(pillLen))) <= notchGripHot
+}
+
+func notchRectsKey(rects []mygo.Rectangle) string {
+	var b strings.Builder
+	for _, r := range rects {
+		b.WriteString(strconv.Itoa(r.X))
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(r.Y))
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(r.Width))
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(r.Height))
+		b.WriteByte(';')
+	}
+	return b.String()
 }
 
 // notchInputRects returns the DIP rectangles (window-relative) that take the mouse.
@@ -2026,6 +2275,10 @@ func notchCardGeom(snap NotchSnapshot) (float32, float32) {
 // notchCardRect returns the card's rectangle in window pixels, accounting for edge orientation.
 func notchCardRect(snap NotchSnapshot) mygo.Rectangle {
 	top, size := notchCardGeom(snap)
+	return notchCardRectFor(snap, top, size)
+}
+
+func notchCardRectFor(snap NotchSnapshot, top, size float32) mygo.Rectangle {
 	cardDepth := notchCardDepthFor(snap.Edge)
 	if NotchEdgeIsVertical(snap.Edge) {
 		return notchLocalRect(snap.Edge, snap.Width, snap.Height, cardDepth, cardDepth+notchCardW, top, top+size)
@@ -2774,13 +3027,14 @@ func (a *perchApp) notchTick() {
 		rt.NoticeUntil = time.Time{}
 	}
 	behindChanged := false
-	if rt.behindAt.IsZero() || now.Sub(rt.behindAt) >= notchBehindPoll {
+	if rt.Folded && (rt.behindAt.IsZero() || now.Sub(rt.behindAt) >= notchBehindPoll) {
 		rt.behindAt = now
 		behindChanged = sampleNotchBackdrop(rt, edge, a.effectiveNotchScale())
 	}
 	// Fullscreen in front folds the notch as Show-on-hover would, at once.
 	rt.FullScreen = foregroundFullScreen(rt.win.NativeHandle())
-	if rt.animating(now) {
+	animating := rt.animating(now)
+	if animating {
 		// Keep repainting while the fold, card glide or refresh spinner is in flight.
 		defer a.applyNotch()
 	}
@@ -2789,7 +3043,15 @@ func (a *perchApp) notchTick() {
 
 	// Work out which window area the cursor is in using local (depth, along) units.
 	bounds := rt.win.Bounds()
-	snap := a.buildNotchSnapshot()
+	// While idle, the last painted snapshot already carries the hit-test
+	// geometry and cell count: reuse it instead of rebuilding every cell at
+	// the poll rate. Any actual hover/fold change below repaints through applyNotch.
+	var snap NotchSnapshot
+	if !animating && rt.ResetAlert == nil && len(rt.lastSnap.Cells) > 0 {
+		snap = rt.lastSnap
+	} else {
+		snap = a.buildNotchSnapshot()
+	}
 	if snap.CardVisible {
 		if key := notchCardKey(snap.Card); key != rt.cardKey {
 			rt.cardKey = key
@@ -3064,8 +3326,6 @@ func (a *perchApp) refreshNotchCell(cell notchCell) {
 		return
 	}
 	if rt := a.notch; rt != nil {
-		rt.pressPulseKey = cell.Key
-		rt.pressPulseStart = time.Now()
 		rt.markRefreshing(cell.Provider, time.Now())
 		a.applyNotch()
 	}
@@ -3620,6 +3880,7 @@ func (a *perchApp) refreshProvider(provider string) {
 		a.showNotchNotice(tr(a.currentLang(), "刷新失败：", "Refresh failed: ") + notchShortNotice(err.Error()))
 		return
 	}
+	a.stateRev++
 	a.rawAccounts = data
 	a.connected = true
 	a.updatedAt = now

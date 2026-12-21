@@ -17,9 +17,13 @@ import (
 type tbColor struct{ R, G, B uint8 }
 
 type tbCanvas struct {
-	w, h int
-	px   []float32 // premultiplied r,g,b,a in 0..1
-	clip tbRect    // pixel bounds; zero value is replaced by the full canvas
+	w, h       int
+	px         []float32 // premultiplied r,g,b,a in 0..1
+	clip       tbRect    // pixel bounds; zero value is replaced by the full canvas
+	dirty      tbRect    // pixels touched since the last writeTo (union with old area)
+	dirtyValid bool
+	flushed    tbRect // dirty rect written to the surface on the previous frame
+	flushedOn  bool
 }
 
 func newTbCanvas(w, h int) *tbCanvas {
@@ -29,7 +33,44 @@ func newTbCanvas(w, h int) *tbCanvas {
 	if h < 1 {
 		h = 1
 	}
-	return &tbCanvas{w: w, h: h, px: make([]float32, w*h*4), clip: tbRect{0, 0, int32(w), int32(h)}}
+	full := tbRect{0, 0, int32(w), int32(h)}
+	return &tbCanvas{w: w, h: h, px: make([]float32, w*h*4), clip: full, dirty: full, dirtyValid: true}
+}
+
+// reset reuses the canvas buffer for another frame. The previous frame's dirty
+// pixels are cleared and kept in the dirty rect so the next writeTo also clears
+// them in the layered surface; untouched static pixels stay on screen.
+func (c *tbCanvas) reset(w, h int) {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	full := tbRect{0, 0, int32(w), int32(h)}
+	if c.w != w || c.h != h {
+		n := w * h * 4
+		if cap(c.px) >= n {
+			c.px = c.px[:n]
+		} else {
+			c.px = make([]float32, n)
+		}
+		c.w, c.h = w, h
+		clear(c.px)
+		c.dirty, c.dirtyValid, c.flushedOn = full, true, false
+		c.clip = full
+		return
+	}
+	clear(c.px)
+	if c.flushedOn {
+		// Carry the previous surface area so pixels that are not redrawn this
+		// frame get cleared there too.
+		c.dirty, c.dirtyValid = c.flushed, true
+	} else {
+		c.dirty, c.dirtyValid = full, true
+	}
+	c.flushedOn = false
+	c.clip = full
 }
 
 // setClip restricts subsequent draws to the given pixel rectangle.
@@ -75,10 +116,31 @@ func (c *tbCanvas) blend(x, y int, col tbColor, cov, alpha float32) {
 	c.px[i+1] = float32(col.G)/255*a + c.px[i+1]*inv
 	c.px[i+2] = float32(col.B)/255*a + c.px[i+2]*inv
 	c.px[i+3] = a + c.px[i+3]*inv
+	if !c.dirtyValid {
+		c.dirty = tbRect{int32(x), int32(y), int32(x + 1), int32(y + 1)}
+		c.dirtyValid = true
+	} else {
+		if int32(x) < c.dirty.Left {
+			c.dirty.Left = int32(x)
+		}
+		if int32(y) < c.dirty.Top {
+			c.dirty.Top = int32(y)
+		}
+		if int32(x+1) > c.dirty.Right {
+			c.dirty.Right = int32(x + 1)
+		}
+		if int32(y+1) > c.dirty.Bottom {
+			c.dirty.Bottom = int32(y + 1)
+		}
+	}
 }
 
 func (c *tbCanvas) writeTo(s *tbBitmapSurface) {
 	if s == nil || s.w != c.w || s.h != c.h || s.bits == nil {
+		return
+	}
+	if !c.dirtyValid {
+		c.flushedOn = false
 		return
 	}
 	out := s.pixels()
@@ -91,24 +153,44 @@ func (c *tbCanvas) writeTo(s *tbBitmapSurface) {
 		}
 		return uint32(v*255 + 0.5)
 	}
-	for i := 0; i < c.w*c.h; i++ {
-		j := i * 4
-		r, g, b, a := toByte(c.px[j]), toByte(c.px[j+1]), toByte(c.px[j+2]), toByte(c.px[j+3])
-		if a == 0 {
-			out[i] = 0
-			continue
-		}
-		if r > a {
-			r = a
-		}
-		if g > a {
-			g = a
-		}
-		if b > a {
-			b = a
-		}
-		out[i] = a<<24 | r<<16 | g<<8 | b
+	x0, y0 := int(c.dirty.Left), int(c.dirty.Top)
+	x1, y1 := int(c.dirty.Right), int(c.dirty.Bottom)
+	if x0 < 0 {
+		x0 = 0
 	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 > c.w {
+		x1 = c.w
+	}
+	if y1 > c.h {
+		y1 = c.h
+	}
+	for y := y0; y < y1; y++ {
+		row := y * c.w
+		for x := x0; x < x1; x++ {
+			i := row + x
+			j := i * 4
+			r, g, b, a := toByte(c.px[j]), toByte(c.px[j+1]), toByte(c.px[j+2]), toByte(c.px[j+3])
+			if a == 0 {
+				out[i] = 0
+				continue
+			}
+			if r > a {
+				r = a
+			}
+			if g > a {
+				g = a
+			}
+			if b > a {
+				b = a
+			}
+			out[i] = a<<24 | r<<16 | g<<8 | b
+		}
+	}
+	c.flushed = c.dirty
+	c.flushedOn = true
 }
 
 func tbClampF01(v float32) float32 {
@@ -678,14 +760,21 @@ func tbDashedSpans(radius, fraction, unit float64) []tbArcSpan {
 // renderTaskbarStrip draws the compact strip into a fresh canvas.
 func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 	c := newTbCanvas(w, h)
+	drawTaskbarStrip(rt, w, h, c)
+	return c
+}
+
+// drawTaskbarStrip draws the compact strip into an existing (reset) canvas so
+// the runtime can reuse its pixel buffer between animation frames.
+func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 	snap := rt.snap
 	if len(snap.Cells) == 0 || w <= 0 || h <= 0 {
-		return c
+		return
 	}
 	weeklyRing := normalizeNotchWeeklyRing(snap.WeeklyRing)
 	slots := taskbarLayout(snap.Cells, float64(w), float64(h), rt.dpi, snap.Scale, weeklyRing)
 	if len(slots) == 0 {
-		return c
+		return
 	}
 	dark := rt.dark
 	now := timeNow()
@@ -801,7 +890,6 @@ func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 			rt.text.draw(c, text, tx, 0, tw, h, float64(slot.Font), 400, "Segoe UI Semibold", 0, false, ink, 1)
 		}
 	}
-	return c
 }
 
 // --- provider icons (shared by the strip and the card) ---
@@ -1337,10 +1425,15 @@ func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row not
 // renderTaskbarCard draws the hovered cell's details card and its curved tail.
 func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64) *tbCanvas {
 	c := newTbCanvas(w, h)
+	drawTaskbarCard(rt, w, h, below, tailCX, c)
+	return c
+}
+
+func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c *tbCanvas) {
 	snap := rt.snap
 	idx := rt.cardIdx
 	if idx < 0 || idx >= len(snap.Cells) || w <= 0 || h <= 0 {
-		return c
+		return
 	}
 	cell := snap.Cells[idx]
 	dark := rt.dark
@@ -1386,7 +1479,7 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64)
 	c.fillRoundRect(0, cardTop, float64(w), float64(cardH), notchCardRadius*cs, pal.bg, 1)
 	te := rt.text
 	if te == nil {
-		return c
+		return
 	}
 	// Content scrolls inside the card body when it is taller than the monitor.
 	c.setClip(0, int(math.Round(cardTop)), w, int(math.Round(cardTop+float64(cardH))))
@@ -1396,7 +1489,7 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64)
 	y := cardTop + pad - scroll
 	innerW := float64(w) - 2*pad
 	if innerW < 1 {
-		return c
+		return
 	}
 	// Header: provider mark and title.
 	headH := tbCardHeaderHeight(cell.Title, innerW, cs, te)
@@ -1507,7 +1600,6 @@ func renderTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64)
 			c.fillRoundRect(barX, thumbY, barW, thumbH, barW/2, pal.inkDim, 0.55)
 		}
 	}
-	return c
 }
 
 // taskbarCardSize computes the physical card dimensions for the hovered cell,

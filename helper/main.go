@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +33,12 @@ type perchApp struct {
 
 	mu             sync.Mutex
 	cfg            Config
+	stateRev       uint64 // bumps when notch/HUD model inputs change
 	cfgDigest      string
+	cfgFileKey     string
+	cfgFileChecked bool
+	prefsFileKey   string
+	prefsChecked   bool
 	winState       WindowState
 	rawAccounts    []AccountQuota
 	connected      bool
@@ -54,6 +60,7 @@ type perchApp struct {
 	taskbar        *taskbarRuntime
 	tray           *mygo.Tray
 	trayMenuSig    string
+	trayTip        string
 	suppressMv     atomic.Bool
 	quitting       atomic.Bool
 	restarting     atomic.Bool
@@ -155,6 +162,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		sig: ui.NewSignalFunc(NotchSnapshot{}, func(NotchSnapshot, NotchSnapshot) bool {
 			return false
 		}),
+		animSig: ui.NewSignalFunc(uint64(0), func(uint64, uint64) bool { return false }),
 	}
 	return a
 }
@@ -174,20 +182,51 @@ func (a *perchApp) displayableAccountsLocked() []AccountQuota {
 
 // visibleAccountsLocked filters/sorts displayable rawAccounts using either the plugin's own account
 // preferences or, when accountsFollow is on, Magpie's tray panel hidden list and usage order.
-func (a *perchApp) visibleAccountsLocked() []AccountQuota {
-	accounts := a.displayableAccountsLocked()
+func (a *perchApp) visibleAccountsFrom(accounts []AccountQuota) []AccountQuota {
 	if a.cfg.AccountsFollow {
 		return FilterAndSortAccountsByProvider(accounts, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder)
 	}
 	return FilterAndSortAccounts(accounts, a.cfg.HiddenAccounts, a.cfg.AccountOrder)
 }
 
-func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
+func (a *perchApp) visibleAccountsLocked() []AccountQuota {
+	return a.visibleAccountsFrom(a.displayableAccountsLocked())
+}
+
+// notchModelLocked builds only the model fields the notch rings/card read.
+// It skips history snapshots, account menu entries and the extra visible-account
+// sorts that the HUD model needs.
+func (a *perchApp) notchModelLocked(now time.Time) RenderModel {
 	visible := a.visibleAccountsLocked()
 	if a.winState.PrioritySort {
 		visible = SortAccountsByPriority(visible, now, a.cfg.WarnThresholdPct)
 	}
-	prefs := AccountPrefsFromConfig(a.cfg)
+	return RenderModel{
+		WarnThresholdPct:   a.cfg.WarnThresholdPct,
+		PercentMode:        EffectivePercentMode(a.cfg, a.winState, a.magpiePrefs),
+		Lang:               resolvedPrefsLang(a.magpiePrefs),
+		Accent:             a.magpiePrefs.Accent,
+		ShowResetCountdown: a.cfg.ShowResetCountdown,
+		ShowPaceMarks:      a.cfg.ShowPaceMarks,
+		ResetTimeAbsolute:  a.winState.ResetTimeAbsolute,
+		Accounts:           visible,
+		ProviderIconMode:   a.cfg.ProviderIconMode,
+		ProviderIcons:      a.iconSet,
+	}
+}
+
+func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
+	displayable := a.displayableAccountsLocked()
+	visible := a.visibleAccountsFrom(displayable)
+	selected := selectedPinFor(visible, a.winState.FocusedPin)
+	if a.winState.PrioritySort {
+		visible = SortAccountsByPriority(visible, now, a.cfg.WarnThresholdPct)
+	}
+	prefs := AccountPrefs{
+		Follow: a.cfg.AccountsFollow,
+		Hidden: a.cfg.HiddenAccounts,
+		Order:  a.cfg.AccountOrder,
+	}
 	return RenderModel{
 		Style:              EffectiveStyle(a.cfg, a.winState),
 		BarColorMode:       EffectiveBarColorMode(a.cfg, a.winState),
@@ -204,7 +243,7 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 		PrioritySort:       a.winState.PrioritySort,
 		ResetTimeAbsolute:  a.winState.ResetTimeAbsolute,
 		ExpandedPin:        a.expandedPin,
-		SelectedPin:        selectedPinFor(a.visibleAccountsLocked(), a.winState.FocusedPin),
+		SelectedPin:        selected,
 		Locked:             a.winState.Locked,
 		Connected:          a.connected,
 		Refreshing:         a.refreshing,
@@ -216,7 +255,7 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 		ProviderIconMode:   a.cfg.ProviderIconMode,
 		ProviderIcons:      a.iconSet,
 		AccountsFollow:     a.cfg.AccountsFollow,
-		AccountEntries:     BuildAccountMenuEntries(a.displayableAccountsLocked(), prefs, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder),
+		AccountEntries:     BuildAccountMenuEntries(displayable, prefs, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder),
 	}
 }
 
@@ -317,15 +356,22 @@ func (a *perchApp) handleAccountAction(action AccountAction) {
 
 func (a *perchApp) pushModel(resize bool) {
 	a.mu.Lock()
+	a.stateRev++
 	m := a.snapshotModelLocked(time.Now())
 	a.mu.Unlock()
 
 	mygo.RunOnMain(func() {
 		a.modelSig.Set(m)
+		// The HUD key is render-ready; reuse it for the tray menu so the tray
+		// signature does not pay for a second snapshot model build.
 		if a.tray != nil {
-			a.tray.SetToolTip(BuildTrayTooltip(m.Connected, m.Accounts, m.Now, m.Lang))
+			tip := BuildTrayTooltip(m.Connected, m.Accounts, m.Now, m.Lang)
+			if tip != a.trayTip {
+				a.trayTip = tip
+				a.tray.SetToolTip(tip)
+			}
+			a.rebuildTrayMenuFor(&m)
 		}
-		a.rebuildTrayMenu()
 		if a.taskbarActive() {
 			a.taskbarOnModel()
 			return
@@ -377,6 +423,7 @@ func (a *perchApp) presetPosition(preset string, w, h int) (int, int, bool) {
 }
 
 func (a *perchApp) persistStateLocked() {
+	a.stateRev++
 	a.persistStateSnapshot(a.winState)
 }
 
@@ -600,16 +647,39 @@ func (a *perchApp) currentLang() string {
 	return resolvedPrefsLang(a.magpiePrefs)
 }
 
-// rebuildTrayMenu rebuilds the tray menu when its labels or account state change.
-// Must run on the main thread.
+// rebuildTrayMenu rebuilds the tray menu from the fields it reads, without
+// building a full HUD model snapshot. Must run on the main thread.
 func (a *perchApp) rebuildTrayMenu() {
+	if a.tray == nil {
+		return
+	}
+	a.mu.Lock()
+	displayable := a.displayableAccountsLocked()
+	m := RenderModel{
+		Lang:           resolvedPrefsLang(a.magpiePrefs),
+		Style:          EffectiveStyle(a.cfg, a.winState),
+		PrioritySort:   a.winState.PrioritySort,
+		AccountsFollow: a.cfg.AccountsFollow,
+		AccountEntries: BuildAccountMenuEntries(displayable, AccountPrefs{
+			Follow: a.cfg.AccountsFollow,
+			Hidden: a.cfg.HiddenAccounts,
+			Order:  a.cfg.AccountOrder,
+		}, a.magpiePrefs.PanelUsageHidden, a.magpiePrefs.UsageOrder),
+	}
+	a.mu.Unlock()
+	a.rebuildTrayMenuFor(&m)
+}
+
+// rebuildTrayMenuFor applies the tray menu using the model already built by
+// pushModel or rebuildTrayMenu. Must run on the main thread.
+func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
+	m := *mp
 	if a.tray == nil {
 		return
 	}
 	docked := a.isDocked()
 	visible := a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible()
 	a.mu.Lock()
-	m := a.snapshotModelLocked(time.Now())
 	notchShow := EffectiveNotchShow(a.cfg, a.winState)
 	notchEdge := EffectiveNotchEdge(a.cfg, a.winState)
 	taskbarMode := EffectiveTaskbarMode(a.cfg, a.winState)
@@ -1148,6 +1218,7 @@ func (a *perchApp) doFetch(live bool) {
 			if json.Unmarshal(raw, &env) == nil {
 				now := time.Now()
 				a.mu.Lock()
+				a.stateRev++
 				a.rawAccounts = env.Data
 				a.connected = true
 				a.refreshing = false
@@ -1210,6 +1281,7 @@ func (a *perchApp) doFetch(live bool) {
 		return
 	}
 
+	a.stateRev++
 	wasOffline := !a.connected
 	prevCount := len(a.rawAccounts)
 	a.rawAccounts = data
@@ -1270,7 +1342,27 @@ func (a *perchApp) evaluateAlerts(accounts []AccountQuota) {
 	}
 }
 
+func fileStamp(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(st.Size(), 10) + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+}
+
 func (a *perchApp) reloadConfigIfChanged() {
+	stamp := fileStamp(a.configPath)
+	if a.cfgFileChecked && stamp == a.cfgFileKey {
+		return
+	}
+	a.cfgFileChecked = true
+	a.cfgFileKey = stamp
+	if stamp == "" {
+		return
+	}
 	cfg, digest, ok := LoadConfig(a.configPath)
 	if !ok || digest == "" {
 		return
@@ -1290,6 +1382,7 @@ func (a *perchApp) reloadConfigIfChanged() {
 	oldPort := a.activePort
 	oldSurface := EffectiveSurface(oldCfg, a.winState)
 	oldTaskbarMode := EffectiveTaskbarMode(oldCfg, a.winState)
+	a.stateRev++
 	a.cfg = cfg
 	a.iconSet = newProviderIconSet(cfg.ProviderIconMode, cfg.ProviderLogos)
 	a.cfgDigest = digest
@@ -1316,6 +1409,12 @@ func (a *perchApp) reloadConfigIfChanged() {
 
 // reloadMagpiePrefsIfChanged re-reads Magpie's settings.json and applies language/theme/accent changes live.
 func (a *perchApp) reloadMagpiePrefsIfChanged() {
+	stamp := magpiePrefsFileStamp(os.Getenv, os.UserHomeDir)
+	if a.prefsChecked && stamp == a.prefsFileKey {
+		return
+	}
+	a.prefsChecked = true
+	a.prefsFileKey = stamp
 	prefs := LoadMagpiePrefs(os.Getenv, os.UserHomeDir)
 	if a.themeFlag == "light" || a.themeFlag == "dark" {
 		prefs.Theme = a.themeFlag
@@ -1327,6 +1426,7 @@ func (a *perchApp) reloadMagpiePrefsIfChanged() {
 	}
 	oldTheme := a.magpiePrefs.Theme
 	oldLang := resolvedPrefsLang(a.magpiePrefs)
+	a.stateRev++
 	a.magpiePrefs = prefs
 	newLang := resolvedPrefsLang(prefs)
 	a.mu.Unlock()

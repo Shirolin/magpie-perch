@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -243,11 +245,37 @@ type winMonitorInfo struct {
 	Flags   uint32
 }
 
+var (
+	fgFullMu    sync.Mutex
+	fgFullAt    time.Time
+	fgFullFg    uintptr
+	fgFullOwn   uintptr
+	fgFullState bool
+	fgFullValid bool
+)
+
 // foregroundFullScreen reports whether the foreground app is a borderless or
 // exclusive fullscreen window covering one whole monitor (not the desktop/shell
 // and not our own notch window), mirroring codenotch's full_screen flag.
 func foregroundFullScreen(own uintptr) bool {
 	fg, _, _ := procGetForegroundWindow.Call()
+	now := time.Now()
+	fgFullMu.Lock()
+	if fgFullValid && fgFullFg == fg && fgFullOwn == own && now.Sub(fgFullAt) < 200*time.Millisecond {
+		res := fgFullState
+		fgFullMu.Unlock()
+		return res
+	}
+	fgFullMu.Unlock()
+	result := foregroundFullScreenProbe(fg, own)
+	fgFullMu.Lock()
+	fgFullFg, fgFullOwn = fg, own
+	fgFullAt, fgFullState, fgFullValid = now, result, true
+	fgFullMu.Unlock()
+	return result
+}
+
+func foregroundFullScreenProbe(fg, own uintptr) bool {
 	if fg == 0 || fg == own {
 		return false
 	}
@@ -307,16 +335,26 @@ func screenLuminanceAt(x, y int) (float64, bool) {
 	return 0.2126*r + 0.7152*g + 0.0722*b, true
 }
 
+var (
+	animPrefAt atomic.Int64
+	animPrefOn atomic.Bool
+)
+
 // systemAnimationsEnabled reports the Windows "Show animations in Windows"
 // accessibility setting (SPI_GETCLIENTAREAANIMATION), used like codenotch's
 // prefers-reduced-motion to skip motion when the user asks for less of it.
+// The notch poll reads this every 12ms, so cache the SPI answer briefly.
 func systemAnimationsEnabled() bool {
+	now := time.Now().UnixNano()
+	if at := animPrefAt.Load(); at != 0 && now-at < int64(2*time.Second) {
+		return animPrefOn.Load()
+	}
 	var on int32
 	r, _, _ := procSystemParamInfoW.Call(0x1042, 0, uintptr(unsafe.Pointer(&on)), 0)
-	if r == 0 {
-		return true
-	}
-	return on != 0
+	result := r == 0 || on != 0
+	animPrefOn.Store(result)
+	animPrefAt.Store(now)
+	return result
 }
 
 // playAlertSound plays the standard Windows asterisk chime for reset alerts.

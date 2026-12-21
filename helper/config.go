@@ -318,18 +318,26 @@ func (c *Config) Normalize() {
 	c.NotchBorderColor = normalizeNotchHexColor(c.NotchBorderColor)
 }
 
-// snapNotchScale mirrors codenotch's Size presets: Small .8, Medium 1, Large 1.25.
+// notchScaleMin/Max/Step bound the adjustable notch scale. Small/Medium/Large
+// keep codenotch's 0.8 / 1 / 1.25 presets while finer steps go down to 50%.
+const (
+	notchScaleMin  = 0.5
+	notchScaleMax  = 1.25
+	notchScaleStep = 0.05
+)
+
+// snapNotchScale clamps the notch scale and rounds it to 5% steps.
 func snapNotchScale(v float64) float64 {
-	if v != v || v <= 0 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
 		return 1
 	}
-	if v < 0.9 {
-		return 0.8
+	v = math.Round(v/notchScaleStep) * notchScaleStep
+	if v < notchScaleMin {
+		v = notchScaleMin
+	} else if v > notchScaleMax {
+		v = notchScaleMax
 	}
-	if v < 1.125 {
-		return 1
-	}
-	return 1.25
+	return math.Round(v*100) / 100
 }
 
 func clampNotchNumber(v, lo, hi, fallback float64) float64 {
@@ -425,7 +433,7 @@ type WindowState struct {
 	NotchResetAlertsOff   bool               `json:"notchResetAlertsOff,omitempty"`   // reset-window cards off
 	NotchResetSoundOff    bool               `json:"notchResetSoundOff,omitempty"`    // reset-window card sound off
 	NotchStyleAt          int64              `json:"notchStyleAt,omitempty"`          // local tray overrides newer than config
-	NotchScale            float64            `json:"notchScale,omitempty"`            // 0.8 | 1 | 1.25
+	NotchScale            float64            `json:"notchScale,omitempty"`            // 0.5..1.25 in 0.05 steps
 	NotchBorderWidth      *float64           `json:"notchBorderWidth,omitempty"`      // 0..3 px, nil = config
 	NotchBorderOpacity    *float64           `json:"notchBorderOpacity,omitempty"`    // 0..1, nil = config
 	NotchBorderColor      string             `json:"notchBorderColor,omitempty"`      // #rrggbb, "" = config

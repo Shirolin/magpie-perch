@@ -53,7 +53,6 @@
   const NOTCH_EDGES = ["right", "left", "top", "bottom"];
   const DISPLAY_SURFACES = ["hud", "notch", "taskbar"];
   const TASKBAR_MODES = ["off", "left", "right"];
-  const NOTCH_SCALES = [0.8, 1, 1.25];
   const NOTCH_WEEKLY = ["off", "inside", "outside"];
   const NOTCH_AAS = ["off", "subpixel", "vector", "ssaa", "ssaa8x", "ultra"];
   const NOTCH_TRANSITIONS = ["hard_step", "ramp"];
@@ -136,7 +135,8 @@
   const notchShowBtns = Array.from(document.querySelectorAll("#notch-show-group .seg-btn"));
   const notchEdgeBtns = Array.from(document.querySelectorAll("#notch-edge-group .seg-btn"));
   const taskbarModeBtns = Array.from(document.querySelectorAll("#taskbar-mode-group .seg-btn"));
-  const notchSizeBtns = Array.from(document.querySelectorAll("#notch-size-group .seg-btn"));
+  const notchScaleInput = document.getElementById("notch-scale");
+  const notchScaleVal = document.getElementById("notch-scale-val");
   const notchWeeklyBtns = Array.from(document.querySelectorAll("#notch-weekly-group .seg-btn"));
   const notchTransitionBtns = Array.from(document.querySelectorAll("#notch-transition-group .seg-btn"));
   const notchSlotsEl = document.getElementById("notch-slots");
@@ -265,7 +265,7 @@
 
     let notchScale = Number(src.notchScale);
     if (!Number.isFinite(notchScale) || notchScale <= 0) notchScale = 1;
-    notchScale = notchScale < 0.9 ? 0.8 : notchScale < 1.125 ? 1 : 1.25;
+    notchScale = Math.round(Math.max(0.5, Math.min(1.25, notchScale)) * 20) / 20;
 
     let notchBorderWidth = Number(src.notchBorderWidth);
     if (!Number.isFinite(notchBorderWidth)) notchBorderWidth = DEFAULTS.notchBorderWidth;
@@ -438,8 +438,11 @@
       btn.classList.toggle("active", btn.dataset.taskbarMode === state.taskbarMode);
     }
 
-    for (const btn of notchSizeBtns) {
-      btn.classList.toggle("active", Number(btn.dataset.notchScale) === state.notchScale);
+    if (notchScaleInput) {
+      const scalePct = Math.round(state.notchScale * 100);
+      notchScaleInput.value = String(scalePct);
+      if (notchScaleVal) notchScaleVal.textContent = scalePct + "%";
+      syncSliderFill(notchScaleInput);
     }
 
     for (const btn of notchWeeklyBtns) {
@@ -918,11 +921,12 @@
       });
     }
 
-    for (const btn of notchSizeBtns) {
-      btn.addEventListener("click", () => {
-        const scale = Number(btn.dataset.notchScale);
-        state.notchScale = NOTCH_SCALES.includes(scale) ? scale : 1;
-        render();
+    if (notchScaleInput) {
+      notchScaleInput.addEventListener("input", () => {
+        const pct = Math.max(50, Math.min(125, Math.round(Number(notchScaleInput.value) || 100)));
+        state.notchScale = pct / 100;
+        if (notchScaleVal) notchScaleVal.textContent = pct + "%";
+        syncSliderFill(notchScaleInput);
         scheduleSave();
       });
     }

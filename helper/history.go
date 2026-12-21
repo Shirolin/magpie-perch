@@ -49,6 +49,10 @@ type HistoryStore struct {
 	series    map[string]HistorySeries
 	dirty     bool
 	lastFlush time.Time
+	rev       uint64
+	cacheRev  uint64
+	cache     map[string][]HistoryPoint
+	hasCache  bool
 }
 
 func NewHistoryStore(path string) *HistoryStore {
@@ -80,6 +84,9 @@ func (h *HistoryStore) load() {
 			s.Points = trimHistoryPoints(s.Points, maxPointsPerSeries)
 		}
 		h.series[k] = s
+	}
+	if len(h.series) > 0 {
+		h.rev++
 	}
 }
 
@@ -159,6 +166,10 @@ func (h *HistoryStore) Record(accounts []AccountQuota, now time.Time) bool {
 	if len(h.series) > maxHistorySeries {
 		h.pruneExcessLocked()
 		h.dirty = true
+		changed = true
+	}
+	if changed {
+		h.rev++
 	}
 	return changed
 }
@@ -190,6 +201,7 @@ func trimHistoryPoints(pts []HistoryPoint, maxLen int) []HistoryPoint {
 }
 
 // Snapshot returns a read-only copy of all series points safe for concurrent UI rendering.
+// Repeated calls without a history change reuse the cached copy.
 func (h *HistoryStore) Snapshot() map[string][]HistoryPoint {
 	if h == nil {
 		return nil
@@ -199,12 +211,16 @@ func (h *HistoryStore) Snapshot() map[string][]HistoryPoint {
 	if len(h.series) == 0 {
 		return nil
 	}
+	if h.hasCache && h.cacheRev == h.rev {
+		return h.cache
+	}
 	out := make(map[string][]HistoryPoint, len(h.series))
 	for k, s := range h.series {
 		cp := make([]HistoryPoint, len(s.Points))
 		copy(cp, s.Points)
 		out[k] = cp
 	}
+	h.cache, h.cacheRev, h.hasCache = out, h.rev, true
 	return out
 }
 

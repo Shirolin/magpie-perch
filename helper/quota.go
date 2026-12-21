@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -168,7 +170,7 @@ func (a AccountQuota) CompactDisplayTitle() string {
 			tail := strings.TrimSpace(full[idx:])
 			if strings.HasSuffix(tail, ")") || strings.HasSuffix(tail, "）") {
 				head := strings.TrimSpace(full[:idx])
-				if len([]rune(head)) >= 3 {
+				if utf8.RuneCountInString(head) >= 3 {
 					return head
 				}
 			}
@@ -239,7 +241,20 @@ func PrimaryWindows(a AccountQuota, maxCount int) []QuotaWindow {
 	if maxCount <= 0 {
 		maxCount = 3
 	}
-	var main []QuotaWindow
+	hasAside := false
+	for _, w := range a.Windows {
+		if w.Aside {
+			hasAside = true
+			break
+		}
+	}
+	if !hasAside {
+		if len(a.Windows) > maxCount {
+			return a.Windows[:maxCount]
+		}
+		return a.Windows
+	}
+	main := make([]QuotaWindow, 0, min(len(a.Windows), maxCount))
 	for _, w := range a.Windows {
 		if !w.Aside {
 			main = append(main, w)
@@ -333,6 +348,18 @@ func AccountSubtitle(a AccountQuota, all []AccountQuota) string {
 		if strings.ToLower(strings.TrimSpace(other.Provider)) == prov {
 			sameProvider++
 		}
+	}
+	return accountSubtitleForCount(a, sameProvider)
+}
+
+// accountSubtitleForCount finishes AccountSubtitle once the caller already
+// knows how many accounts share this provider.
+func accountSubtitleForCount(a AccountQuota, sameProvider int) string {
+	if alias := strings.TrimSpace(a.Alias); alias != "" && !strings.EqualFold(alias, a.DisplayTitle()) {
+		return alias
+	}
+	if from := strings.TrimSpace(a.From); from != "" {
+		return "@" + from
 	}
 	if sameProvider >= 2 {
 		if masked := MaskIdentifier(a.User); masked != "" {
@@ -810,11 +837,23 @@ func FormatAgeShort(raw string, now time.Time, lang string) string {
 	case d < time.Minute:
 		return tr(lang, "刚刚", "just now")
 	case d < time.Hour:
-		return tr(lang, fmt.Sprintf("%dm前", int(d.Minutes())), fmt.Sprintf("%dm ago", int(d.Minutes())))
+		m := strconv.Itoa(int(d.Minutes()))
+		if lang == "en" {
+			return m + "m ago"
+		}
+		return m + "m前"
 	case d < 24*time.Hour:
-		return tr(lang, fmt.Sprintf("%dh前", int(d.Hours())), fmt.Sprintf("%dh ago", int(d.Hours())))
+		h := strconv.Itoa(int(d.Hours()))
+		if lang == "en" {
+			return h + "h ago"
+		}
+		return h + "h前"
 	default:
-		return tr(lang, fmt.Sprintf("%dd前", int(d.Hours()/24)), fmt.Sprintf("%dd ago", int(d.Hours()/24)))
+		days := strconv.Itoa(int(d.Hours() / 24))
+		if lang == "en" {
+			return days + "d ago"
+		}
+		return days + "d前"
 	}
 }
 

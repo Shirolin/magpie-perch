@@ -689,12 +689,13 @@ func TestNotchScalePresetsAndScaledWindow(t *testing.T) {
 		{0, 1},
 		{-1, 1},
 		{math.NaN(), 1},
-		{0.5, 0.8},
+		{0.4, 0.5},
+		{0.5, 0.5},
+		{0.62, 0.6},
 		{0.8, 0.8},
-		{0.899, 0.8},
-		{0.9, 1},
-		{1.1, 1},
-		{1.125, 1.25},
+		{0.9, 0.9},
+		{1.1, 1.1},
+		{1.125, 1.15},
 		{3, 1.25},
 	}
 	for _, tc := range cases {
@@ -704,7 +705,7 @@ func TestNotchScalePresetsAndScaledWindow(t *testing.T) {
 	}
 	for _, edge := range []string{"right", "left", "top", "bottom"} {
 		baseW, baseH := NotchWindowSize(edge)
-		for _, scale := range []float64{0.8, 1, 1.25} {
+		for _, scale := range []float64{0.5, 0.65, 0.8, 1, 1.25} {
 			w, h := notchWindowSizeScaled(edge, scale)
 			wantW := int(math.Round(float64(baseW) * scale))
 			wantH := int(math.Round(float64(baseH) * scale))
@@ -890,7 +891,7 @@ func TestNormalizeNotchStyleFields(t *testing.T) {
 	cfg.NotchColorMode = "fade"
 	cfg.NotchWatchPct = -5
 	cfg.NotchCriticalPct = 300
-	cfg.NotchScale = 0.9
+	cfg.NotchScale = 0.93
 	cfg.NotchBorderWidth = 9
 	cfg.NotchBorderOpacity = -1
 	cfg.NotchBorderColor = "#12345G"
@@ -901,7 +902,7 @@ func TestNormalizeNotchStyleFields(t *testing.T) {
 	if cfg.NotchWatchPct != 0 || cfg.NotchCriticalPct != 100 {
 		t.Fatalf("normalized thresholds = %d/%d", cfg.NotchWatchPct, cfg.NotchCriticalPct)
 	}
-	if cfg.NotchScale != 1 || cfg.NotchBorderWidth != 3 || cfg.NotchBorderOpacity != 0 || cfg.NotchBorderColor != "#ffffff" {
+	if cfg.NotchScale != 0.95 || cfg.NotchBorderWidth != 3 || cfg.NotchBorderOpacity != 0 || cfg.NotchBorderColor != "#ffffff" {
 		t.Fatalf("normalized style = scale %v width %v opacity %v color %q", cfg.NotchScale, cfg.NotchBorderWidth, cfg.NotchBorderOpacity, cfg.NotchBorderColor)
 	}
 	cfg.NotchColorMode = "ramp"
@@ -966,5 +967,74 @@ func TestFreeWindowDragDockEdge(t *testing.T) {
 		if edge != tc.wantEdge || dock != tc.wantDock {
 			t.Errorf("%s: got %q/%v, want %q/%v", tc.name, edge, dock, tc.wantEdge, tc.wantDock)
 		}
+	}
+}
+
+func TestNotchSnapshotCacheIsolationAndInvalidation(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Style = "rings"
+	cfg.Surface = "notch"
+	cfg.NotchShow = "show"
+	cfg.NotchEdge = "left"
+	cfg.NotchScale = 1
+	cfg.Normalize()
+	app := &perchApp{cfg: cfg, notch: &notchRuntime{}}
+	account := func(provider, name string, used float64) AccountQuota {
+		return AccountQuota{
+			Provider: provider,
+			Name:     name,
+			User:     "u1",
+			Windows:  []QuotaWindow{{Name: "5h", Used: used, Remaining: 100 - used, ResetsAt: time.Now().Add(time.Hour).Format(time.RFC3339)}},
+		}
+	}
+	app.rawAccounts = []AccountQuota{account("demo", "First", 10)}
+	app.stateRev = 1
+	s1 := app.buildNotchSnapshot()
+	if len(s1.Cells) != 1 || math.Abs(s1.Cells[0].Used-0.10) > 0.001 {
+		t.Fatalf("initial snapshot = %+v", s1.Cells)
+	}
+	app.notch.markRefreshing("demo", time.Now())
+	s2 := app.buildNotchSnapshot()
+	if s2.Cells[0].RefreshAt.IsZero() {
+		t.Fatal("active refresh missing from snapshot")
+	}
+	if !s1.Cells[0].RefreshAt.IsZero() {
+		t.Fatal("refresh stamp mutated an earlier snapshot through the cached cells")
+	}
+	app.rawAccounts = []AccountQuota{account("other", "Second", 55)}
+	app.stateRev++
+	s3 := app.buildNotchSnapshot()
+	if len(s3.Cells) != 1 || s3.Cells[0].Provider != "other" || math.Abs(s3.Cells[0].Used-0.55) > 0.001 {
+		t.Fatalf("cache did not invalidate on revision bump: %+v", s3.Cells)
+	}
+}
+
+func TestNotchViewHashIgnoresAnimationFields(t *testing.T) {
+	base := NotchSnapshot{
+		Edge: "right", Width: 360, Height: 360, Scale: 1, FoldT: 1,
+		CardVisible: true, Hover: 0, CardTop: 100, CardH: 120,
+		GripHover: 0.2, GripSqueeze: 0.1, GripSep: 0.4,
+		CellScale: []float32{1.02}, Cells: []notchCell{{Key: "a", Provider: "demo", PctText: "10%", Used: 0.1}},
+		Card: notchCard{Title: "Demo"},
+	}
+	h := notchViewHash(base)
+
+	anim := base
+	anim.GripHover, anim.GripSqueeze, anim.GripSep = 0.9, 0.8, 0.7
+	anim.CardTop, anim.CardH = 130, 125
+	anim.CellScale = []float32{1.04}
+	if got := notchViewHash(anim); got != h {
+		t.Fatal("animation-only fields changed the rebuild hash")
+	}
+
+	fold := base
+	fold.FoldT = 0.5
+	if notchViewHash(fold) == h {
+		t.Fatal("mid-fold geometry must rebuild")
+	}
+	data := base
+	data.Cells = []notchCell{{Key: "a", Provider: "demo", PctText: "20%", Used: 0.2}}
+	if notchViewHash(data) == h {
+		t.Fatal("cell data change must rebuild")
 	}
 }

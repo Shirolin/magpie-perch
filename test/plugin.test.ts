@@ -281,7 +281,7 @@ describe("config-sync & plugins.json lifecycle", () => {
       notchAdaptiveOff: true,
       notchAA: "ultra",
       notchColorTransition: "ramp",
-      notchScale: 0.8,
+      notchScale: 0.63,
       notchBorderWidth: 1.25,
       notchBorderOpacity: 0.4,
       notchBorderColor: "#AABBCC",
@@ -293,7 +293,7 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(notchCustom.notchAdaptiveOff).toBe(true);
     expect(notchCustom.notchAA).toBe("ultra");
     expect(notchCustom.notchColorTransition).toBe("ramp");
-    expect(notchCustom.notchScale).toBe(0.8);
+    expect(notchCustom.notchScale).toBe(0.65);
     expect(notchCustom.notchBorderWidth).toBe(1.25);
     expect(notchCustom.notchBorderOpacity).toBe(0.4);
     expect(notchCustom.notchBorderColor).toBe("#aabbcc");

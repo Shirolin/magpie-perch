@@ -127,6 +127,21 @@ func resolveLangWithLocale(pref, locale string) string {
 	return "en"
 }
 
+// magpiePrefsFileStamp identifies the Magpie settings.json file that
+// LoadMagpiePrefs would read, using only os.Stat so the 1.5s heartbeat skips
+// reading and parsing unchanged files.
+func magpiePrefsFileStamp(lookupEnv func(string) string, userHome func() (string, error)) string {
+	for _, dir := range magpieConfigDirs(lookupEnv, userHome) {
+		path := filepath.Join(dir, "settings.json")
+		st, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		return path + ":" + strconv.FormatInt(st.Size(), 10) + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	}
+	return ""
+}
+
 // LoadMagpiePrefs reads Magpie's settings.json (read-only).
 func LoadMagpiePrefs(lookupEnv func(string) string, userHome func() (string, error)) MagpiePrefs {
 	prefs := defaultMagpiePrefs()

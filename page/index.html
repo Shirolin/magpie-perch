@@ -326,13 +326,12 @@
 
       <div class="control-row">
         <div class="control-label">
-          <span data-i18n="Notch size">Notch size</span>
-          <span class="hint" data-i18n="Scales the docked notch and its cards; Small, Medium and Large match codenotch's 0.8 / 1 / 1.25 presets">缩放贴边 Notch 与卡片；小、中、大分别对应 codenotch 的 0.8 / 1 / 1.25 档位</span>
+          <label for="notch-scale" data-i18n="Notch size">Notch size</label>
+          <span class="hint" data-i18n="Scales the docked notch, rings, icons, buttons and cards together in 5% steps">统一缩放贴边 Notch 及其圆环、图标、按钮与卡片（5% 步进）</span>
         </div>
-        <div class="seg-group" id="notch-size-group" role="group" aria-label="Notch size" data-i18n-aria-label="Notch size">
-          <button type="button" class="seg-btn" data-notch-scale="0.8" data-i18n="Small">Small</button>
-          <button type="button" class="seg-btn" data-notch-scale="1" data-i18n="Medium">Medium</button>
-          <button type="button" class="seg-btn" data-notch-scale="1.25" data-i18n="Large">Large</button>
+        <div class="slider-wrap">
+          <input id="notch-scale" type="range" min="50" max="125" step="5" value="100">
+          <output id="notch-scale-val" for="notch-scale">100%</output>
         </div>
       </div>
 

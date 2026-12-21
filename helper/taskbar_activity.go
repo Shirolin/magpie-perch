@@ -139,8 +139,9 @@ func (rt *taskbarRuntime) watchActivity(ctx context.Context) {
 	t := time.NewTicker(tbActivityPollInterval)
 	defer t.Stop()
 	var cache tbLocalActivityCache
-	var localStates map[string]string
-	var lastLocal time.Time
+	var localStates, traceStates, states map[string]string
+	var lastLocal, lastTrace time.Time
+	var activeBefore bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -172,11 +173,17 @@ func (rt *taskbarRuntime) watchActivity(ctx context.Context) {
 			lastLocal = now
 			localStates = cache.update(now)
 		}
-		traceStates, _ := rt.app.fetchTraceWorkStates(ctx)
+		// Active work refreshes the trace every tick so busy/waiting marks end
+		// promptly; idle backs off to 750ms to avoid constant HTTP polling.
+		if activeBefore || lastTrace.IsZero() || now.Sub(lastTrace) >= 750*time.Millisecond {
+			traceStates, _ = rt.app.fetchTraceWorkStates(ctx)
+			lastTrace = time.Now()
+		}
 		if rt.stopped.Load() {
 			return
 		}
-		states := mergeWorkStates(localStates, traceStates)
+		states = mergeWorkStates(localStates, traceStates)
+		activeBefore = len(states) > 0
 		rt.activityMu.Lock()
 		changed := !tbSameWorkStates(rt.workStates, states)
 		if changed {

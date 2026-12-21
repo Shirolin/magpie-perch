@@ -403,7 +403,7 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
   const notchResetSound = options.notchResetSound !== false;
   let notchScale = Number(options.notchScale);
   if (!Number.isFinite(notchScale) || notchScale <= 0) notchScale = 1;
-  notchScale = notchScale < 0.9 ? 0.8 : notchScale < 1.125 ? 1 : 1.25;
+  notchScale = Math.round(Math.max(0.5, Math.min(1.25, notchScale)) * 20) / 20;
   let notchBorderWidth = Number(options.notchBorderWidth);
   if (!Number.isFinite(notchBorderWidth)) notchBorderWidth = 2.5;
   notchBorderWidth = Math.round(Math.max(0, Math.min(3, notchBorderWidth)) * 100) / 100;
