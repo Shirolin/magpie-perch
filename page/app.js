@@ -431,11 +431,7 @@
     notchBorderOpacityVal.textContent = Math.round(state.notchBorderOpacity * 100) + "%";
     syncSliderFill(notchBorderOpacityInput);
 
-    const borderOff = state.notchBorderWidth <= 0;
-    notchBorderOpacityInput.disabled = borderOff;
-    for (const row of document.querySelectorAll('[data-depends-on="notchBorderWidth"]')) {
-      row.classList.toggle("is-disabled", borderOff);
-    }
+    applyBorderDependency();
 
     showHeaderInput.checked = state.showHeader;
     showResetInput.checked = state.showResetCountdown;
@@ -460,6 +456,14 @@
     for (const block of document.querySelectorAll("[data-style-scope]")) {
       const scopes = String(block.dataset.styleScope || "").split(/\s+/).filter(Boolean);
       block.hidden = !scopes.includes(state.style);
+    }
+  }
+
+  function applyBorderDependency() {
+    const borderOff = state.notchBorderWidth <= 0;
+    notchBorderOpacityInput.disabled = borderOff;
+    for (const row of document.querySelectorAll('[data-depends-on="notchBorderWidth"]')) {
+      row.classList.toggle("is-disabled", borderOff);
     }
   }
 
@@ -993,6 +997,7 @@
       state.notchBorderWidth = Number.isFinite(v) ? Math.round(Math.max(0, Math.min(3, v)) * 100) / 100 : 2.5;
       notchBorderWidthVal.textContent = state.notchBorderWidth + "px";
       syncSliderFill(notchBorderWidthInput);
+      applyBorderDependency();
       scheduleSave();
     });
 
