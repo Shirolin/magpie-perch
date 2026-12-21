@@ -40,24 +40,6 @@ const (
 	tbWatchNoGap
 )
 
-func taskbarWatchStatusText(lang string, code int32) string {
-	switch code {
-	case tbWatchHidden:
-		return tr(lang, "状态：悬浮窗已隐藏", "Status: HUD hidden")
-	case tbWatchBarMissing:
-		return tr(lang, "状态：找不到任务栏", "Status: taskbar not found")
-	case tbWatchDesktopHidden:
-		return tr(lang, "状态：桌面当前不可见", "Status: desktop not visible")
-	case tbWatchUIAMissing:
-		return tr(lang, "状态：UIA 不可用，无法定位空档", "Status: UI Automation unavailable")
-	case tbWatchUIAFailed:
-		return tr(lang, "状态：UIA 读取任务栏失败", "Status: UI Automation read failed")
-	case tbWatchNoGap:
-		return tr(lang, "状态：任务栏没有空档", "Status: no free gap on taskbar")
-	}
-	return ""
-}
-
 type taskbarSnapshot struct {
 	Mode        string
 	Scale       float64

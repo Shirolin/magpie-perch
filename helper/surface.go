@@ -74,6 +74,7 @@ func (a *perchApp) setSurface(surface string) {
 		a.rebuildTrayMenu()
 	})
 	a.emitEffectiveOptionsPatch()
+	a.pushModel(false)
 }
 
 // applySurfaceConfig reconciles a settings-page surface change with the visible windows.

@@ -229,6 +229,8 @@ func (a *perchApp) snapshotModelLocked(now time.Time) RenderModel {
 	}
 	return RenderModel{
 		Style:              EffectiveStyle(a.cfg, a.winState),
+		Surface:            EffectiveSurface(a.cfg, a.winState),
+		TaskbarMode:        EffectiveTaskbarMode(a.cfg, a.winState),
 		BarColorMode:       EffectiveBarColorMode(a.cfg, a.winState),
 		Opacity:            EffectiveOpacity(a.cfg, a.winState),
 		WarnThresholdPct:   a.cfg.WarnThresholdPct,
@@ -594,6 +596,8 @@ func (a *perchApp) createWindow() {
 		OnRestart:           a.requestRestart,
 		OnQuit:              a.shutdown,
 		OnAccountAction:     a.handleAccountAction,
+		OnSetSurface:        a.selectSurfaceOption,
+		OnOpenSettings:      func() { go a.openNotchSettings() },
 	}
 
 	opts := mygo.WindowOptions{
@@ -712,9 +716,6 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 	} else {
 		sig.WriteString("|0")
 	}
-	if taskbarMode != "off" {
-		sig.WriteString(fmt.Sprintf("|ts:%d", a.taskbarWatcherStatus()))
-	}
 	if m.AccountsFollow {
 		sig.WriteString("|f1")
 	} else {
@@ -748,7 +749,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.triggerManualRefresh() },
 	}
 	openSettings := &mygo.MenuItem{
-		Label: tr(m.Lang, "打开设置", "Open settings"),
+		Label: tr(m.Lang, "设置…", "Settings…"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { go a.openNotchSettings() },
 	}
 	var undockItem *mygo.MenuItem
@@ -758,53 +759,31 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.setSurface("hud") },
 		}
 	}
-	styleSub := []*mygo.MenuItem{
-		{
-			Label:   tr(m.Lang, "玻璃卡片（步调进度条）", "Glass (pace bars)"),
+	styleSub := make([]*mygo.MenuItem, 0, len(styleMenuOptions))
+	for _, opt := range styleMenuOptions {
+		option := opt
+		styleSub = append(styleSub, &mygo.MenuItem{
+			Label:   tr(m.Lang, option.Zh, option.En),
 			Type:    mygo.MenuItemCheckbox,
-			Checked: m.Style == "glass",
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("glass") },
-		},
-		{
-			Label:   tr(m.Lang, "紧凑圆环（Magpie 风格）", "Rings (Magpie style)"),
-			Type:    mygo.MenuItemCheckbox,
-			Checked: m.Style == "rings",
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("rings") },
-		},
-		{
-			Label:   tr(m.Lang, "极简微仪表（超紧凑）", "Numbers (micro meters)"),
-			Type:    mygo.MenuItemCheckbox,
-			Checked: m.Style == "numbers",
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("numbers") },
-		},
-		{
-			Label:   tr(m.Lang, "单账号卡（顶部 Tab）", "Tabs (single account)"),
-			Type:    mygo.MenuItemCheckbox,
-			Checked: m.Style == "tabs",
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle("tabs") },
-		},
+			Checked: m.Style == option.ID,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setStyle(option.ID) },
+		})
 	}
-	styleLabel := tr(m.Lang, "HUD 外观样式", "HUD style")
-	if surface != "hud" {
-		styleLabel = tr(m.Lang, "HUD 外观样式（仅自由 HUD）", "HUD style (free HUD only)")
+	var styleItem *mygo.MenuItem
+	if surface == "hud" {
+		styleItem = &mygo.MenuItem{
+			Label:   tr(m.Lang, "HUD 外观样式", "HUD style"),
+			Submenu: styleSub,
+		}
 	}
-	styleItem := &mygo.MenuItem{
-		Label:    styleLabel,
-		Submenu:  styleSub,
-		Disabled: surface != "hud",
-	}
-	surfaceSub := make([]*mygo.MenuItem, 0, 3)
-	for _, it := range []struct{ id, zh, en string }{
-		{"hud", "自由 HUD", "Free HUD"},
-		{"notch", "贴边 Notch", "Edge notch"},
-		{"taskbar", "任务栏", "Taskbar"},
-	} {
-		entry := it
+	surfaceSub := make([]*mygo.MenuItem, 0, len(surfaceMenuOptions))
+	for _, opt := range surfaceMenuOptions {
+		option := opt
 		surfaceSub = append(surfaceSub, &mygo.MenuItem{
-			Label:   tr(m.Lang, entry.zh, entry.en),
+			Label:   tr(m.Lang, option.Zh, option.En),
 			Type:    mygo.MenuItemCheckbox,
-			Checked: surface == entry.id,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setSurface(entry.id) },
+			Checked: surfaceOptionChecked(option.ID, surface, taskbarMode),
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.selectSurfaceOption(option.ID) },
 		})
 	}
 	surfaceItem := &mygo.MenuItem{
@@ -866,117 +845,83 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 		},
 	)
 
-	notchShowSub := []*mygo.MenuItem{}
-	for _, it := range []struct{ id, zh, en string }{
-		{"show", "始终显示", "Always show"},
-		{"hover", "悬停显示", "Show on hover"},
-		{"hide", "隐藏（仅托盘）", "Hide (tray only)"},
-	} {
-		item := it
+	notchShowSub := make([]*mygo.MenuItem, 0, len(notchShowMenuOptions))
+	for _, opt := range notchShowMenuOptions {
+		option := opt
 		notchShowSub = append(notchShowSub, &mygo.MenuItem{
-			Label:   tr(m.Lang, item.zh, item.en),
+			Label:   tr(m.Lang, option.Zh, option.En),
 			Type:    mygo.MenuItemCheckbox,
-			Checked: notchShow == item.id,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setNotchShowLocal(item.id) },
+			Checked: notchShow == option.ID,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setNotchShowLocal(option.ID) },
 		})
 	}
-	notchEdgeSub := []*mygo.MenuItem{}
-	for _, it := range []struct{ id, zh, en string }{
-		{"right", "右侧", "Right"},
-		{"left", "左侧", "Left"},
-		{"top", "顶部", "Top"},
-		{"bottom", "底部", "Bottom"},
-	} {
-		item := it
+	notchEdgeSub := make([]*mygo.MenuItem, 0, len(notchEdgeMenuOptions)+2)
+	for _, opt := range notchEdgeMenuOptions {
+		option := opt
 		notchEdgeSub = append(notchEdgeSub, &mygo.MenuItem{
-			Label:   tr(m.Lang, item.zh, item.en),
+			Label:   tr(m.Lang, option.Zh, option.En),
 			Type:    mygo.MenuItemCheckbox,
-			Checked: notchEdge == item.id,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setNotchEdge(item.id) },
+			Checked: notchEdge == option.ID,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setNotchEdge(option.ID) },
 		})
 	}
 	notchEdgeSub = append(notchEdgeSub, mygo.Separator(), &mygo.MenuItem{
 		Label: tr(m.Lang, "重新居中", "Recentre"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.recentreNotch() },
 	})
-	notchLabel := tr(m.Lang, "贴边 Notch 选项", "Edge notch options")
-	if surface != "notch" {
-		notchLabel = tr(m.Lang, "贴边 Notch 选项（当前未启用）", "Edge notch options (inactive)")
-	}
-	notchItem := &mygo.MenuItem{
-		Label:    notchLabel,
-		Disabled: surface != "notch",
-		Submenu: []*mygo.MenuItem{
-			{
-				Label:   tr(m.Lang, "显示方式", "Show"),
-				Submenu: notchShowSub,
+	var notchItem *mygo.MenuItem
+	if surface == "notch" {
+		notchItem = &mygo.MenuItem{
+			Label: tr(m.Lang, "贴边 Notch 选项", "Edge notch options"),
+			Submenu: []*mygo.MenuItem{
+				{
+					Label:   tr(m.Lang, "显示方式", "Show"),
+					Submenu: notchShowSub,
+				},
+				{
+					Label:   tr(m.Lang, "贴边位置", "Edge"),
+					Submenu: notchEdgeSub,
+				},
 			},
-			{
-				Label:   tr(m.Lang, "贴边位置", "Edge"),
-				Submenu: notchEdgeSub,
-			},
-		},
-	}
-
-	taskbarSub := make([]*mygo.MenuItem, 0, 4)
-	for _, it := range []struct{ id, zh, en string }{
-		{"off", "关闭", "Off"},
-		{"left", "任务栏左侧空档", "Left gap"},
-		{"right", "任务栏右侧空档", "Right gap"},
-	} {
-		entry := it
-		checked := surface != "taskbar" && entry.id == "off"
-		if surface == "taskbar" && entry.id != "off" {
-			checked = taskbarMode == entry.id
-		}
-		taskbarSub = append(taskbarSub, &mygo.MenuItem{
-			Label:   tr(m.Lang, entry.zh, entry.en),
-			Type:    mygo.MenuItemCheckbox,
-			Checked: checked,
-			Click:   func(*mygo.MenuItem, *mygo.Window) { a.setTaskbarModeLocal(entry.id) },
-		})
-	}
-	if surface == "taskbar" {
-		if label := taskbarWatchStatusText(m.Lang, a.taskbarWatcherStatus()); label != "" {
-			taskbarSub = append(taskbarSub, mygo.Separator(), &mygo.MenuItem{Label: label, Disabled: true})
 		}
 	}
-	taskbarItem := &mygo.MenuItem{
-		Label:   tr(m.Lang, "任务栏模式", "Taskbar mode"),
-		Submenu: taskbarSub,
-	}
 
-	positionSub := make([]*mygo.MenuItem, 0, 4)
-	for _, it := range []struct{ id, zh, en string }{
-		{"top-right", "右上", "Top right"},
-		{"top-left", "左上", "Top left"},
-		{"bottom-right", "右下", "Bottom right"},
-		{"bottom-left", "左下", "Bottom left"},
-	} {
-		entry := it
-		positionSub = append(positionSub, &mygo.MenuItem{
-			Label: tr(m.Lang, entry.zh, entry.en),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.snapHudToCorner(entry.id) },
-		})
-	}
-	positionItem := &mygo.MenuItem{
-		Label:    tr(m.Lang, "悬浮窗位置", "HUD position"),
-		Submenu:  positionSub,
-		Disabled: surface != "hud",
+	var positionItem *mygo.MenuItem
+	if surface == "hud" {
+		positionSub := make([]*mygo.MenuItem, 0, 4)
+		for _, it := range []struct{ id, zh, en string }{
+			{"top-right", "右上", "Top right"},
+			{"top-left", "左上", "Top left"},
+			{"bottom-right", "右下", "Bottom right"},
+			{"bottom-left", "左下", "Bottom left"},
+		} {
+			entry := it
+			positionSub = append(positionSub, &mygo.MenuItem{
+				Label: tr(m.Lang, entry.zh, entry.en),
+				Click: func(*mygo.MenuItem, *mygo.Window) { a.snapHudToCorner(entry.id) },
+			})
+		}
+		positionItem = &mygo.MenuItem{
+			Label:   tr(m.Lang, "悬浮窗位置", "HUD position"),
+			Submenu: positionSub,
+		}
 	}
 
 	trayItems := []*mygo.MenuItem{toggle}
 	if undockItem != nil {
 		trayItems = append(trayItems, undockItem)
 	}
+	trayItems = append(trayItems, refresh, surfaceItem)
+	if positionItem != nil {
+		trayItems = append(trayItems, positionItem)
+	}
+	if notchItem != nil {
+		trayItems = append(trayItems, notchItem)
+	}
+	if styleItem != nil {
+		trayItems = append(trayItems, styleItem)
+	}
 	trayItems = append(trayItems,
-		refresh,
-		openSettings,
-		surfaceItem,
-		styleItem,
-		positionItem,
-		notchItem,
-		taskbarItem,
 		prioItem,
 		mygo.Separator(),
 		&mygo.MenuItem{
@@ -984,6 +929,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 			Submenu: sub,
 		},
 		mygo.Separator(),
+		openSettings,
 		restart,
 		quit,
 	)

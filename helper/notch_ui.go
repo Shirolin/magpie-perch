@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -1182,6 +1181,7 @@ func drawNotchResetAlert(snap NotchSnapshot, pal notchPalette) {
 }
 
 // buildNotchMenu is the notch window's right-click menu (main thread).
+// It keeps only quick actions; appearance tuning lives in the settings page.
 func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	if a.notch != nil {
 		a.notch.FoldHoldTill = time.Now().Add(2 * time.Second)
@@ -1191,33 +1191,10 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	show := EffectiveNotchShow(a.cfg, a.winState)
 	edge := EffectiveNotchEdge(a.cfg, a.winState)
 	docked := a.winState.Docked
-	weeklyRing := normalizeNotchWeeklyRing(EffectiveNotchWeeklyRing(a.cfg, a.winState))
-	weeklyDash := EffectiveNotchWeeklyDashed(a.cfg, a.winState)
-	adaptive := !EffectiveNotchAdaptiveOff(a.cfg, a.winState)
-	aa := EffectiveNotchAA(a.cfg, a.winState)
-	colorTransition := normalizeNotchColorTransition(EffectiveNotchColorTransition(a.cfg, a.winState))
-	watchPct := EffectiveNotchWatchPct(a.cfg, a.winState)
-	effWatch := watchPct
-	if effWatch <= 0 {
-		effWatch = a.cfg.WarnThresholdPct
-	}
-	critPct := EffectiveNotchCriticalPct(a.cfg, a.winState)
-	effCrit := critPct
-	if effCrit <= 0 {
-		effCrit = 100
-	}
-	resetOn := !EffectiveNotchResetAlertsOff(a.cfg, a.winState)
-	resetSound := !EffectiveNotchResetSoundOff(a.cfg, a.winState)
-	currentScale := EffectiveNotchScale(a.cfg, a.winState)
-	borderW := EffectiveNotchBorderWidth(a.cfg, a.winState)
-	borderOpacity := EffectiveNotchBorderOpacity(a.cfg, a.winState)
-	borderColor := EffectiveNotchBorderColor(a.cfg, a.winState)
-	monitor := a.winState.NotchMonitor
 	taskbarMode := EffectiveTaskbarMode(a.cfg, a.winState)
 	surface := EffectiveSurface(a.cfg, a.winState)
 	style := EffectiveStyle(a.cfg, a.winState)
 	a.mu.Unlock()
-	displays := notchDisplays()
 
 	if docked && surface == "notch" {
 		menu.Item(tr(lang, "取消吸附（恢复自由卡片）", "Undock (back to free HUD)")).OnClick(func() { a.setSurface("hud") })
@@ -1225,225 +1202,13 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	}
 
 	menu.Item(tr(lang, "立即刷新", "Refresh now")).OnClick(a.triggerManualRefresh)
-
-	menu.Submenu(tr(lang, "显示表面", "Surface"), func(sm *ui.Menu) {
-		for _, it := range []struct{ id, zh, en string }{
-			{"hud", "自由 HUD", "Free HUD"},
-			{"notch", "贴边 Notch", "Edge notch"},
-			{"taskbar", "任务栏", "Taskbar"},
-		} {
-			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(surface == item.id).OnClick(func() {
-				a.setSurface(item.id)
-			})
-		}
-	})
-
-	menu.Submenu(tr(lang, "HUD 外观样式", "HUD style"), func(sm *ui.Menu) {
-		for _, it := range []struct{ id, zh, en string }{
-			{"glass", "玻璃卡片（步调进度条）", "Glass (pace bars)"},
-			{"rings", "紧凑圆环（Magpie 风格）", "Rings (Magpie style)"},
-			{"numbers", "极简微仪表（超紧凑）", "Numbers (micro meters)"},
-			{"tabs", "单账号卡（顶部 Tab）", "Tabs (single account)"},
-		} {
-			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(style == item.id).OnClick(func() {
-				a.setStyle(item.id)
-			})
-		}
-	})
-
-	menu.Submenu(tr(lang, "显示方式", "Show"), func(sm *ui.Menu) {
-		for _, it := range []struct{ id, zh, en string }{
-			{"show", "始终显示", "Always show"},
-			{"hover", "悬停显示", "Show on hover"},
-			{"hide", "隐藏（仅托盘）", "Hide (tray only)"},
-		} {
-			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(show == item.id).OnClick(func() {
-				a.setNotchShowLocal(item.id)
-			})
-		}
-	})
-
-	menu.Submenu(tr(lang, "贴边位置", "Edge"), func(sm *ui.Menu) {
-		for _, it := range []struct{ id, zh, en string }{
-			{"right", "右侧", "Right"},
-			{"left", "左侧", "Left"},
-			{"top", "顶部", "Top"},
-			{"bottom", "底部", "Bottom"},
-		} {
-			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(edge == item.id).OnClick(func() {
-				a.setNotchEdge(item.id)
-			})
-		}
-		sm.Separator()
-		sm.Item(tr(lang, "重新居中", "Recentre")).OnClick(a.recentreNotch)
-	})
-
-	menu.Submenu(tr(lang, "屏幕", "Screen"), func(sm *ui.Menu) {
-		sm.Item(tr(lang, "自动（主屏）", "Automatic (primary)")).Checked(monitor == "").OnClick(func() {
-			a.setNotchMonitor("")
-		})
-		for _, d := range displays {
-			if strings.TrimSpace(d.Label) == "" {
-				continue
-			}
-			label := d.Label
-			if d.Bounds.Width > 0 && d.Bounds.Height > 0 {
-				label += fmt.Sprintf(" · %d×%d", d.Bounds.Width, d.Bounds.Height)
-			}
-			if d.Primary {
-				label += tr(lang, "（主屏）", " (primary)")
-			}
-			lbl := d.Label
-			sm.Item(label).Checked(monitor == lbl).OnClick(func() {
-				a.setNotchMonitor(lbl)
-			})
-		}
-	})
-
-	menu.Submenu(tr(lang, "任务栏模式", "Taskbar mode"), func(sm *ui.Menu) {
-		for _, it := range []struct{ id, zh, en string }{
-			{"off", "关闭", "Off"},
-			{"left", "任务栏左侧空档", "Left gap"},
-			{"right", "任务栏右侧空档", "Right gap"},
-		} {
-			item := it
-			checked := surface != "taskbar" && item.id == "off"
-			if surface == "taskbar" && item.id != "off" {
-				checked = taskbarMode == item.id
-			}
-			sm.Item(tr(lang, item.zh, item.en)).Checked(checked).OnClick(func() {
-				a.setTaskbarModeLocal(item.id)
-			})
-		}
-	})
-
-	menu.Submenu(tr(lang, "尺寸", "Size"), func(sm *ui.Menu) {
-		for _, scale := range []float64{0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25} {
-			item := scale
-			label := fmt.Sprintf("%d%%", int(math.Round(item*100)))
-			sm.Item(label).Checked(math.Abs(currentScale-item) < 0.005).OnClick(func() {
-				a.setNotchScale(item)
-			})
-		}
-	})
-
-	menu.Submenu(tr(lang, "边框", "Border"), func(bm *ui.Menu) {
-		bm.Submenu(tr(lang, "厚度", "Thickness"), func(tm *ui.Menu) {
-			for _, w := range []float64{0, 1, 1.5, 2, 2.5, 3} {
-				width := w
-				label := fmt.Sprintf("%.1f px", width)
-				if width == 0 {
-					label = tr(lang, "关闭", "Off")
-				}
-				tm.Item(label).Checked(math.Abs(borderW-width) < 0.01).OnClick(func() {
-					a.setNotchBorderWidth(width)
-				})
-			}
-		})
-		bm.Submenu(tr(lang, "透明度", "Opacity"), func(om *ui.Menu) {
-			for _, p := range []int{0, 5, 10, 15, 25, 50, 75, 100} {
-				pct := p
-				om.Item(fmt.Sprintf("%d%%", pct)).Checked(int(math.Round(borderOpacity*100)) == pct).OnClick(func() {
-					a.setNotchBorderOpacity(float64(pct) / 100)
-				})
-			}
-		})
-		bm.Submenu(tr(lang, "颜色", "Colour"), func(cm *ui.Menu) {
-			colors := []struct{ hex, zh, en string }{
-				{"#ffffff", "白色", "White"},
-				{"#000000", "黑色", "Black"},
-				{"#86868b", "灰色", "Gray"},
-				{"#0a84ff", "蓝色", "Blue"},
-				{"#00ff88", "绿色", "Green"},
-				{"#f2ff00", "黄色", "Yellow"},
-				{"#ff3f00", "红色", "Red"},
-				{"#bf5af2", "紫色", "Purple"},
-			}
-			for _, c := range colors {
-				col := c
-				cm.Item(tr(lang, col.zh, col.en)).Checked(strings.EqualFold(borderColor, col.hex)).OnClick(func() {
-					a.setNotchBorderColor(col.hex)
-				})
-			}
-		})
-	})
-
-	menu.Submenu(tr(lang, "周环", "Weekly ring"), func(sm *ui.Menu) {
-		for _, it := range []struct{ id, zh, en string }{
-			{"outside", "外置", "Outside"},
-			{"inside", "内置", "Inside"},
-			{"off", "关闭", "Off"},
-		} {
-			item := it
-			sm.Item(tr(lang, item.zh, item.en)).Checked(weeklyRing == item.id).OnClick(func() {
-				a.setNotchWeeklyRing(item.id)
-			})
-		}
-		sm.Separator()
-		sm.Item(tr(lang, "虚线", "Dashed")).Checked(weeklyDash).OnClick(a.toggleNotchWeeklyRingDashed)
-	})
-
-	menu.Submenu(tr(lang, "外观", "Appearance"), func(sm *ui.Menu) {
-		sm.Item(tr(lang, "自适应折叠配色", "Adaptive folded pill")).Checked(adaptive).OnClick(a.toggleNotchAdaptivePill)
-		sm.Separator()
-		sm.Submenu(tr(lang, "颜色过渡", "Colour transition"), func(cm *ui.Menu) {
-			cm.Item(tr(lang, "硬切", "Hard step")).Checked(colorTransition == "hard_step").OnClick(func() {
-				a.setNotchColorTransition("hard_step")
-			})
-			cm.Item(tr(lang, "颜色渐变", "Colour ramp")).Checked(colorTransition == "ramp").OnClick(func() {
-				a.setNotchColorTransition("ramp")
-			})
-		})
-		sm.Submenu(tr(lang, "警戒阈值", "Watch limit"), func(wm *ui.Menu) {
-			wm.Item(tr(lang, fmt.Sprintf("跟随配置（%d%%）", effWatch), fmt.Sprintf("Follow config (%d%%)", effWatch))).Checked(watchPct == 0).OnClick(func() {
-				a.setNotchWatchPct(0)
-			})
-			for _, pct := range []int{50, 60, 70, 80, 90} {
-				p := pct
-				wm.Item(fmt.Sprintf("%d%%", p)).Checked(watchPct == p).OnClick(func() {
-					a.setNotchWatchPct(p)
-				})
-			}
-		})
-		sm.Submenu(tr(lang, "严重阈值", "Critical limit"), func(cm *ui.Menu) {
-			for _, pct := range []int{100, 90, 80, 70, 60, 50} {
-				p := pct
-				cm.Item(fmt.Sprintf("%d%%", p)).Checked(effCrit == p).OnClick(func() {
-					a.setNotchCriticalPct(p)
-				})
-			}
-		})
-		sm.Separator()
-		sm.Submenu(tr(lang, "边框抗锯齿", "Border anti-aliasing"), func(am *ui.Menu) {
-			for _, it := range []struct{ id, zh, en string }{
-				{"ssaa", "SSAA 4x", "SSAA 4x"},
-				{"ssaa8x", "SSAA 8x", "SSAA 8x"},
-				{"ultra", "Ultra", "Ultra"},
-				{"vector", "矢量 SVG", "Vector SVG"},
-				{"subpixel", "子像素", "Subpixel"},
-				{"off", "关闭", "Off"},
-			} {
-				item := it
-				am.Item(tr(lang, item.zh, item.en)).Checked(aa == item.id).OnClick(func() {
-					a.setNotchAA(item.id)
-				})
-			}
-		})
-	})
-
-	menu.Submenu(tr(lang, "重置提醒", "Reset alerts"), func(sm *ui.Menu) {
-		sm.Item(tr(lang, "重置时显示卡片", "Reset notifications")).Checked(resetOn).OnClick(a.toggleNotchResetAlerts)
-		sm.Item(tr(lang, "通知声音", "Notification sound")).Checked(resetSound).OnClick(a.toggleNotchResetSound)
-		sm.Separator()
-		sm.Item(tr(lang, "预览重置卡片", "Preview reset card")).OnClick(a.previewNotchResetAlert)
-	})
+	addSurfaceMenu(menu, lang, surface, taskbarMode, a.selectSurfaceOption)
+	addStyleMenu(menu, lang, style, a.setStyle)
+	addNotchShowMenu(menu, lang, show, a.setNotchShowLocal)
+	addNotchEdgeMenu(menu, lang, edge, a.setNotchEdge, a.recentreNotch)
 
 	menu.Separator()
-	menu.Item(tr(lang, "设置…", "Settings…")).OnClick(a.openNotchSettings)
+	menu.Item(tr(lang, "设置…", "Settings…")).OnClick(func() { go a.openNotchSettings() })
 	menu.Item(tr(lang, "重启", "Restart")).OnClick(a.requestRestart)
 	menu.Item(tr(lang, "退出", "Quit")).Danger().OnClick(a.shutdown)
 }

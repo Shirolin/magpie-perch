@@ -24,6 +24,8 @@ const (
 // re-renders cleanly on the main thread without partial-state races.
 type RenderModel struct {
 	Style              string // "glass" | "rings" | "numbers" | "tabs"
+	Surface            string // "hud" | "notch" | "taskbar"
+	TaskbarMode        string // "left" | "right" while Surface is "taskbar"
 	BarColorMode       string // "status" | "provider"
 	Opacity            float64
 	WarnThresholdPct   int
@@ -375,6 +377,8 @@ type uiCallbacks struct {
 	OnRestart           func()
 	OnQuit              func()
 	OnAccountAction     func(AccountAction)
+	OnSetSurface        func(string)
+	OnOpenSettings      func()
 }
 
 func buildAccountsMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks) {
@@ -452,24 +456,12 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 		}
 		menu.Item(refreshLabel).Disabled(m.Refreshing).OnClick(cb.OnRefresh)
 
-		menu.Submenu(tr(m.Lang, "外观样式", "Style"), func(sm *ui.Menu) {
-			styles := []struct {
-				id, label string
-			}{
-				{"glass", tr(m.Lang, "玻璃卡片（步调进度条）", "Glass (pace bars)")},
-				{"rings", tr(m.Lang, "紧凑圆环（Magpie 风格）", "Rings (Magpie style)")},
-				{"numbers", tr(m.Lang, "极简微仪表（超紧凑）", "Numbers (micro meters)")},
-				{"tabs", tr(m.Lang, "单账号卡（顶部 Tab）", "Tabs (single account)")},
-			}
-			for _, st := range styles {
-				item := st
-				sm.Item(item.label).Checked(m.Style == item.id).OnClick(func() {
-					if cb.OnSetStyle != nil {
-						cb.OnSetStyle(item.id)
-					}
-				})
+		addSurfaceMenu(menu, m.Lang, m.Surface, m.TaskbarMode, func(id string) {
+			if cb.OnSetSurface != nil {
+				cb.OnSetSurface(id)
 			}
 		})
+		addStyleMenu(menu, m.Lang, m.Style, cb.OnSetStyle)
 
 		menu.Submenu(tr(m.Lang, "进度条配色", "Bar colors"), func(sm *ui.Menu) {
 			modes := []struct {
@@ -520,6 +512,9 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 
 		menu.Item(tr(m.Lang, "锁定位置", "Lock position")).Checked(m.Locked).OnClick(cb.OnToggleLock)
 		menu.Separator()
+		if cb.OnOpenSettings != nil {
+			menu.Item(tr(m.Lang, "设置…", "Settings…")).OnClick(cb.OnOpenSettings)
+		}
 		menu.Item(tr(m.Lang, "隐藏到托盘", "Hide to tray")).OnClick(cb.OnHide)
 		menu.Item(tr(m.Lang, "重启", "Restart")).OnClick(cb.OnRestart)
 		menu.Item(tr(m.Lang, "退出", "Quit")).Danger().OnClick(cb.OnQuit)
