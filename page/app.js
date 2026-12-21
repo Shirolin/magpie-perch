@@ -143,6 +143,15 @@
   const searchInput = document.getElementById("settings-search");
   const searchEmpty = document.getElementById("search-empty");
   const advancedCard = document.getElementById("advanced-card");
+  const styleRadios = styleOptions.map((label) => label.querySelector('input[type="radio"]'));
+  const settingBlocks = Array.from(document.querySelectorAll(".setting-block[data-setting]"));
+  const styleScopeBlocks = Array.from(document.querySelectorAll("[data-style-scope]"));
+  const borderDependRows = Array.from(document.querySelectorAll('[data-depends-on="notchBorderWidth"]'));
+  const searchableBlocks = Array.from(document.querySelectorAll(".searchable"));
+  const styleSections = Array.from(document.querySelectorAll("section.card, details.card")).filter(
+    (section) => section !== advancedCard,
+  );
+  const advancedGroups = advancedCard ? Array.from(advancedCard.querySelectorAll(".advanced-group")) : [];
 
   let state = { ...DEFAULTS };
   let rawOptions = {};
@@ -157,6 +166,19 @@
   let resetTimer = null;
   let hideAllArmed = false;
   let hideAllTimer = null;
+  let searchIndex = null;
+  let scopeStyleCache = null;
+  let borderOffCache = null;
+  let accountsSig = null;
+  let notchSlotsSig = null;
+
+  function sameSig(prev, next) {
+    if (!prev || prev.length !== next.length) return false;
+    for (let i = 0; i < next.length; i++) {
+      if (prev[i] !== next[i]) return false;
+    }
+    return true;
+  }
 
   const bridge = typeof magpie !== "undefined" ? magpie : null;
   const i18n = globalThis.PerchI18n;
@@ -184,6 +206,7 @@
     for (const node of document.querySelectorAll("[data-i18n-aria-label]")) {
       node.setAttribute("aria-label", t(node.getAttribute("data-i18n-aria-label")));
     }
+    searchIndex = null;
     renderStatus();
   }
 
@@ -359,24 +382,44 @@
     const max = Number(input.max);
     const val = Number(input.value);
     const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
-    input.style.setProperty("--fill", pct.toFixed(2) + "%");
+    const fill = pct.toFixed(2) + "%";
+    if (input._fill === fill) return;
+    input._fill = fill;
+    input.style.setProperty("--fill", fill);
+  }
+
+  function setText(el, value) {
+    if (el && el.textContent !== value) el.textContent = value;
+  }
+
+  function setValue(el, value) {
+    if (el && el.value !== value) el.value = value;
+  }
+
+  function setChecked(el, value) {
+    if (el && el.checked !== value) el.checked = value;
+  }
+
+  function setHidden(el, value) {
+    if (el && el.hidden !== value) el.hidden = value;
   }
 
   function render() {
-    for (const label of styleOptions) {
-      const radio = label.querySelector('input[type="radio"]');
+    for (let i = 0; i < styleOptions.length; i++) {
+      const label = styleOptions[i];
+      const radio = styleRadios[i];
       const active = label.dataset.style === state.style;
       label.classList.toggle("active", active);
-      if (radio) radio.checked = active;
+      if (radio) setChecked(radio, active);
     }
 
     const opPct = Math.round(state.opacity * 100);
-    opacityInput.value = String(opPct);
-    opacityVal.textContent = opPct + "%";
+    setValue(opacityInput, String(opPct));
+    setText(opacityVal, opPct + "%");
     syncSliderFill(opacityInput);
 
-    warnInput.value = String(state.warnThresholdPct);
-    warnVal.textContent = state.warnThresholdPct + "%";
+    setValue(warnInput, String(state.warnThresholdPct));
+    setText(warnVal, state.warnThresholdPct + "%");
     syncSliderFill(warnInput);
 
     for (const btn of intervalBtns) {
@@ -402,11 +445,12 @@
     for (const btn of surfaceBtns) {
       const active = btn.dataset.surface === state.surface;
       btn.classList.toggle("active", active);
-      btn.setAttribute("aria-checked", active ? "true" : "false");
+      const aria = active ? "true" : "false";
+      if (btn.getAttribute("aria-checked") !== aria) btn.setAttribute("aria-checked", aria);
     }
     if (styleCard) styleCard.classList.toggle("surface-inactive", state.surface !== "hud");
-    if (styleInactiveNote) styleInactiveNote.hidden = state.surface === "hud";
-    if (taskbarBlock) taskbarBlock.hidden = state.surface !== "taskbar";
+    setHidden(styleInactiveNote, state.surface === "hud");
+    setHidden(taskbarBlock, state.surface !== "taskbar");
 
     for (const btn of taskbarModeBtns) {
       btn.classList.toggle("active", btn.dataset.taskbarMode === state.taskbarMode);
@@ -414,8 +458,8 @@
 
     if (notchScaleInput) {
       const scalePct = Math.round(state.notchScale * 100);
-      notchScaleInput.value = String(scalePct);
-      if (notchScaleVal) notchScaleVal.textContent = scalePct + "%";
+      setValue(notchScaleInput, String(scalePct));
+      setText(notchScaleVal, scalePct + "%");
       syncSliderFill(notchScaleInput);
     }
 
@@ -423,29 +467,28 @@
       btn.classList.toggle("active", btn.dataset.notchWeekly === state.notchWeeklyRing);
     }
 
-    notchBorderWidthInput.value = String(state.notchBorderWidth);
-    notchBorderWidthVal.textContent = state.notchBorderWidth + "px";
+    setValue(notchBorderWidthInput, String(state.notchBorderWidth));
+    setText(notchBorderWidthVal, state.notchBorderWidth + "px");
     syncSliderFill(notchBorderWidthInput);
 
-    notchBorderOpacityInput.value = String(Math.round(state.notchBorderOpacity * 100));
-    notchBorderOpacityVal.textContent = Math.round(state.notchBorderOpacity * 100) + "%";
+    setValue(notchBorderOpacityInput, String(Math.round(state.notchBorderOpacity * 100)));
+    setText(notchBorderOpacityVal, Math.round(state.notchBorderOpacity * 100) + "%");
     syncSliderFill(notchBorderOpacityInput);
 
     applyBorderDependency();
 
-    showHeaderInput.checked = state.showHeader;
-    showResetInput.checked = state.showResetCountdown;
-    showPlanInput.checked = state.showPlanBadge;
-    showPaceInput.checked = state.showPaceMarks;
-    showSparklineInput.checked = state.showSparkline;
-    alwaysOnTopInput.checked = state.alwaysOnTop;
-    accountsFollowInput.checked = state.accountsFollow;
+    setChecked(showHeaderInput, state.showHeader);
+    setChecked(showResetInput, state.showResetCountdown);
+    setChecked(showPlanInput, state.showPlanBadge);
+    setChecked(showPaceInput, state.showPaceMarks);
+    setChecked(showSparklineInput, state.showSparkline);
+    setChecked(alwaysOnTopInput, state.alwaysOnTop);
+    setChecked(accountsFollowInput, state.accountsFollow);
 
-    portInput.value = state.port > 0 ? String(state.port) : "";
+    setValue(portInput, state.port > 0 ? String(state.port) : "");
     portInput.classList.remove("invalid");
-    portInput.removeAttribute("aria-invalid");
+    if (portInput.hasAttribute("aria-invalid")) portInput.removeAttribute("aria-invalid");
 
-    renderRowMeta();
     renderAccounts();
     renderNotchSlots();
     applyScopeVisibility();
@@ -453,7 +496,9 @@
   }
 
   function applyScopeVisibility() {
-    for (const block of document.querySelectorAll("[data-style-scope]")) {
+    if (scopeStyleCache === state.style) return;
+    scopeStyleCache = state.style;
+    for (const block of styleScopeBlocks) {
       const scopes = String(block.dataset.styleScope || "").split(/\s+/).filter(Boolean);
       block.hidden = !scopes.includes(state.style);
     }
@@ -461,14 +506,16 @@
 
   function applyBorderDependency() {
     const borderOff = state.notchBorderWidth <= 0;
+    if (borderOffCache === borderOff) return;
+    borderOffCache = borderOff;
     notchBorderOpacityInput.disabled = borderOff;
-    for (const row of document.querySelectorAll('[data-depends-on="notchBorderWidth"]')) {
+    for (const row of borderDependRows) {
       row.classList.toggle("is-disabled", borderOff);
     }
   }
 
   function enhanceRows() {
-    for (const block of document.querySelectorAll(".setting-block[data-setting]")) {
+    for (const block of settingBlocks) {
       const label = block.querySelector(".control-label");
       const key = block.dataset.setting;
       if (!label || !key || label.querySelector(".row-meta")) continue;
@@ -490,10 +537,11 @@
       meta.appendChild(btn);
       label.appendChild(meta);
     }
+    renderRowMeta();
   }
 
   function renderRowMeta() {
-    for (const block of document.querySelectorAll(".setting-block[data-setting]")) {
+    for (const block of settingBlocks) {
       const key = block.dataset.setting;
       const note = block.querySelector(".default-note");
       const btn = block.querySelector(".item-reset");
@@ -506,41 +554,134 @@
     }
   }
 
-  function applySearch() {
-    const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
-    const tokens = query.split(/\s+/).filter(Boolean);
-    let visibleCount = 0;
-    for (const block of document.querySelectorAll(".searchable")) {
+  function buildSearchIndex() {
+    const sectionByEl = new Map(
+      styleSections.map((el) => [
+        el,
+        { el, hidden: el.classList.contains("search-hidden"), visible: false },
+      ]),
+    );
+    const groupByEl = new Map(
+      advancedGroups.map((el) => [
+        el,
+        { el, hidden: el.classList.contains("search-hidden"), visible: false },
+      ]),
+    );
+    const adv = advancedCard
+      ? { el: advancedCard, hidden: advancedCard.classList.contains("search-hidden"), visible: false }
+      : null;
+    const entries = searchableBlocks.map((block) => {
       const scope = block.closest(".advanced-group") || block.closest("details, section");
       const heading = scope ? (scope.querySelector("summary, h2, h3")?.textContent || "") : "";
-      const haystack = ((block.dataset.search || "") + " " + heading + " " + block.textContent).toLowerCase();
-      const match = tokens.every((token) => haystack.includes(token));
-      const hide = tokens.length > 0 && !match;
-      block.classList.toggle("search-hidden", hide);
-      if (!hide && !block.hidden) visibleCount++;
+      return {
+        block,
+        haystack: ((block.dataset.search || "") + " " + heading + " " + block.textContent).toLowerCase(),
+        hidden: block.classList.contains("search-hidden"),
+        section: sectionByEl.get(block.closest("section.card, details.card")) || null,
+        group: groupByEl.get(block.closest(".advanced-group")) || null,
+        inAdvanced: !!(adv && adv.el.contains(block)),
+      };
+    });
+    searchIndex = {
+      entries,
+      sections: Array.from(sectionByEl.values()),
+      advanced: adv ? { ...adv, groups: Array.from(groupByEl.values()) } : null,
+    };
+  }
+
+  function clearSearchFilter() {
+    for (const entry of searchIndex.entries) {
+      if (!entry.hidden) continue;
+      entry.hidden = false;
+      entry.block.classList.toggle("search-hidden", false);
     }
-    for (const section of document.querySelectorAll("section.card, details.card")) {
-      if (section === advancedCard) continue;
-      const blocks = Array.from(section.querySelectorAll(".searchable"));
-      const any = blocks.some((b) => !b.classList.contains("search-hidden") && !b.hidden);
-      section.classList.toggle("search-hidden", tokens.length > 0 && !any);
+    for (const section of searchIndex.sections) {
+      if (!section.hidden) continue;
+      section.hidden = false;
+      section.el.classList.toggle("search-hidden", false);
     }
-    if (advancedCard) {
-      const blocks = Array.from(advancedCard.querySelectorAll(".searchable"));
-      const any = blocks.some((b) => !b.classList.contains("search-hidden") && !b.hidden);
-      advancedCard.classList.toggle("search-hidden", tokens.length > 0 && !any);
-      if (tokens.length > 0 && any) advancedCard.open = true;
-      for (const group of advancedCard.querySelectorAll(".advanced-group")) {
-        const gblocks = Array.from(group.querySelectorAll(".searchable"));
-        const gany = gblocks.some((b) => !b.classList.contains("search-hidden") && !b.hidden);
-        group.classList.toggle("search-hidden", tokens.length > 0 && !gany);
+    const adv = searchIndex.advanced;
+    if (adv) {
+      if (adv.hidden) {
+        adv.hidden = false;
+        adv.el.classList.toggle("search-hidden", false);
+      }
+      for (const group of adv.groups) {
+        if (!group.hidden) continue;
+        group.hidden = false;
+        group.el.classList.toggle("search-hidden", false);
       }
     }
-    if (searchEmpty) searchEmpty.hidden = !(tokens.length > 0 && visibleCount === 0);
+  }
+
+  function applySearch() {
+    if (!searchIndex) buildSearchIndex();
+    const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+    const tokens = query ? query.split(/\s+/) : [];
+    if (tokens.length === 0) {
+      clearSearchFilter();
+      if (searchEmpty) setHidden(searchEmpty, true);
+      return;
+    }
+    for (const section of searchIndex.sections) section.visible = false;
+    const adv = searchIndex.advanced;
+    if (adv) {
+      adv.visible = false;
+      for (const group of adv.groups) group.visible = false;
+    }
+    let visibleCount = 0;
+    for (const entry of searchIndex.entries) {
+      const haystack = entry.haystack;
+      let hide = false;
+      for (const token of tokens) {
+        if (!haystack.includes(token)) {
+          hide = true;
+          break;
+        }
+      }
+      if (entry.hidden !== hide) {
+        entry.hidden = hide;
+        entry.block.classList.toggle("search-hidden", hide);
+      }
+      if (hide || entry.block.hidden) continue;
+      visibleCount++;
+      if (entry.section) entry.section.visible = true;
+      if (entry.group) entry.group.visible = true;
+      if (entry.inAdvanced && adv) adv.visible = true;
+    }
+    for (const section of searchIndex.sections) {
+      const hide = !section.visible;
+      if (section.hidden === hide) continue;
+      section.hidden = hide;
+      section.el.classList.toggle("search-hidden", hide);
+    }
+    if (adv) {
+      const hide = !adv.visible;
+      if (adv.hidden !== hide) {
+        adv.hidden = hide;
+        adv.el.classList.toggle("search-hidden", hide);
+      }
+      if (adv.visible && !adv.el.open) adv.el.open = true;
+      for (const group of adv.groups) {
+        const ghide = !group.visible;
+        if (group.hidden === ghide) continue;
+        group.hidden = ghide;
+        group.el.classList.toggle("search-hidden", ghide);
+      }
+    }
+    if (searchEmpty) setHidden(searchEmpty, visibleCount !== 0);
   }
 
   function renderNotchSlots() {
     if (!notchSlotsEl) return;
+    const sig = [
+      state.notchSlots,
+      state.accountOrder,
+      state.knownAccounts,
+      i18n ? i18n.lang : "",
+    ];
+    if (sameSig(notchSlotsSig, sig)) return;
+    notchSlotsSig = sig;
     notchSlotsEl.textContent = "";
     const list = orderedAccounts();
     if (!list.length) {
@@ -587,6 +728,15 @@
   }
 
   function renderAccounts() {
+    const sig = [
+      state.accountsFollow,
+      state.hiddenAccounts,
+      state.accountOrder,
+      state.knownAccounts,
+      i18n ? i18n.lang : "",
+    ];
+    if (sameSig(accountsSig, sig)) return;
+    accountsSig = sig;
     accountsList.textContent = "";
     const hiddenSet = new Set(state.hiddenAccounts);
     const list = orderedAccounts();
@@ -1080,6 +1230,7 @@
     if (i18n) {
       i18n.onChange(() => {
         translateStatic();
+        renderRowMeta();
         render();
       });
     }
