@@ -942,11 +942,7 @@ func notchPillDrawGeom(snap NotchSnapshot, pillLen, pillDepth float32) (center, 
 	}
 	length = pillLen * (1 + s)
 	depth = pillDepth * (1 - s*0.35)
-	if snap.DragDir > 0 {
-		center -= pillLen * s * 0.5
-	} else if snap.DragDir < 0 {
-		center += pillLen * s * 0.5
-	}
+	center -= pillLen * s * 0.5
 	gripAlong = center + length/2 + notchGripOffset
 	return
 }

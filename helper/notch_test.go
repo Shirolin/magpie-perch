@@ -386,13 +386,19 @@ func TestNotchDragStretchStaysInsideWindow(t *testing.T) {
 			W, H := NotchWindowSize(edge)
 			pillLen, _ := NotchPillLayoutFor(edge, n)
 			pillDepth := notchPillDepthFor(edge)
+			restGrip := notchGripAlong(pillLen)
 			for _, vel := range []float64{3000, -3000} {
-				s, shift, dir := notchDragStretchState(edge, n, vel)
-				if s <= 0.05 || s > notchDragMaxStretch+1e-6 || dir == 0 {
-					t.Fatalf("n=%d %s vel=%v stretch=%v shift=%v dir=%v", n, edge, vel, s, shift, dir)
+				s, shift := notchDragStretchState(edge, n, vel)
+				if s <= 0.05 || s > notchDragMaxStretch+1e-6 {
+					t.Fatalf("n=%d %s vel=%v stretch=%v shift=%v", n, edge, vel, s, shift)
 				}
-				snap := NotchSnapshot{Edge: edge, Width: W, Height: H, Dragging: true, DragStretch: s, DragShift: shift, DragDir: dir, Cells: make([]notchCell, n)}
+				snap := NotchSnapshot{Edge: edge, Width: W, Height: H, Dragging: true, DragStretch: s, DragShift: shift, Cells: make([]notchCell, n)}
 				pc, dl, dd, grip := notchPillDrawGeom(snap, pillLen, pillDepth)
+				// The window centre shifts by DragShift; the drawn grip must cancel
+				// it so the grip stays under the pointer in both drag directions.
+				if got := shift + (grip - restGrip); math.Abs(float64(got)) > 0.01 {
+					t.Fatalf("n=%d %s vel=%v grip drifts from hand by %v", n, edge, vel, got)
+				}
 				if dl <= pillLen || dd >= pillDepth {
 					t.Fatalf("n=%d %s vel=%v pill did not stretch/thin: len %v->%v depth %v->%v", n, edge, vel, pillLen, dl, pillDepth, dd)
 				}
@@ -411,8 +417,8 @@ func TestNotchDragStretchStaysInsideWindow(t *testing.T) {
 			}
 		}
 	}
-	if s, shift, dir := notchDragStretchState("right", 3, 0.2); s != 0 || shift != 0 || dir != 0 {
-		t.Fatalf("slow drag should not stretch: %v %v %v", s, shift, dir)
+	if s, shift := notchDragStretchState("right", 3, 0.2); s != 0 || shift != 0 {
+		t.Fatalf("slow drag should not stretch: %v %v", s, shift)
 	}
 }
 
@@ -513,6 +519,24 @@ func TestNotchPerimCarryWrapsCornersContinuously(t *testing.T) {
 	nearBottom := notchPerimForPoint(area, W-3, H-2)
 	if math.Abs(nearRight-nearBottom) > 3 {
 		t.Fatalf("corner projection mismatch: %v vs %v", nearRight, nearBottom)
+	}
+	// Every edge, including the left one, must project to its own perimeter
+	// coordinate and advance in the right direction as the cursor moves.
+	for _, tc := range []struct {
+		edge string
+		x, y float64
+	}{
+		{"top", 500, 0}, {"right", W, 400}, {"bottom", 700, H}, {"left", 0, 250},
+	} {
+		want := notchPerimFromEdge(tc.edge, map[string]float64{"top": tc.x, "right": tc.y, "bottom": tc.x, "left": tc.y}[tc.edge], area)
+		if got := notchPerimForPoint(area, tc.x, tc.y); math.Abs(notchPerimDelta(got, want, P)) > 0.5 {
+			t.Fatalf("%s projection = %v, want %v", tc.edge, got, want)
+		}
+	}
+	p0 := notchPerimForPoint(area, 0, 300)
+	p1 := notchPerimForPoint(area, 0, 340)
+	if delta := notchPerimDelta(p1, p0, P); delta > -39 || delta < -41 {
+		t.Fatalf("left-edge downward drag delta = %v, want about -40", delta)
 	}
 }
 

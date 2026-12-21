@@ -89,7 +89,6 @@ type NotchSnapshot struct {
 	Dragging    bool
 	DragStretch float32   // 0..notchDragMaxStretch speed stretch while carried
 	DragShift   float32   // local along shift of the hand during stretch, 0 outside drag
-	DragDir     float32   // -1/0/+1 carried velocity direction along the edge
 	WeeklyRing  string    // "off" | "inside" | "outside"
 	WeeklyDash  bool      // dashed weekly ring
 	BehindKnown bool      // folded rest pill follows the sampled backdrop
@@ -222,7 +221,6 @@ type notchRuntime struct {
 	DragCells    int
 	DragStretch  float32
 	DragShift    float32
-	DragDir      float32
 	dragVel      float64
 	dragLastAt   time.Time
 	dragLastPos  float64
@@ -968,22 +966,33 @@ func notchPerimForPoint(area Rect2D, x, y float64) float64 {
 	if W <= 0 || H <= 0 {
 		return 0
 	}
-	u := clampFloat((x-X)/W, 0, 1)
-	v := clampFloat((y-Y)/H, 0, 1)
-	dl, dr := x-X, X+W-x
-	dt, db := y-Y, Y+H-y
-	// Each corner's linear coordinate matches the edge projections exactly and
-	// stays continuous round the corner; bilinear weights keep the whole map
-	// continuous through the interior too.
-	pTL := dl - dt
-	pTR := W + dt - dr
-	pBR := W + H + dr - db
-	pBL := 2*W + H + db - dl
-	wTL := (1 - u) * (1 - v)
-	wTR := u * (1 - v)
-	wBL := (1 - u) * v
-	wBR := u * v
-	p := wTL*pTL + wTR*pTR + wBL*pBL + wBR*pBR
+	// Project the cursor radially from the work-area centre onto the border.
+	// This matches the edge projection exactly on all four edges (including the
+	// left edge, where the old corner-bilinear blend folded onto the right edge
+	// and reversed drag motion) and stays continuous round corners.
+	dx := (x - (X + W/2)) / (W / 2)
+	dy := (y - (Y + H/2)) / (H / 2)
+	if math.Abs(dx) < 1e-9 && math.Abs(dy) < 1e-9 {
+		return 0
+	}
+	var p float64
+	if math.Abs(dy) >= math.Abs(dx) {
+		ex := dx / math.Abs(dy)
+		px := (ex + 1) * 0.5 * W
+		if dy < 0 {
+			p = px
+		} else {
+			p = W + H + (W - px)
+		}
+	} else {
+		ey := dy / math.Abs(dx)
+		py := (ey + 1) * 0.5 * H
+		if dx > 0 {
+			p = W + py
+		} else {
+			p = 2*W + H + (H - py)
+		}
+	}
 	return notchPerimWrap(p, 2*(W+H))
 }
 
@@ -1290,7 +1299,6 @@ func (a *perchApp) buildNotchSnapshot() (snap NotchSnapshot) {
 			snap.Width, snap.Height = NotchWindowSize(rt.DragEdge)
 			snap.DragStretch = rt.DragStretch
 			snap.DragShift = rt.DragShift
-			snap.DragDir = rt.DragDir
 		} else if rt.Landing {
 			snap.Edge = rt.landEdge
 			snap.Width, snap.Height = NotchWindowSize(rt.landEdge)
@@ -1379,7 +1387,6 @@ func notchViewHash(snap NotchSnapshot) uint64 {
 	writeB(snap.Dragging)
 	writeF(snap.DragStretch)
 	writeF(snap.DragShift)
-	writeF(snap.DragDir)
 	writeS(snap.WeeklyRing)
 	writeB(snap.WeeklyDash)
 	writeB(snap.BehindKnown)
@@ -3542,7 +3549,6 @@ func (a *perchApp) beginNotchCarry(fromGrip bool) {
 	rt.DragArea = area
 	rt.DragStretch = 0
 	rt.DragShift = 0
-	rt.DragDir = 0
 	rt.dragVel = 0
 	rt.dragLastAt = time.Time{}
 	rt.DragCells = len(a.buildNotchSnapshot().Cells)
@@ -3565,9 +3571,9 @@ func (a *perchApp) beginNotchCarry(fromGrip bool) {
 	a.applyNotch()
 }
 
-func notchDragStretchState(edge string, n int, vel float64) (stretch, shift, dir float32) {
+func notchDragStretchState(edge string, n int, vel float64) (stretch, shift float32) {
 	if math.Abs(vel) < 1 {
-		return 0, 0, 0
+		return 0, 0
 	}
 	frac := math.Abs(vel) / notchDragStretchSpd
 	if frac > 1 {
@@ -3576,7 +3582,7 @@ func notchDragStretchState(edge string, n int, vel float64) (stretch, shift, dir
 	s := float32(notchDragMaxStretch * frac)
 	baseLen, _ := NotchPillLayoutFor(edge, n)
 	if baseLen <= 0 {
-		return 0, 0, 0
+		return 0, 0
 	}
 	const pillMargin float32 = 2
 	const gripMargin float32 = 12
@@ -3590,33 +3596,22 @@ func notchDragStretchState(edge string, n int, vel float64) (stretch, shift, dir
 		highGripRoom = 0
 	}
 	ext := baseLen * s
-	if vel > 0 {
-		// Trailing (low) end extends; slide the window negative if the grip end
-		// has room, so the hand keeps its screen position.
-		dir = 1
-		q := ext - lowRoom
-		if q < 0 {
-			q = 0
-		}
-		if q > highGripRoom {
-			q = highGripRoom
-		}
-		if ext > lowRoom+q {
-			ext = lowRoom + q
-			s = ext / baseLen
-		}
-		shift = -q
-	} else {
-		// Trailing (high) end extends; sliding the window positive cancels in
-		// local coordinates, leaving the grip in place while the low end gains room.
-		dir = -1
-		if ext > lowRoom {
-			ext = lowRoom
-			s = ext / baseLen
-		}
-		shift = ext
+	// The pill always draws out from the grip end away from the hand, so the
+	// grip and cells stay under the pointer; only when the low end fills its
+	// room and the grip end has slack does the window slide to make extra room.
+	q := ext - lowRoom
+	if q < 0 {
+		q = 0
 	}
-	return s, shift, dir
+	if q > highGripRoom {
+		q = highGripRoom
+	}
+	if ext > lowRoom+q {
+		ext = lowRoom + q
+		s = ext / baseLen
+	}
+	shift = -q
+	return s, shift
 }
 
 func (a *perchApp) notchDragTick() {
@@ -3684,12 +3679,12 @@ func (a *perchApp) notchDragTick() {
 	rt.dragLastAt = now
 	rt.dragLastPos = alongScreen
 
-	prevStretch, prevShift, prevDir := rt.DragStretch, rt.DragShift, rt.DragDir
-	rt.DragStretch, rt.DragShift, rt.DragDir = notchDragStretchState(edge, rt.DragCells, rt.dragVel/scale)
+	prevStretch, prevShift := rt.DragStretch, rt.DragShift
+	rt.DragStretch, rt.DragShift = notchDragStretchState(edge, rt.DragCells, rt.dragVel/scale)
 	changed := edge != prevEdge || disp != rt.DragLabel || math.Abs(along-rt.DragAlong) > 0.0005 ||
 		math.Abs(along-prevShown) > 0.0002 ||
 		math.Abs(float64(rt.DragStretch-prevStretch)) > 0.0004 ||
-		math.Abs(float64(rt.DragShift-prevShift)) > 0.05 || rt.DragDir != prevDir
+		math.Abs(float64(rt.DragShift-prevShift)) > 0.05
 	rt.DragEdge = edge
 	rt.DragAlong = along
 	rt.DragLabel = disp
@@ -3728,7 +3723,6 @@ func (a *perchApp) endNotchCarry() {
 	rt.DragCells = 0
 	rt.DragStretch = 0
 	rt.DragShift = 0
-	rt.DragDir = 0
 	rt.dragVel = 0
 	rt.dragLastAt = time.Time{}
 	rt.setGripState(false, false, now)
