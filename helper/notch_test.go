@@ -1038,3 +1038,56 @@ func TestNotchViewHashIgnoresAnimationFields(t *testing.T) {
 		t.Fatal("cell data change must rebuild")
 	}
 }
+
+func TestNotchDisplayGeoMapsPixelsLikeMyGo(t *testing.T) {
+	geos := []notchDisplayGeo{
+		{
+			disp: mygo.Display{Label: "A", Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080}},
+			pxX:  0, pxY: 0, pxW: 1920, pxH: 1080, dpi: 96, pxOK: true,
+		},
+		{
+			disp: mygo.Display{Label: "B", Bounds: mygo.Rectangle{X: 1920, Y: 0, Width: 1707, Height: 960}},
+			pxX:  1920, pxY: 0, pxW: 2560, pxH: 1440, dpi: 144, pxOK: true,
+		},
+		{
+			disp: mygo.Display{Label: "L", Bounds: mygo.Rectangle{X: -1920, Y: 0, Width: 1920, Height: 1080}},
+			pxX:  -1920, pxY: 0, pxW: 1920, pxH: 1080, dpi: 96, pxOK: true,
+		},
+	}
+	cases := []struct {
+		px, py       int
+		wantX, wantY int
+	}{
+		{100, 50, 100, 50},
+		{1920, 0, 1920, 0},
+		{1921, 7, 1920, 4}, // 1px at 144dpi floors to 0; 7px floors to 4
+		{2280, 120, 2160, 80},
+		{-100, 10, -100, 10},
+	}
+	for _, c := range cases {
+		got, ok := notchDispPointToDIP(geos, c.px, c.py)
+		if !ok || got.X != c.wantX || got.Y != c.wantY {
+			t.Fatalf("point (%d,%d) = (%d,%d) ok=%v, want (%d,%d)", c.px, c.py, got.X, got.Y, ok, c.wantX, c.wantY)
+		}
+	}
+
+	r, ok := notchDispRectToDIP(geos, 1920+300, 0, 360, 650)
+	if !ok || r.X != 1920+200 || r.Width != 240 || r.Height != 433 {
+		t.Fatalf("rect on 144dpi display = %+v ok=%v", r, ok)
+	}
+	// A rectangle straddling both displays belongs to the one it overlaps most.
+	r, ok = notchDispRectToDIP(geos, 1800, 0, 200, 100)
+	if !ok || r.X != 1800 || r.Width != 200 {
+		t.Fatalf("straddling rect = %+v ok=%v", r, ok)
+	}
+	gap := []notchDisplayGeo{
+		{disp: mygo.Display{Label: "left", Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 100, Height: 100}}, pxX: 0, pxY: 0, pxW: 100, pxH: 100, dpi: 96, pxOK: true},
+		{disp: mygo.Display{Label: "right", Bounds: mygo.Rectangle{X: 200, Y: 0, Width: 100, Height: 100}}, pxX: 200, pxY: 0, pxW: 100, pxH: 100, dpi: 96, pxOK: true},
+	}
+	if d, ok := notchNearestDisplayIn(gap, mygo.Point{X: 190, Y: 50}); !ok || d.Label != "right" {
+		t.Fatalf("nearest in gap = %q ok=%v", d.Label, ok)
+	}
+	if d, ok := notchNearestDisplayIn(gap, mygo.Point{X: 150, Y: 50}); !ok || d.Label != "left" {
+		t.Fatalf("nearest equidistant = %q ok=%v, want system order first", d.Label, ok)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -40,7 +41,8 @@ const (
 	notchCardPad        = 16.0
 	notchCardRadius     = 16.0
 	notchCardMargin     = 8.0
-	notchGripOffset     = 42.0  // grip centre beyond the pill body, along the edge
+	notchGripOffset     = 30.0  // rest grip centre beyond the pill body, along the edge
+	notchGripOutline    = 0.9   // contrasting halo around each dot, so the grip reads on any backdrop
 	notchGripHot        = 26.3  // codenotch gripHotZone 140px at its 0.376 scale
 	notchGripPitch      = 11.66 // dot centre to dot centre (31px at codenotch's 0.376 scale)
 	notchGripDotR       = 3.57  // gripDot 19px diameter at the same scale
@@ -607,7 +609,7 @@ func sampleNotchBackdrop(rt *notchRuntime, edge string, scale float64) bool {
 	if rt.win == nil || rt.win.IsDestroyed() {
 		return false
 	}
-	b := rt.win.Bounds()
+	b := notchWindowBounds(rt.win)
 	w, h := NotchWindowSize(edge)
 	center := float32(notchLong) / 2
 	offs := []float32{
@@ -1880,29 +1882,200 @@ func notchWindowValueText(acc AccountQuota, w QuotaWindow, lang string) string {
 }
 
 // --- display helpers (main thread) ---
+//
+// mygo.Screen.Displays/CursorScreenPoint and Window.Bounds each enumerate all
+// monitors (EnumDisplayMonitors + GetMonitorInfo + DPI per monitor). The notch
+// poller, animation frames and drag ticks call these many times per second, so
+// the display list is cached until OnDisplaysChanged and pixel<->DIP conversion
+// mirrors mygo's dipSpace over that cache.
 
-func notchDisplays() []mygo.Display {
-	return mygo.Screen.Displays()
+type notchDisplayGeo struct {
+	disp               mygo.Display
+	pxX, pxY, pxW, pxH int
+	dpi                int
+	pxOK               bool
+}
+
+var (
+	notchGeoMu     sync.Mutex
+	notchGeoLoaded bool
+	notchGeoList   []notchDisplayGeo
+)
+
+func notchInvalidateDisplays() {
+	notchGeoMu.Lock()
+	notchGeoLoaded = false
+	notchGeoList = nil
+	notchGeoMu.Unlock()
+}
+
+func notchGeos() []notchDisplayGeo {
+	notchGeoMu.Lock()
+	if notchGeoLoaded {
+		geos := notchGeoList
+		notchGeoMu.Unlock()
+		return geos
+	}
+	notchGeoMu.Unlock()
+	ds := mygo.Screen.Displays()
+	geos := make([]notchDisplayGeo, len(ds))
+	for i, d := range ds {
+		g := notchDisplayGeo{disp: d, dpi: int(math.Round(d.ScaleFactor * 96))}
+		if g.dpi <= 0 {
+			g.dpi = 96
+		}
+		if x, y, w, h, ok := displayPhysicalBounds(d.ID); ok && w > 0 && h > 0 {
+			g.pxX, g.pxY, g.pxW, g.pxH, g.pxOK = x, y, w, h, true
+		}
+		geos[i] = g
+	}
+	notchGeoMu.Lock()
+	if !notchGeoLoaded {
+		notchGeoList = geos
+		notchGeoLoaded = true
+	}
+	out := notchGeoList
+	notchGeoMu.Unlock()
+	return out
 }
 
 func notchDisplayForLabel(label string) mygo.Display {
-	ds := notchDisplays()
+	geos := notchGeos()
 	if label != "" {
-		for _, d := range ds {
-			if d.Label == label {
-				return d
+		for _, g := range geos {
+			if g.disp.Label == label {
+				return g.disp
 			}
 		}
 	}
-	for _, d := range ds {
-		if d.Primary {
-			return d
+	for _, g := range geos {
+		if g.disp.Primary {
+			return g.disp
 		}
 	}
-	if len(ds) > 0 {
-		return ds[0]
+	if len(geos) > 0 {
+		return geos[0].disp
 	}
 	return mygo.Display{WorkArea: mygo.Rectangle{Width: 1920, Height: 1080}, ScaleFactor: 1}
+}
+
+// notchNearestDisplay mirrors mygo.Screen.DisplayNearestPoint over cached displays.
+func notchNearestDisplay(p mygo.Point) mygo.Display {
+	geos := notchGeos()
+	if d, ok := notchNearestDisplayIn(geos, p); ok {
+		return d
+	}
+	return mygo.Screen.DisplayNearestPoint(p)
+}
+
+func notchNearestDisplayIn(geos []notchDisplayGeo, p mygo.Point) (mygo.Display, bool) {
+	best, bestDist := -1, math.Inf(1)
+	for i, g := range geos {
+		b := g.disp.Bounds
+		dx := math.Max(math.Max(float64(b.X-p.X), 0), float64(p.X-(b.X+b.Width)))
+		dy := math.Max(math.Max(float64(b.Y-p.Y), 0), float64(p.Y-(b.Y+b.Height)))
+		if dist := dx*dx + dy*dy; dist < bestDist {
+			best, bestDist = i, dist
+		}
+	}
+	if best < 0 {
+		return mygo.Display{}, false
+	}
+	return geos[best].disp, true
+}
+
+func notchFloorDiv(a, b int) int {
+	q := a / b
+	if a%b != 0 && a < 0 {
+		q--
+	}
+	return q
+}
+
+func notchScaled(v, num, den int) int {
+	return notchFloorDiv(2*v*num+den, 2*den)
+}
+
+// notchPickDisplayPx mirrors mygo's byOverlap ranking: most overlapped first,
+// then nearest, ties in the system order.
+func notchPickDisplayPx(geos []notchDisplayGeo, x, y, w, h int) int {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	best := -1
+	bestArea := int64(-1)
+	bestDist := int64(math.MaxInt64)
+	for i := range geos {
+		g := &geos[i]
+		if !g.pxOK {
+			continue
+		}
+		ow := min(x+w, g.pxX+g.pxW) - max(x, g.pxX)
+		oh := min(y+h, g.pxY+g.pxH) - max(y, g.pxY)
+		var area, dist int64
+		if ow > 0 && oh > 0 {
+			area = int64(ow) * int64(oh)
+		} else {
+			dx, dy := int64(max(0, -ow)), int64(max(0, -oh))
+			dist = dx*dx + dy*dy
+		}
+		if area > bestArea || (area == bestArea && dist < bestDist) {
+			best, bestArea, bestDist = i, area, dist
+		}
+	}
+	return best
+}
+
+func notchDispPointToDIP(geos []notchDisplayGeo, px, py int) (mygo.Point, bool) {
+	i := notchPickDisplayPx(geos, px, py, 1, 1)
+	if i < 0 {
+		return mygo.Point{}, false
+	}
+	g := geos[i]
+	return mygo.Point{
+		X: g.disp.Bounds.X + notchFloorDiv((px-g.pxX)*96, g.dpi),
+		Y: g.disp.Bounds.Y + notchFloorDiv((py-g.pxY)*96, g.dpi),
+	}, true
+}
+
+func notchDispRectToDIP(geos []notchDisplayGeo, x, y, w, h int) (mygo.Rectangle, bool) {
+	i := notchPickDisplayPx(geos, x, y, w, h)
+	if i < 0 {
+		return mygo.Rectangle{}, false
+	}
+	g := geos[i]
+	return mygo.Rectangle{
+		X:      g.disp.Bounds.X + notchScaled(x-g.pxX, 96, g.dpi),
+		Y:      g.disp.Bounds.Y + notchScaled(y-g.pxY, 96, g.dpi),
+		Width:  notchScaled(w, 96, g.dpi),
+		Height: notchScaled(h, 96, g.dpi),
+	}, true
+}
+
+func notchCursorScreenPoint() mygo.Point {
+	geos := notchGeos()
+	if x, y, ok := cursorPhysicalPoint(); ok {
+		if p, ok := notchDispPointToDIP(geos, x, y); ok {
+			return p
+		}
+	}
+	return mygo.Screen.CursorScreenPoint()
+}
+
+func notchWindowBounds(win *mygo.Window) mygo.Rectangle {
+	if win != nil && !win.IsDestroyed() {
+		geos := notchGeos()
+		if x, y, w, h, ok := windowPhysicalBounds(win.NativeHandle()); ok {
+			if r, ok := notchDispRectToDIP(geos, x, y, w, h); ok {
+				return r
+			}
+		}
+		return win.Bounds()
+	}
+	return mygo.Rectangle{}
 }
 
 func rect2D(r mygo.Rectangle) Rect2D {
@@ -2447,7 +2620,7 @@ func (a *perchApp) toggleDock() {
 	label := ""
 	if a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible() {
 		b := a.win.Bounds()
-		disp := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
+		disp := notchNearestDisplay(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
 		area := rect2D(disp.WorkArea)
 		fb := Rect2D{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
 		best := 1 << 30
@@ -3038,11 +3211,16 @@ func (a *perchApp) notchTick() {
 		// Keep repainting while the fold, card glide or refresh spinner is in flight.
 		defer a.applyNotch()
 	}
-	cur := mygo.Screen.CursorScreenPoint()
+	cur := notchCursorScreenPoint()
 	curR := Rect2D{X: cur.X, Y: cur.Y, Width: 1, Height: 1}
 
 	// Work out which window area the cursor is in using local (depth, along) units.
-	bounds := rt.win.Bounds()
+	// The window only moves in applyNotch, which records the placed DIP bounds;
+	// re-reading GetWindowRect every tick would add a syscall for stale info.
+	bounds := rt.lastBounds
+	if !rt.hasLastBnds {
+		bounds = notchWindowBounds(rt.win)
+	}
 	// While idle, the last painted snapshot already carries the hit-test
 	// geometry and cell count: reuse it instead of rebuilding every cell at
 	// the poll rate. Any actual hover/fold change below repaints through applyNotch.
@@ -3351,7 +3529,7 @@ func (a *perchApp) beginNotchCarry(fromGrip bool) {
 	scale := EffectiveNotchScale(a.cfg, a.winState)
 	a.mu.Unlock()
 	disp := notchDisplayForLabel(label)
-	cursor := mygo.Screen.CursorScreenPoint()
+	cursor := notchCursorScreenPoint()
 	rt.Dragging = true
 	rt.setGripState(false, true, time.Now())
 	rt.setFolded(false, true, time.Now())
@@ -3446,9 +3624,9 @@ func (a *perchApp) notchDragTick() {
 	if rt == nil || !rt.Dragging {
 		return
 	}
-	cursor := mygo.Screen.CursorScreenPoint()
-	disp := mygo.Screen.DisplayNearestPoint(cursor).Label
-	dispD := notchDisplayForLabel(disp)
+	cursor := notchCursorScreenPoint()
+	dispD := notchNearestDisplay(cursor)
+	disp := dispD.Label
 	area := rect2D(dispD.WorkArea)
 	prevEdge := rt.DragEdge
 	prevShown := rt.DragAlong
@@ -3645,7 +3823,7 @@ func (a *perchApp) maybeDockFromFreeWindow(gen uint64) {
 	if fb.Width <= 0 || fb.Height <= 0 {
 		return
 	}
-	disp := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
+	disp := notchNearestDisplay(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
 	area := rect2D(disp.WorkArea)
 	start := Rect2D{
 		X:      int(a.hudDragStartX.Load()),

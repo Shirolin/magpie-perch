@@ -32,6 +32,7 @@ var (
 	procGetForegroundWindow = user32DLL.NewProc("GetForegroundWindow")
 	procIsWindowVisible     = user32DLL.NewProc("IsWindowVisible")
 	procGetWindowRect       = user32DLL.NewProc("GetWindowRect")
+	procGetCursorPos        = user32DLL.NewProc("GetCursorPos")
 	procGetClassNameW       = user32DLL.NewProc("GetClassNameW")
 	procMonitorFromWindow   = user32DLL.NewProc("MonitorFromWindow")
 	procGetMonitorInfoW     = user32DLL.NewProc("GetMonitorInfoW")
@@ -200,6 +201,47 @@ type Win32Probe struct {
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
+}
+
+// displayPhysicalBounds returns the display's rectangle in screen pixels.
+// id is mygo.Display.ID (an HMONITOR).
+func displayPhysicalBounds(id int64) (x, y, w, h int, ok bool) {
+	if id == 0 {
+		return 0, 0, 0, 0, false
+	}
+	var mi winMonitorInfo
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if r, _, _ := procGetMonitorInfoW.Call(uintptr(id), uintptr(unsafe.Pointer(&mi))); r == 0 {
+		return 0, 0, 0, 0, false
+	}
+	return int(mi.Monitor.Left), int(mi.Monitor.Top),
+		int(mi.Monitor.Right - mi.Monitor.Left), int(mi.Monitor.Bottom - mi.Monitor.Top), true
+}
+
+// scratch structs stay out of the heap on the main-thread hot paths.
+var (
+	cursorPtPx   scratchPoint
+	windowRectPx winRect
+)
+
+type scratchPoint struct{ X, Y int32 }
+
+func cursorPhysicalPoint() (x, y int, ok bool) {
+	if r, _, _ := syscall.Syscall(procGetCursorPos.Addr(), 1, uintptr(unsafe.Pointer(&cursorPtPx)), 0, 0); r == 0 {
+		return 0, 0, false
+	}
+	return int(cursorPtPx.X), int(cursorPtPx.Y), true
+}
+
+func windowPhysicalBounds(hwnd uintptr) (x, y, w, h int, ok bool) {
+	if hwnd == 0 {
+		return 0, 0, 0, 0, false
+	}
+	if res, _, _ := syscall.Syscall(procGetWindowRect.Addr(), 2, hwnd, uintptr(unsafe.Pointer(&windowRectPx)), 0); res == 0 {
+		return 0, 0, 0, 0, false
+	}
+	return int(windowRectPx.Left), int(windowRectPx.Top),
+		int(windowRectPx.Right - windowRectPx.Left), int(windowRectPx.Bottom - windowRectPx.Top), true
 }
 
 func probeWindow(hwnd uintptr) Win32Probe {

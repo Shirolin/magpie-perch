@@ -1670,6 +1670,7 @@ func main() {
 
 		// Re-clamp window position whenever monitors are added/removed or DPI changes.
 		mygo.Screen.OnDisplaysChanged(func() {
+			notchInvalidateDisplays()
 			if app.taskbarActive() {
 				return
 			}

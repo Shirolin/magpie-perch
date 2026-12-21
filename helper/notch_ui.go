@@ -1067,6 +1067,31 @@ func drawNotchChrome(p *ui.Painter, snap NotchSnapshot, pal notchPalette) {
 		goo := 3 * (1 - step((sep-0.42)/0.36))
 		liquid := goo > 0.3
 
+		// Dots are placed first: their contrasting halos are laid down before the
+		// goo body, so the outline wraps the whole drop while it is liquid and
+		// each dot once they separate. Two tones keep the grip visible on any
+		// wallpaper: whichever of fill or halo matches the backdrop, the other shows.
+		var dots [6][3]float32 // x, y, r
+		nd := 0
+		idx := 0
+		for _, dl := range []float32{-0.5, 0.5} {
+			for _, dd := range []float32{-1, 0, 1} {
+				s := step((sep - 0.32 - 0.015*float32(idx)) / 0.4)
+				r := dotR * (1 + 1.9*(1-s)) * step(sep/0.12)
+				idx++
+				if r <= 0.05 {
+					continue
+				}
+				x, y := mapPt(baseDelta+dl*pitch*s, dd*pitch*s)
+				dots[nd] = [3]float32{x, y, r}
+				nd++
+			}
+		}
+		for i := 0; i < nd; i++ {
+			x, y, r := dots[i][0], dots[i][1], dots[i][2]
+			p.FillPath((&ui.Path{}).Circle(x, y, r+notchGripOutline), pal.ink)
+		}
+
 		if liquid {
 			// A piece of the orb swells out toward the dots for the neck to grow from.
 			core := orbR * 0.55 * step(sep/0.15)
@@ -1095,18 +1120,9 @@ func drawNotchChrome(p *ui.Painter, snap NotchSnapshot, pal notchPalette) {
 			}
 		}
 
-		idx := 0
-		for _, dl := range []float32{-0.5, 0.5} {
-			for _, dd := range []float32{-1, 0, 1} {
-				s := step((sep - 0.32 - 0.015*float32(idx)) / 0.4)
-				r := dotR * (1 + 1.9*(1-s)) * step(sep/0.12)
-				idx++
-				if r <= 0.05 {
-					continue
-				}
-				x, y := mapPt(baseDelta+dl*pitch*s, dd*pitch*s)
-				p.FillPath((&ui.Path{}).Circle(x, y, r), pal.pill)
-			}
+		for i := 0; i < nd; i++ {
+			x, y, r := dots[i][0], dots[i][1], dots[i][2]
+			p.FillPath((&ui.Path{}).Circle(x, y, r), pal.pill)
 		}
 	}
 

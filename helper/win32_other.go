@@ -23,6 +23,12 @@ type Win32Probe struct{}
 
 func probeWindow(_ uintptr) Win32Probe { return Win32Probe{} }
 
+func displayPhysicalBounds(_ int64) (x, y, w, h int, ok bool) { return 0, 0, 0, 0, false }
+
+func cursorPhysicalPoint() (x, y int, ok bool) { return 0, 0, false }
+
+func windowPhysicalBounds(_ uintptr) (x, y, w, h int, ok bool) { return 0, 0, 0, 0, false }
+
 // foregroundFullScreen is Windows-only; other platforms never report fullscreen.
 func foregroundFullScreen(_ uintptr) bool { return false }
 
