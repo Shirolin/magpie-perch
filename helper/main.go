@@ -946,6 +946,25 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 		Submenu: taskbarSub,
 	}
 
+	positionSub := make([]*mygo.MenuItem, 0, 4)
+	for _, it := range []struct{ id, zh, en string }{
+		{"top-right", "右上", "Top right"},
+		{"top-left", "左上", "Top left"},
+		{"bottom-right", "右下", "Bottom right"},
+		{"bottom-left", "左下", "Bottom left"},
+	} {
+		entry := it
+		positionSub = append(positionSub, &mygo.MenuItem{
+			Label: tr(m.Lang, entry.zh, entry.en),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.snapHudToCorner(entry.id) },
+		})
+	}
+	positionItem := &mygo.MenuItem{
+		Label:    tr(m.Lang, "悬浮窗位置", "HUD position"),
+		Submenu:  positionSub,
+		Disabled: surface != "hud",
+	}
+
 	trayItems := []*mygo.MenuItem{toggle}
 	if undockItem != nil {
 		trayItems = append(trayItems, undockItem)
@@ -955,6 +974,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 		openSettings,
 		surfaceItem,
 		styleItem,
+		positionItem,
 		notchItem,
 		taskbarItem,
 		prioItem,
@@ -1482,6 +1502,34 @@ func (a *perchApp) applyWindowConfig(oldCfg, newCfg Config) {
 	}
 	a.mu.Unlock()
 
+	mygo.RunOnMain(func() {
+		if a.win == nil || a.win.IsDestroyed() {
+			return
+		}
+		b := a.win.Bounds()
+		x, y, ok := a.presetPosition(preset, b.Width, b.Height)
+		if !ok {
+			return
+		}
+		a.suppressMv.Store(true)
+		a.win.SetPosition(x, y)
+		a.suppressMv.Store(false)
+		a.mu.Lock()
+		a.winState.HasPosition = true
+		a.winState.X = x
+		a.winState.Y = y
+		a.winState.AppliedPreset = preset
+		a.persistStateLocked()
+		a.mu.Unlock()
+	})
+}
+
+// snapHudToCorner moves the free HUD to a primary-screen corner. It is a
+// one-time tray action; dragging the HUD afterwards keeps the new position.
+func (a *perchApp) snapHudToCorner(preset string) {
+	if preset != "top-right" && preset != "top-left" && preset != "bottom-right" && preset != "bottom-left" {
+		return
+	}
 	mygo.RunOnMain(func() {
 		if a.win == nil || a.win.IsDestroyed() {
 			return

@@ -22,563 +22,471 @@
       <div id="save-status" class="status-pill" aria-live="polite" data-i18n="Reading settings…">Reading settings…</div>
     </header>
 
-    <section class="card" aria-labelledby="sec-surface">
+    <div class="search-bar">
+      <input id="settings-search" type="search" autocomplete="off" spellcheck="false"
+        placeholder="Search settings…" data-i18n-placeholder="Search settings…"
+        aria-label="Search settings" data-i18n-aria-label="Search settings">
+      <span id="search-empty" class="search-empty" data-i18n="No matching settings" hidden>No matching settings</span>
+    </div>
+
+    <section class="card" aria-labelledby="sec-general">
       <div class="card-head">
         <div>
-          <h2 id="sec-surface" data-i18n="Display surface">Display surface</h2>
-          <p class="hint" data-i18n="Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.">Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.</p>
+          <h2 id="sec-general" data-i18n="General">General</h2>
+          <p class="hint" data-i18n="Core behavior: where Perch lives, how numbers read, and when it warns you">Core behavior: where Perch lives, how numbers read, and when it warns you</p>
         </div>
       </div>
-      <div class="surface-grid" id="surface-group" role="radiogroup" aria-label="Display surface" data-i18n-aria-label="Display surface">
-        <button type="button" class="surface-option" data-surface="hud" role="radio">
-          <strong data-i18n="Free HUD">Free HUD</strong>
-          <span data-i18n="Draggable floating cards on the desktop">Draggable floating cards on the desktop</span>
-        </button>
-        <button type="button" class="surface-option" data-surface="notch" role="radio">
-          <strong data-i18n="Edge notch">Edge notch</strong>
-          <span data-i18n="Thin docked strip with quota rings and hover cards">Thin docked strip with quota rings and hover cards</span>
-        </button>
-        <button type="button" class="surface-option" data-surface="taskbar" role="radio">
-          <strong data-i18n="Taskbar">Taskbar</strong>
-          <span data-i18n="Native strip placed in a free gap on the Windows taskbar">Native strip placed in a free gap on the Windows taskbar</span>
-        </button>
+
+      <div class="setting-block searchable" data-setting="surface" data-default="Free HUD" data-search="display surface 显示表面 显示位置 悬浮窗 贴边 notch 任务栏 taskbar hud xianshi biaomian">
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="Display surface">Display surface</span>
+            <span class="hint" data-i18n="Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.">Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.</span>
+          </div>
+        </div>
+        <div class="surface-grid" id="surface-group" role="radiogroup" aria-label="Display surface" data-i18n-aria-label="Display surface">
+          <button type="button" class="surface-option" data-surface="hud" role="radio">
+            <strong data-i18n="Free HUD">Free HUD</strong>
+            <span data-i18n="Draggable floating cards on the desktop">Draggable floating cards on the desktop</span>
+          </button>
+          <button type="button" class="surface-option" data-surface="notch" role="radio">
+            <strong data-i18n="Edge notch">Edge notch</strong>
+            <span data-i18n="Thin docked strip with quota rings and hover cards">Thin docked strip with quota rings and hover cards</span>
+          </button>
+          <button type="button" class="surface-option" data-surface="taskbar" role="radio">
+            <strong data-i18n="Taskbar">Taskbar</strong>
+            <span data-i18n="Native strip placed in a free gap on the Windows taskbar">Native strip placed in a free gap on the Windows taskbar</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" id="taskbar-block" data-setting="taskbarMode" data-default="Left" data-search="taskbar side 任务栏 空档 左侧 右侧 gap renwu tiao" hidden>
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="Taskbar side">Taskbar side</span>
+            <span class="hint" data-i18n="Choose the free gap left or right of the taskbar buttons; enable Taskbar from Display surface above. While active it hides the HUD and notch; hover a ring for details, click to refresh.">Choose the free gap left or right of the taskbar buttons; enable Taskbar from Display surface above. While active it hides the HUD and notch; hover a ring for details, click to refresh.</span>
+          </div>
+          <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar side" data-i18n-aria-label="Taskbar side">
+            <button type="button" class="seg-btn" data-taskbar-mode="left" data-i18n="Left">Left</button>
+            <button type="button" class="seg-btn" data-taskbar-mode="right" data-i18n="Right">Right</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" data-setting="alwaysOnTop" data-default="On" data-search="always on top 置顶 悬浮窗 窗口 window zhiding">
+        <div class="control-row">
+          <div class="control-label">
+            <label for="always-on-top" data-i18n="Always on top">Always on top</label>
+            <span class="hint" data-i18n="Stays above other windows; when off, clicks can cover it">Stays above other windows; when off, clicks can cover it</span>
+          </div>
+          <label class="switch">
+            <input id="always-on-top" type="checkbox" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" data-setting="percentMode" data-default="Follow Magpie" data-search="percent mode 百分比 剩余 已用 显示口径 percentage baifenbi">
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="Percent mode">Percent mode</span>
+            <span class="hint" data-i18n="Follows Magpie's &quot;quota left&quot; setting; choose Remaining or Used to override">Follows Magpie's "quota left" setting; choose Remaining or Used to override</span>
+          </div>
+          <div class="seg-group" id="percent-group" role="group" aria-label="Percent display mode" data-i18n-aria-label="Percent display mode">
+            <button type="button" class="seg-btn" data-percent="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+            <button type="button" class="seg-btn" data-percent="remaining" data-i18n="Remaining">Remaining</button>
+            <button type="button" class="seg-btn" data-percent="used" data-i18n="Used">Used</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" data-setting="warnThresholdPct" data-default="80%" data-search="warn threshold 警戒 阈值 预警 提醒 threshold jingjie yuzhi">
+        <div class="control-row">
+          <div class="control-label">
+            <label for="warn-threshold" data-i18n="Warn threshold">Warn threshold</label>
+            <span class="hint" data-i18n="Turns bars and numbers amber at this level (red at 100%)">Turns bars and numbers amber at this level (red at 100%)</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="warn-threshold" type="range" min="50" max="95" step="5" value="80">
+            <output id="warn-threshold-val" for="warn-threshold">80%</output>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" data-setting="alertMode" data-default="Follow Magpie" data-search="quota alert notifications 额度 提醒 通知 notification alert tongzhi tixing">
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="Quota alert notifications">Quota alert notifications</span>
+            <span class="hint" data-i18n="Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications">Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications</span>
+          </div>
+          <div class="seg-group" id="alert-group" role="group" aria-label="Quota alerts" data-i18n-aria-label="Quota alerts">
+            <button type="button" class="seg-btn" data-alert="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+            <button type="button" class="seg-btn" data-alert="off" data-i18n="Off">Off</button>
+            <button type="button" class="seg-btn" data-alert="warn" data-i18n="At threshold">At threshold</button>
+            <button type="button" class="seg-btn" data-alert="critical" data-i18n="On exhaustion">On exhaustion</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="card" id="style-card" aria-labelledby="sec-style">
+    <section class="card" id="style-card" aria-labelledby="sec-appearance">
       <div class="card-head">
-        <h2 id="sec-style" data-i18n="Appearance">Appearance</h2>
-        <span class="hint" data-i18n="Right-click the HUD or tray to switch anytime">Right-click the HUD or tray to switch anytime</span>
+        <div>
+          <h2 id="sec-appearance" data-i18n="Appearance">Appearance</h2>
+          <p class="hint" data-i18n="Right-click the HUD or tray to switch style anytime">Right-click the HUD or tray to switch style anytime</p>
+        </div>
       </div>
       <p class="surface-note" id="style-inactive-note" hidden data-i18n="HUD styles apply only on the free HUD surface; switch display surface above to see them.">HUD styles apply only on the free HUD surface; switch display surface above to see them.</p>
-      <div class="style-grid" role="radiogroup" aria-label="HUD style" data-i18n-aria-label="HUD style">
-        <label class="style-option" data-style="glass">
-          <input type="radio" name="style" value="glass" checked>
-          <div class="mini-preview mini-glass" aria-hidden="true">
-            <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
-            <div class="mp-card">
-              <div class="mp-row"><span>ChatGPT</span><span>52%</span></div>
-              <div class="mp-bar"><i class="fill-ok"></i><b class="mp-tick" style="left:60%"></b></div>
-            </div>
-            <div class="mp-card">
-              <div class="mp-row"><span>Cursor</span><span>18%</span></div>
-              <div class="mp-bar"><i class="fill-warn"></i><b class="mp-tick" style="left:45%"></b></div>
-            </div>
-          </div>
-          <div class="style-meta">
-            <strong data-i18n="Glass">Glass</strong>
-            <span data-i18n="Acrylic cards with pace-marked bars, reset countdowns and click-to-expand details">Acrylic cards with pace-marked bars, reset countdowns and click-to-expand details</span>
-          </div>
-        </label>
 
-        <label class="style-option" data-style="rings">
-          <input type="radio" name="style" value="rings">
-          <div class="mini-preview mini-rings" aria-hidden="true">
-            <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
-            <div class="mp-card mp-ring-card">
-              <div class="mp-ring-info">
-                <strong>ChatGPT</strong>
-                <span class="mp-ring-sub">↻ 2h15m</span>
+      <div class="setting-block searchable" data-setting="style" data-default="Glass" data-search="style 样式 外观 玻璃 圆环 数值 单账号卡 glass rings numbers tabs yangshi waiguan">
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="HUD style">HUD style</span>
+            <span class="hint" data-i18n="Glass uses acrylic cards, Rings uses horizontal ring cards, Numbers is an ultra-compact list, and Tabs shows one account card at a time">Glass uses acrylic cards, Rings uses horizontal ring cards, Numbers is an ultra-compact list, and Tabs shows one account card at a time</span>
+          </div>
+        </div>
+        <div class="style-grid" role="radiogroup" aria-label="HUD style" data-i18n-aria-label="HUD style">
+          <label class="style-option" data-style="glass">
+            <input type="radio" name="style" value="glass" checked>
+            <div class="mini-preview mini-glass" aria-hidden="true">
+              <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
+              <div class="mp-card">
+                <div class="mp-row"><span>ChatGPT</span><span>52%</span></div>
+                <div class="mp-bar"><i class="fill-ok"></i><b class="mp-tick" style="left:60%"></b></div>
               </div>
-              <div class="mp-ring-set">
-                <span class="mp-ring ring-ok">55%</span>
-                <span class="mp-ring ring-warn">46%</span>
+              <div class="mp-card">
+                <div class="mp-row"><span>Cursor</span><span>18%</span></div>
+                <div class="mp-bar"><i class="fill-warn"></i><b class="mp-tick" style="left:45%"></b></div>
               </div>
             </div>
-            <div class="mp-spark"></div>
-          </div>
-          <div class="style-meta">
-            <strong data-i18n="Rings">Rings</strong>
-            <span data-i18n="Magpie-inspired horizontal ring cards with pace verdict and inline burn-down curve">Magpie-inspired horizontal ring cards with pace verdict and inline burn-down curve</span>
-          </div>
-        </label>
-
-        <label class="style-option" data-style="numbers">
-          <input type="radio" name="style" value="numbers">
-          <div class="mini-preview mini-numbers" aria-hidden="true">
-            <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
-            <div class="mp-num-row"><span>ChatGPT</span><span class="mp-micro"><strong class="c-ok">52%</strong><i class="mp-uline u-ok"></i></span></div>
-            <div class="mp-num-row"><span>Cursor</span><span class="mp-micro"><strong class="c-warn">18%</strong><i class="mp-uline u-warn"></i></span></div>
-            <div class="mp-num-row"><span>WorkBuddy</span><span class="mp-micro"><strong class="c-err">0%</strong><i class="mp-uline u-err"></i></span></div>
-          </div>
-          <div class="style-meta">
-            <strong data-i18n="Numbers">Numbers</strong>
-            <span data-i18n="Ultra-compact single-row list with micro window labels and 2px pace underlines">Ultra-compact single-row list with micro window labels and 2px pace underlines</span>
-          </div>
-        </label>
-
-        <label class="style-option" data-style="tabs">
-          <input type="radio" name="style" value="tabs">
-          <div class="mini-preview mini-tabs" aria-hidden="true">
-            <div class="mp-tabs">
-              <span class="mp-tab active">GPT</span>
-              <span class="mp-tab">Cur</span>
-              <span class="mp-tab">Go</span>
+            <div class="style-meta">
+              <strong data-i18n="Glass">Glass</strong>
+              <span data-i18n="Acrylic cards with pace-marked bars, reset countdowns and click-to-expand details">Acrylic cards with pace-marked bars, reset countdowns and click-to-expand details</span>
             </div>
-            <div class="mp-card">
-              <div class="mp-row"><span>ChatGPT</span><span>Plus</span></div>
-              <div class="mp-row"><span>5h</span><span>38%</span></div>
-              <div class="mp-bar"><i class="fill-ok"></i><b class="mp-tick" style="left:62%"></b></div>
-              <div class="mp-row"><span>7d</span><span>56%</span></div>
-              <div class="mp-bar"><i class="fill-ok" style="width:56%"></i></div>
+          </label>
+
+          <label class="style-option" data-style="rings">
+            <input type="radio" name="style" value="rings">
+            <div class="mini-preview mini-rings" aria-hidden="true">
+              <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
+              <div class="mp-card mp-ring-card">
+                <div class="mp-ring-info">
+                  <strong>ChatGPT</strong>
+                  <span class="mp-ring-sub">↻ 2h15m</span>
+                </div>
+                <div class="mp-ring-set">
+                  <span class="mp-ring ring-ok">55%</span>
+                  <span class="mp-ring ring-warn">46%</span>
+                </div>
+              </div>
+              <div class="mp-spark"></div>
             </div>
+            <div class="style-meta">
+              <strong data-i18n="Rings">Rings</strong>
+              <span data-i18n="Magpie-inspired horizontal ring cards with pace verdict and inline burn-down curve">Magpie-inspired horizontal ring cards with pace verdict and inline burn-down curve</span>
+            </div>
+          </label>
+
+          <label class="style-option" data-style="numbers">
+            <input type="radio" name="style" value="numbers">
+            <div class="mini-preview mini-numbers" aria-hidden="true">
+              <div class="mp-head"><span data-i18n="Perch">Perch</span><span>11:30</span></div>
+              <div class="mp-num-row"><span>ChatGPT</span><span class="mp-micro"><strong class="c-ok">52%</strong><i class="mp-uline u-ok"></i></span></div>
+              <div class="mp-num-row"><span>Cursor</span><span class="mp-micro"><strong class="c-warn">18%</strong><i class="mp-uline u-warn"></i></span></div>
+              <div class="mp-num-row"><span>WorkBuddy</span><span class="mp-micro"><strong class="c-err">0%</strong><i class="mp-uline u-err"></i></span></div>
+            </div>
+            <div class="style-meta">
+              <strong data-i18n="Numbers">Numbers</strong>
+              <span data-i18n="Ultra-compact single-row list with micro window labels and 2px pace underlines">Ultra-compact single-row list with micro window labels and 2px pace underlines</span>
+            </div>
+          </label>
+
+          <label class="style-option" data-style="tabs">
+            <input type="radio" name="style" value="tabs">
+            <div class="mini-preview mini-tabs" aria-hidden="true">
+              <div class="mp-tabs">
+                <span class="mp-tab active">GPT</span>
+                <span class="mp-tab">Cur</span>
+                <span class="mp-tab">Go</span>
+              </div>
+              <div class="mp-card">
+                <div class="mp-row"><span>ChatGPT</span><span>Plus</span></div>
+                <div class="mp-row"><span>5h</span><span>38%</span></div>
+                <div class="mp-bar"><i class="fill-ok"></i><b class="mp-tick" style="left:62%"></b></div>
+                <div class="mp-row"><span>7d</span><span>56%</span></div>
+                <div class="mp-bar"><i class="fill-ok" style="width:56%"></i></div>
+              </div>
+            </div>
+            <div class="style-meta">
+              <strong data-i18n="Tabs">Tabs</strong>
+              <span data-i18n="CodexBar-style top tabs with one spacious account card at a time">CodexBar-style top tabs with one spacious account card at a time</span>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" data-setting="providerIconMode" data-default="Logo" data-search="provider icons 品牌 图标 字母 圆点 关闭 logo letter dot off tubiao">
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="Provider icons">Provider icons</span>
+            <span class="hint" data-i18n="Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons">Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons</span>
           </div>
-          <div class="style-meta">
-            <strong data-i18n="Tabs">Tabs</strong>
-            <span data-i18n="CodexBar-style top tabs with one spacious account card at a time">CodexBar-style top tabs with one spacious account card at a time</span>
+          <div class="seg-group" id="icon-group" role="group" aria-label="Provider icons" data-i18n-aria-label="Provider icons">
+            <button type="button" class="seg-btn" data-icon="logo" data-i18n="Logo">Logo</button>
+            <button type="button" class="seg-btn" data-icon="monogram" data-i18n="Letter">Letter</button>
+            <button type="button" class="seg-btn" data-icon="dot" data-i18n="Dot">Dot</button>
+            <button type="button" class="seg-btn" data-icon="off" data-i18n="Off">Off</button>
           </div>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Provider icons">Provider icons</span>
-          <span class="hint" data-i18n="Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons">Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons</span>
-        </div>
-        <div class="seg-group" id="icon-group" role="group" aria-label="Provider icons" data-i18n-aria-label="Provider icons">
-          <button type="button" class="seg-btn" data-icon="logo" data-i18n="Logo">Logo</button>
-          <button type="button" class="seg-btn" data-icon="monogram" data-i18n="Letter">Letter</button>
-          <button type="button" class="seg-btn" data-icon="dot" data-i18n="Dot">Dot</button>
-          <button type="button" class="seg-btn" data-icon="off" data-i18n="Off">Off</button>
         </div>
       </div>
 
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Bar colors">Bar colors</span>
-          <span class="hint" data-i18n="Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out">Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out</span>
-        </div>
-        <div class="seg-group" id="bar-color-group" role="group" aria-label="Bar color mode" data-i18n-aria-label="Bar color mode">
-          <button type="button" class="seg-btn" data-bar-color="status" data-i18n="Calm teal">Calm teal</button>
-          <button type="button" class="seg-btn" data-bar-color="provider" data-i18n="Provider brand">Provider brand</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="opacity" data-i18n="Background opacity">Background opacity</label>
-          <span class="hint" data-i18n="Adjusts the frosted tint depth while keeping live system blur">Adjusts the frosted tint depth while keeping live system blur</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="opacity" type="range" min="30" max="100" step="1" value="85">
-          <output id="opacity-val" for="opacity">85%</output>
+      <div class="setting-block searchable" data-setting="barColorMode" data-default="Calm teal" data-search="bar colors 进度条 配色 品牌色 统一色 color peise">
+        <div class="control-row">
+          <div class="control-label">
+            <span data-i18n="Bar colors">Bar colors</span>
+            <span class="hint" data-i18n="Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out">Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out</span>
+          </div>
+          <div class="seg-group" id="bar-color-group" role="group" aria-label="Bar color mode" data-i18n-aria-label="Bar color mode">
+            <button type="button" class="seg-btn" data-bar-color="status" data-i18n="Calm teal">Calm teal</button>
+            <button type="button" class="seg-btn" data-bar-color="provider" data-i18n="Provider brand">Provider brand</button>
+          </div>
         </div>
       </div>
 
-      <div class="control-row">
-        <div class="control-label">
-          <label for="warn-threshold" data-i18n="Warn threshold">Warn threshold</label>
-          <span class="hint" data-i18n="Turns bars and numbers amber at this level (red at 100%)">Turns bars and numbers amber at this level (red at 100%)</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="warn-threshold" type="range" min="50" max="95" step="5" value="80">
-          <output id="warn-threshold-val" for="warn-threshold">80%</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Percent mode">Percent mode</span>
-          <span class="hint" data-i18n="Follows Magpie's &quot;quota left&quot; setting; choose Remaining or Used to override">Follows Magpie's "quota left" setting; choose Remaining or Used to override</span>
-        </div>
-        <div class="seg-group" id="percent-group" role="group" aria-label="Percent display mode" data-i18n-aria-label="Percent display mode">
-          <button type="button" class="seg-btn" data-percent="follow" data-i18n="Follow Magpie">Follow Magpie</button>
-          <button type="button" class="seg-btn" data-percent="remaining" data-i18n="Remaining">Remaining</button>
-          <button type="button" class="seg-btn" data-percent="used" data-i18n="Used">Used</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="show-header" data-i18n="Show header">Show header</label>
-          <span class="hint" data-i18n="Hides the Perch title and refresh clock, leaving only accounts">Hides the Perch title and refresh clock, leaving only accounts</span>
-        </div>
-        <label class="switch">
-          <input id="show-header" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="show-reset" data-i18n="Show reset countdown">Show reset countdown</label>
-          <span class="hint" data-i18n="The &quot;↻ 2h15m&quot; column in Glass style; the bar widens when off">The "↻ 2h15m" column in Glass style; the bar widens when off</span>
-        </div>
-        <label class="switch">
-          <input id="show-reset" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="show-plan" data-i18n="Show plan badge">Show plan badge</label>
-          <span class="hint" data-i18n="Plan pill next to account names in Glass style (e.g. Plus, Pro)">Plan pill next to account names in Glass style (e.g. Plus, Pro)</span>
-        </div>
-        <label class="switch">
-          <input id="show-plan" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="show-pace" data-i18n="Pace marks &amp; burn-rate hints">Pace marks &amp; burn-rate hints</label>
-          <span class="hint" data-i18n="Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast">Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast</span>
-        </div>
-        <label class="switch">
-          <input id="show-pace" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="show-sparkline" data-i18n="Inline burn-down curve">Inline burn-down curve</label>
-          <span class="hint" data-i18n="Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)">Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)</span>
-        </div>
-        <label class="switch">
-          <input id="show-sparkline" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="sec-window">
-      <div class="card-head">
-        <h2 id="sec-window" data-i18n="Window behavior">Window behavior</h2>
-        <span class="hint" data-i18n="Changes take effect immediately">Changes take effect immediately</span>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="always-on-top" data-i18n="Always on top">Always on top</label>
-          <span class="hint" data-i18n="Stays above other windows; when off, clicks can cover it">Stays above other windows; when off, clicks can cover it</span>
-        </div>
-        <label class="switch">
-          <input id="always-on-top" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="start-hidden" data-i18n="Start hidden in tray">Start hidden in tray</label>
-          <span class="hint" data-i18n="Starts the next session hidden; reveal via tray &quot;Show window&quot;">Starts the next session hidden; reveal via tray "Show window"</span>
-        </div>
-        <label class="switch">
-          <input id="start-hidden" type="checkbox">
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Initial position">Initial position</span>
-          <span class="hint" data-i18n="Picking a corner moves the HUD there on the primary screen right away; it stays draggable">Picking a corner moves the HUD there on the primary screen right away; it stays draggable</span>
-        </div>
-        <div class="seg-group" id="preset-group" role="group" aria-label="Initial HUD position" data-i18n-aria-label="Initial HUD position">
-          <button type="button" class="seg-btn" data-preset="free" data-i18n="Remember position">Remember position</button>
-          <button type="button" class="seg-btn" data-preset="top-right" data-i18n="Top right">Top right</button>
-          <button type="button" class="seg-btn" data-preset="top-left" data-i18n="Top left">Top left</button>
-          <button type="button" class="seg-btn" data-preset="bottom-right" data-i18n="Bottom right">Bottom right</button>
-          <button type="button" class="seg-btn" data-preset="bottom-left" data-i18n="Bottom left">Bottom left</button>
+      <div class="setting-block searchable" data-setting="opacity" data-default="85%" data-search="background opacity 背景 不透明度 透明 opacity toumingdu">
+        <div class="control-row">
+          <div class="control-label">
+            <label for="opacity" data-i18n="Background opacity">Background opacity</label>
+            <span class="hint" data-i18n="Adjusts the frosted tint depth while keeping live system blur">Adjusts the frosted tint depth while keeping live system blur</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="opacity" type="range" min="30" max="100" step="1" value="85">
+            <output id="opacity-val" for="opacity">85%</output>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="card" aria-labelledby="sec-notch">
+    <section class="card" id="accounts-card" aria-labelledby="sec-accounts">
       <div class="card-head">
         <div>
-          <h2 id="sec-notch" data-i18n="Edge notch">Edge notch</h2>
-          <p class="hint" data-i18n="Drag the HUD to a screen edge (or right-click the tray icon) to dock it as a thin edge notch with quota rings. Hover a ring to expand its card; click a ring to refresh that provider; Alt+drag the pill or drag the grip dot to move the notch along edges.">Drag the HUD to a screen edge (or right-click the tray icon) to dock it as a thin edge notch with quota rings. Hover a ring to expand its card; click a ring to refresh that provider; Alt+drag the pill or drag the grip dot to move the notch along edges.</p>
-        </div>
-        <div class="head-actions">
-          <button type="button" id="btn-notch-dock" class="ghost-btn" data-i18n="Dock as edge notch">Dock as edge notch</button>
-          <button type="button" id="btn-notch-recentre" class="ghost-btn" data-i18n="Recentre on screen">Recentre on screen</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Show when docked">Show when docked</span>
-          <span class="hint" data-i18n="Show on hover collapses into a small pill that expands when the pointer approaches">Show on hover collapses into a small pill that expands when the pointer approaches</span>
-        </div>
-        <div class="seg-group" id="notch-show-group" role="group" aria-label="Notch visibility" data-i18n-aria-label="Notch visibility">
-          <button type="button" class="seg-btn" data-notch-show="show" data-i18n="Always show">Always show</button>
-          <button type="button" class="seg-btn" data-notch-show="hover" data-i18n="Show on hover">Show on hover</button>
-          <button type="button" class="seg-btn" data-notch-show="hide" data-i18n="Hide">Hide</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Docked edge">Docked edge</span>
-          <span class="hint" data-i18n="Screen edge the notch attaches to; dragging in notch mode remembers a separate position per edge and monitor">Screen edge the notch attaches to; dragging in notch mode remembers a separate position per edge and monitor</span>
-        </div>
-        <div class="seg-group" id="notch-edge-group" role="group" aria-label="Notch edge" data-i18n-aria-label="Notch edge">
-          <button type="button" class="seg-btn" data-notch-edge="right" data-i18n="Right">Right</button>
-          <button type="button" class="seg-btn" data-notch-edge="left" data-i18n="Left">Left</button>
-          <button type="button" class="seg-btn" data-notch-edge="top" data-i18n="Top">Top</button>
-          <button type="button" class="seg-btn" data-notch-edge="bottom" data-i18n="Bottom">Bottom</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-scale" data-i18n="Notch size">Notch size</label>
-          <span class="hint" data-i18n="Scales the docked notch, rings, icons, buttons and cards together in 5% steps">统一缩放贴边 Notch 及其圆环、图标、按钮与卡片（5% 步进）</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="notch-scale" type="range" min="50" max="125" step="5" value="100">
-          <output id="notch-scale-val" for="notch-scale">100%</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-border-width" data-i18n="Border thickness">Border thickness</label>
-          <span class="hint" data-i18n="Edge stroke width on the notch pill and expanded card; 0 hides the border">Notch 胶囊与展开卡片边缘描边宽度；0 为隐藏边框</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="notch-border-width" type="range" min="0" max="3" step="0.05" value="2.5">
-          <output id="notch-border-width-val" for="notch-border-width">2.5px</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-border-opacity" data-i18n="Border opacity">Border opacity</label>
-          <span class="hint" data-i18n="Strength of the edge stroke; the resting pill is drawn slightly brighter than expanded cards">边框描边强度；收起胶囊的描边会略亮于展开卡片</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="notch-border-opacity" type="range" min="0" max="100" step="1" value="15">
-          <output id="notch-border-opacity-val" for="notch-border-opacity">15%</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-border-color" data-i18n="Border color">Border color</label>
-          <span class="hint" data-i18n="Colour used for the notch border and edge highlights">用于 Notch 边框与边缘高光的颜色</span>
-        </div>
-        <div class="color-wrap">
-          <input id="notch-border-color" type="color" value="#ffffff" aria-label="Border color" data-i18n-aria-label="Border color">
-          <output id="notch-border-color-val" for="notch-border-color">#ffffff</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Color transition">Color transition</span>
-          <span class="hint" data-i18n="Hard step switches after watch/critical thresholds; Ramp blends smoothly as usage approaches them">硬切换在越过警戒/严重阈值时变色；渐变会随着用量逼近阈值平滑过渡</span>
-        </div>
-        <div class="seg-group" id="notch-transition-group" role="group" aria-label="Color transition" data-i18n-aria-label="Color transition">
-          <button type="button" class="seg-btn" data-notch-transition="hard_step" data-i18n="Hard step">Hard step</button>
-          <button type="button" class="seg-btn" data-notch-transition="ramp" data-i18n="Ramp">Ramp</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-watch-pct" data-i18n="Watch threshold">Watch threshold</label>
-          <span class="hint" data-i18n="Usage level where the notch shifts to warning color; Auto follows the warn threshold above">Notch 开始转为警戒色的用量水位；自动则跟随上方的警戒阈值</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="notch-watch-pct" type="range" min="0" max="95" step="1" value="0">
-          <output id="notch-watch-pct-val" for="notch-watch-pct">Auto</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-critical-pct" data-i18n="Critical threshold">Critical threshold</label>
-          <span class="hint" data-i18n="Usage level where the notch turns critical; must sit above the watch threshold">Notch 转为严重告警色的用量水位，需高于警戒阈值</span>
-        </div>
-        <div class="slider-wrap">
-          <input id="notch-critical-pct" type="range" min="50" max="100" step="5" value="100">
-          <output id="notch-critical-pct-val" for="notch-critical-pct">100%</output>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Weekly ring">Weekly ring</span>
-          <span class="hint" data-i18n="Shows the weekly quota as a secondary ring inside or outside the notch rings">在 Notch 圆环内侧或外侧以副环显示周额度</span>
-        </div>
-        <div class="seg-group" id="notch-weekly-group" role="group" aria-label="Weekly ring" data-i18n-aria-label="Weekly ring">
-          <button type="button" class="seg-btn" data-notch-weekly="off" data-i18n="Off">Off</button>
-          <button type="button" class="seg-btn" data-notch-weekly="inside" data-i18n="Inside">Inside</button>
-          <button type="button" class="seg-btn" data-notch-weekly="outside" data-i18n="Outside">Outside</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-weekly-dashed" data-i18n="Dashed weekly ring">Dashed weekly ring</label>
-          <span class="hint" data-i18n="Draws the weekly ring with a dashed stroke so it reads apart from session rings">用虚线绘制周额度环，便于与周期环区分</span>
-        </div>
-        <label class="switch">
-          <input id="notch-weekly-dashed" type="checkbox">
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-adaptive" data-i18n="Adaptive pill">Adaptive pill</label>
-          <span class="hint" data-i18n="Collapses the resting notch into a compact pill when space gets tight; off keeps the full pill">空间紧凑时把收起态折叠为小胶囊；关闭后始终保留完整胶囊</span>
-        </div>
-        <label class="switch">
-          <input id="notch-adaptive" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-aa" data-i18n="Border anti-aliasing">Border anti-aliasing</label>
-          <span class="hint" data-i18n="Quality of edge strokes and curves; SSAA is the balanced default, Ultra is sharpest but costs more">边缘描边与曲线的抗锯齿质量；SSAA 为平衡默认，Ultra 最锐利但开销更高</span>
-        </div>
-        <div class="select-wrap">
-          <select id="notch-aa">
-            <option value="off" data-i18n="Off">Off</option>
-            <option value="subpixel" data-i18n="Subpixel">Subpixel</option>
-            <option value="vector" data-i18n="Vector">Vector</option>
-            <option value="ssaa" data-i18n="SSAA">SSAA</option>
-            <option value="ssaa8x" data-i18n="SSAA 8x">SSAA 8x</option>
-            <option value="ultra" data-i18n="Ultra">Ultra</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-reset-alerts" data-i18n="Reset notifications">Reset notifications</label>
-          <span class="hint" data-i18n="Shows a reset card when a provider's quota window resets">当服务商额度周期重置时弹出重置提示卡</span>
-        </div>
-        <label class="switch">
-          <input id="notch-reset-alerts" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="notch-reset-sound" data-i18n="Reset sound">Reset sound</label>
-          <span class="hint" data-i18n="Plays a short chime with the reset notification">重置提醒出现时播放提示音</span>
-        </div>
-        <label class="switch">
-          <input id="notch-reset-sound" type="checkbox" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Taskbar side">Taskbar side</span>
-          <span class="hint" data-i18n="Choose the free gap left or right of the taskbar buttons; enable Taskbar from Display surface above. While active it hides the HUD and notch; hover a ring for details, click to refresh.">选择任务栏按钮左侧或右侧的空档；在顶部「显示表面」选择「任务栏」即可启用。启用期间隐藏悬浮窗与贴边 Notch；悬停圆环看详情，点击刷新。</span>
-        </div>
-        <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar side" data-i18n-aria-label="Taskbar side">
-          <button type="button" class="seg-btn" data-taskbar-mode="left" data-i18n="Left">Left</button>
-          <button type="button" class="seg-btn" data-taskbar-mode="right" data-i18n="Right">Right</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Notch screen">Notch screen</span>
-          <span class="hint" data-i18n="The monitor used by the docked notch is chosen from the right-click menu on the notch or tray icon (Screen), so it always lists the displays that are currently connected">Notch 使用的显示器在悬浮窗或托盘图标的右键菜单「屏幕」中选择，因此始终列出当前已连接的显示器</span>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Notch rings">Notch rings</span>
-          <span class="hint" data-i18n="Accounts shown as rings in notch mode; leave all checked to show every account">Accounts shown as rings in notch mode; leave all checked to show every account</span>
-        </div>
-      </div>
-      <div id="notch-slots" class="accounts-list">
-        <div class="empty-accounts" data-i18n="Waiting for the HUD to sync accounts…">Waiting for the HUD to sync accounts…</div>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="sec-poll">
-      <div class="card-head">
-        <h2 id="sec-poll" data-i18n="Polling &amp; gateway">Polling &amp; gateway</h2>
-        <span class="hint" data-i18n="Background polling only hits the cached ?kept=1 endpoint">Background polling only hits the cached ?kept=1 endpoint</span>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Cache poll interval">Cache poll interval</span>
-          <span class="hint" data-i18n="30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only &quot;Refresh now&quot; hits the live endpoint">30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only "Refresh now" hits the live endpoint</span>
-        </div>
-        <div class="seg-group" id="interval-group" role="group" aria-label="Poll interval" data-i18n-aria-label="Poll interval">
-          <button type="button" class="seg-btn" data-sec="0" data-i18n="Follow Magpie">Follow Magpie</button>
-          <button type="button" class="seg-btn" data-sec="15">15s</button>
-          <button type="button" class="seg-btn" data-sec="30">30s</button>
-          <button type="button" class="seg-btn" data-sec="45">45s</button>
-          <button type="button" class="seg-btn" data-sec="60">60s</button>
-          <button type="button" class="seg-btn" data-sec="120">120s</button>
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="port" data-i18n="Magpie gateway port">Magpie gateway port</label>
-          <span class="hint" data-i18n="Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)">Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)</span>
-        </div>
-        <div class="port-wrap">
-          <input id="port" type="number" min="0" max="65535" placeholder="Auto (3425)" data-i18n-placeholder="Auto (3425)">
-        </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <span data-i18n="Quota alert notifications">Quota alert notifications</span>
-          <span class="hint" data-i18n="Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications">Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications</span>
-        </div>
-        <div class="seg-group" id="alert-group" role="group" aria-label="Quota alerts" data-i18n-aria-label="Quota alerts">
-          <button type="button" class="seg-btn" data-alert="follow" data-i18n="Follow Magpie">Follow Magpie</button>
-          <button type="button" class="seg-btn" data-alert="off" data-i18n="Off">Off</button>
-          <button type="button" class="seg-btn" data-alert="warn" data-i18n="At threshold">At threshold</button>
-          <button type="button" class="seg-btn" data-alert="critical" data-i18n="On exhaustion">On exhaustion</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="sec-accounts">
-      <div class="card-head">
-        <div>
-          <h2 id="sec-accounts" data-i18n="Account visibility &amp; order">Account visibility &amp; order</h2>
+          <h2 id="sec-accounts" data-i18n="Accounts">Accounts</h2>
           <p class="hint" data-i18n="Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow). Right-click an account card, the HUD, or the tray icon for quick show/hide/reorder actions">Check accounts to show; use ↑ ↓ to reorder (unranked accounts follow). Right-click an account card, the HUD, or the tray icon for quick show/hide/reorder actions</p>
         </div>
-        <div class="head-actions">
+      </div>
+
+      <div class="setting-block searchable" data-setting="accountsFollow" data-default="Off" data-search="follow magpie tray panel 跟随 托盘 面板 账户 accounts genzui">
+        <div class="control-row">
+          <div class="control-label">
+            <label for="accounts-follow" data-i18n="Follow Magpie tray panel">Follow Magpie tray panel</label>
+            <span class="hint" data-i18n="Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout">Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout</span>
+          </div>
+          <label class="switch">
+            <input id="accounts-follow" type="checkbox">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="setting-block searchable" data-search="accounts 账户 可见性 排序 显示 隐藏 show hide order zhanghu">
+        <div id="accounts-list" class="accounts-list">
+          <div class="empty-accounts" data-i18n="Waiting for the HUD to sync accounts…">Waiting for the HUD to sync accounts…</div>
+        </div>
+        <div class="account-actions">
           <button type="button" id="btn-show-all" class="ghost-btn" data-i18n="Show all">Show all</button>
-          <button type="button" id="btn-hide-all" class="ghost-btn" data-i18n="Hide all">Hide all</button>
+          <button type="button" id="btn-hide-all" class="ghost-btn danger-action" data-i18n="Hide all">Hide all</button>
         </div>
-      </div>
-
-      <div class="control-row">
-        <div class="control-label">
-          <label for="accounts-follow" data-i18n="Follow Magpie tray panel">Follow Magpie tray panel</label>
-          <span class="hint" data-i18n="Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout">Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout</span>
-        </div>
-        <label class="switch">
-          <input id="accounts-follow" type="checkbox">
-          <span class="switch-track" aria-hidden="true"></span>
-        </label>
-      </div>
-
-      <div id="accounts-list" class="accounts-list">
-        <div class="empty-accounts" data-i18n="Waiting for the HUD to sync accounts…">Waiting for the HUD to sync accounts…</div>
       </div>
     </section>
+
+    <details class="card advanced-card" id="advanced-card">
+      <summary class="advanced-summary">
+        <div>
+          <h2 data-i18n="Advanced">Advanced</h2>
+          <p class="hint" data-i18n="Long-tail display elements, edge-notch details, and sampling/debugging options; defaults suit most users">Long-tail display elements, edge-notch details, and sampling/debugging options; defaults suit most users</p>
+        </div>
+        <span class="advanced-chevron" aria-hidden="true">▾</span>
+      </summary>
+      <div class="advanced-body">
+        <div class="advanced-group">
+          <h3 data-i18n="Display elements">Display elements</h3>
+
+          <div class="setting-block searchable" data-setting="showHeader" data-default="On" data-search="show header 标题栏 标题 顶部 header biaoti">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="show-header" data-i18n="Show header">Show header</label>
+                <span class="hint" data-i18n="Hides the Perch title and refresh clock, leaving only accounts">Hides the Perch title and refresh clock, leaving only accounts</span>
+              </div>
+              <label class="switch">
+                <input id="show-header" type="checkbox" checked>
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="showResetCountdown" data-default="On" data-search="show reset countdown 重置 倒计时 countdown glass daojishi" data-style-scope="glass">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="show-reset" data-i18n="Show reset countdown">Show reset countdown</label>
+                <span class="hint" data-i18n="The &quot;↻ 2h15m&quot; column in Glass style; the bar widens when off">The "↻ 2h15m" column in Glass style; the bar widens when off</span>
+              </div>
+              <label class="switch">
+                <input id="show-reset" type="checkbox" checked>
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="showPlanBadge" data-default="On" data-search="show plan badge 套餐 徽章 plan badge glass taocan" data-style-scope="glass">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="show-plan" data-i18n="Show plan badge">Show plan badge</label>
+                <span class="hint" data-i18n="Plan pill next to account names in Glass style (e.g. Plus, Pro)">Plan pill next to account names in Glass style (e.g. Plus, Pro)</span>
+              </div>
+              <label class="switch">
+                <input id="show-plan" type="checkbox" checked>
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="showPaceMarks" data-default="On" data-search="pace marks burn-rate hints 步调 刻度 流速 提示 pace budiao">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="show-pace" data-i18n="Pace marks &amp; burn-rate hints">Pace marks &amp; burn-rate hints</label>
+                <span class="hint" data-i18n="Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast">Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast</span>
+              </div>
+              <label class="switch">
+                <input id="show-pace" type="checkbox" checked>
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="showSparkline" data-default="On" data-search="inline burn-down curve 曲线 圆环 步调 rings sparkline quxian" data-style-scope="rings">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="show-sparkline" data-i18n="Inline burn-down curve">Inline burn-down curve</label>
+                <span class="hint" data-i18n="Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)">Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)</span>
+              </div>
+              <label class="switch">
+                <input id="show-sparkline" type="checkbox" checked>
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="advanced-group">
+          <h3 data-i18n="Edge notch">Edge notch</h3>
+
+          <div class="setting-block searchable" data-setting="notchScale" data-default="100%" data-search="notch size 尺寸 缩放 scale notch chicun">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="notch-scale" data-i18n="Notch size">Notch size</label>
+                <span class="hint" data-i18n="Scales the docked notch, rings, icons, buttons and cards together in 5% steps">Scales the docked notch, rings, icons, buttons and cards together in 5% steps</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="notch-scale" type="range" min="50" max="125" step="5" value="100">
+                <output id="notch-scale-val" for="notch-scale">100%</output>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="notchWeeklyRing" data-default="Outside" data-search="weekly ring 周额度 周环 内侧 外侧 notch zhouedu">
+            <div class="control-row">
+              <div class="control-label">
+                <span data-i18n="Weekly ring">Weekly ring</span>
+                <span class="hint" data-i18n="Shows the weekly quota as a secondary ring inside or outside the notch rings">Shows the weekly quota as a secondary ring inside or outside the notch rings</span>
+              </div>
+              <div class="seg-group" id="notch-weekly-group" role="group" aria-label="Weekly ring" data-i18n-aria-label="Weekly ring">
+                <button type="button" class="seg-btn" data-notch-weekly="off" data-i18n="Off">Off</button>
+                <button type="button" class="seg-btn" data-notch-weekly="inside" data-i18n="Inside">Inside</button>
+                <button type="button" class="seg-btn" data-notch-weekly="outside" data-i18n="Outside">Outside</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="notchBorderWidth" data-default="2.5px" data-search="border thickness width 边框 厚度 描边 border notch biankuang">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="notch-border-width" data-i18n="Border thickness">Border thickness</label>
+                <span class="hint" data-i18n="Edge stroke width on the notch pill and expanded card; 0 hides the border">Edge stroke width on the notch pill and expanded card; 0 hides the border</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="notch-border-width" type="range" min="0" max="3" step="0.05" value="2.5">
+                <output id="notch-border-width-val" for="notch-border-width">2.5px</output>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="notchBorderOpacity" data-default="15%" data-search="border opacity 边框 不透明度 描边 border notch biankuang" data-depends-on="notchBorderWidth">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="notch-border-opacity" data-i18n="Border opacity">Border opacity</label>
+                <span class="hint" data-i18n="Strength of the edge stroke; the resting pill is drawn slightly brighter than expanded cards">Strength of the edge stroke; the resting pill is drawn slightly brighter than expanded cards</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="notch-border-opacity" type="range" min="0" max="100" step="1" value="15">
+                <output id="notch-border-opacity-val" for="notch-border-opacity">15%</output>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-search="notch rings 圆环 账号 accounts slots yuanhuan">
+            <div class="control-row">
+              <div class="control-label">
+                <span data-i18n="Notch rings">Notch rings</span>
+                <span class="hint" data-i18n="Accounts shown as rings in notch mode; leave all checked to show every account">Accounts shown as rings in notch mode; leave all checked to show every account</span>
+              </div>
+            </div>
+            <div id="notch-slots" class="accounts-list">
+              <div class="empty-accounts" data-i18n="Waiting for the HUD to sync accounts…">Waiting for the HUD to sync accounts…</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="advanced-group">
+          <h3 data-i18n="Sampling &amp; debugging">Sampling &amp; debugging</h3>
+
+          <div class="setting-block searchable" data-setting="refreshIntervalSec" data-default="Follow Magpie" data-search="cache poll interval 轮询 间隔 刷新 refresh polling lunxun">
+            <div class="control-row">
+              <div class="control-label">
+                <span data-i18n="Cache poll interval">Cache poll interval</span>
+                <span class="hint" data-i18n="30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only &quot;Refresh now&quot; hits the live endpoint">30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only "Refresh now" hits the live endpoint</span>
+              </div>
+              <div class="seg-group" id="interval-group" role="group" aria-label="Poll interval" data-i18n-aria-label="Poll interval">
+                <button type="button" class="seg-btn" data-sec="0" data-i18n="Follow Magpie">Follow Magpie</button>
+                <button type="button" class="seg-btn" data-sec="15">15s</button>
+                <button type="button" class="seg-btn" data-sec="30">30s</button>
+                <button type="button" class="seg-btn" data-sec="45">45s</button>
+                <button type="button" class="seg-btn" data-sec="60">60s</button>
+                <button type="button" class="seg-btn" data-sec="120">120s</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-block searchable" data-setting="port" data-default="Auto (3425)" data-search="magpie gateway port 网关 端口 port duankou">
+            <div class="control-row">
+              <div class="control-label">
+                <label for="port" data-i18n="Magpie gateway port">Magpie gateway port</label>
+                <span class="hint" data-i18n="Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)">Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)</span>
+              </div>
+              <div class="port-wrap">
+                <input id="port" type="number" min="0" max="65535" placeholder="Auto (3425)" data-i18n-placeholder="Auto (3425)">
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
 
     <footer class="foot">
       <span class="hint" data-i18n="Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.">Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.</span>
-      <button type="button" id="btn-reset" class="ghost-btn" data-i18n="Reset to defaults">Reset to defaults</button>
+      <div class="foot-actions">
+        <span class="hint" data-i18n="Reset scope: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.">Reset scope: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.</span>
+        <button type="button" id="btn-reset" class="ghost-btn danger-action" data-i18n="Reset to defaults">Reset to defaults</button>
+      </div>
     </footer>
   </main>
 </body>

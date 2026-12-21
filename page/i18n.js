@@ -180,6 +180,25 @@
     "No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle.": "暂未同步到账号列表。请确保 Magpie 与悬浮窗正在运行，重新打开本页即可看到全部账号开关。",
     "Move up ": "上移 ",
     "Move down ": "下移 ",
+
+    "General": "常规",
+    "Core behavior: where Perch lives, how numbers read, and when it warns you": "核心行为：栖木显示在哪里、数字如何阅读，以及何时提醒你",
+    "Accounts": "账户",
+    "Advanced": "高级",
+    "Long-tail display elements, edge-notch details, and sampling/debugging options; defaults suit most users": "长尾显示元素、贴边 Notch 细节与采样/调试选项；默认值适合绝大多数用户",
+    "Display elements": "显示元素",
+    "Sampling & debugging": "采样与调试",
+    "Search settings…": "搜索设置…",
+    "Search settings": "搜索设置",
+    "No matching settings": "没有匹配的设置项",
+    "Default": "默认",
+    "Reset this setting": "恢复此项默认值",
+    "On": "开启",
+    "Glass uses acrylic cards, Rings uses horizontal ring cards, Numbers is an ultra-compact list, and Tabs shows one account card at a time": "玻璃为毛玻璃卡片，圆环为横向圆环卡片，数值为超紧凑列表，单账号卡一次只显示一个账号",
+    "Right-click the HUD or tray to switch style anytime": "右键悬浮窗或系统托盘也可随时切换样式",
+    "Click again to confirm hiding all": "再次点击确认全部隐藏",
+    "Port must be between 0 and 65535": "端口必须是 0–65535 之间的整数",
+    "Reset scope: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.": "恢复范围：外观、布局、通知、账户显隐与高级选项；已缓存的品牌图标会保留。",
   };
 
   function normalize(value) {

@@ -120,7 +120,6 @@
   const btnHideAll = document.getElementById("btn-hide-all");
   const btnReset = document.getElementById("btn-reset");
   const percentBtns = Array.from(document.querySelectorAll("#percent-group .seg-btn"));
-  const presetBtns = Array.from(document.querySelectorAll("#preset-group .seg-btn"));
   const alertBtns = Array.from(document.querySelectorAll("#alert-group .seg-btn"));
   const iconBtns = Array.from(document.querySelectorAll("#icon-group .seg-btn"));
   const barColorBtns = Array.from(document.querySelectorAll("#bar-color-group .seg-btn"));
@@ -130,33 +129,20 @@
   const showPaceInput = document.getElementById("show-pace");
   const showSparklineInput = document.getElementById("show-sparkline");
   const alwaysOnTopInput = document.getElementById("always-on-top");
-  const startHiddenInput = document.getElementById("start-hidden");
   const accountsFollowInput = document.getElementById("accounts-follow");
-  const notchShowBtns = Array.from(document.querySelectorAll("#notch-show-group .seg-btn"));
-  const notchEdgeBtns = Array.from(document.querySelectorAll("#notch-edge-group .seg-btn"));
   const taskbarModeBtns = Array.from(document.querySelectorAll("#taskbar-mode-group .seg-btn"));
+  const taskbarBlock = document.getElementById("taskbar-block");
   const notchScaleInput = document.getElementById("notch-scale");
   const notchScaleVal = document.getElementById("notch-scale-val");
   const notchWeeklyBtns = Array.from(document.querySelectorAll("#notch-weekly-group .seg-btn"));
-  const notchTransitionBtns = Array.from(document.querySelectorAll("#notch-transition-group .seg-btn"));
   const notchSlotsEl = document.getElementById("notch-slots");
-  const btnNotchDock = document.getElementById("btn-notch-dock");
-  const btnNotchRecentre = document.getElementById("btn-notch-recentre");
-  const notchWeeklyDashedInput = document.getElementById("notch-weekly-dashed");
-  const notchAdaptiveInput = document.getElementById("notch-adaptive");
-  const notchAAInput = document.getElementById("notch-aa");
-  const notchWatchInput = document.getElementById("notch-watch-pct");
-  const notchWatchVal = document.getElementById("notch-watch-pct-val");
-  const notchCriticalInput = document.getElementById("notch-critical-pct");
-  const notchCriticalVal = document.getElementById("notch-critical-pct-val");
   const notchBorderWidthInput = document.getElementById("notch-border-width");
   const notchBorderWidthVal = document.getElementById("notch-border-width-val");
   const notchBorderOpacityInput = document.getElementById("notch-border-opacity");
   const notchBorderOpacityVal = document.getElementById("notch-border-opacity-val");
-  const notchBorderColorInput = document.getElementById("notch-border-color");
-  const notchBorderColorVal = document.getElementById("notch-border-color-val");
-  const notchResetAlertsInput = document.getElementById("notch-reset-alerts");
-  const notchResetSoundInput = document.getElementById("notch-reset-sound");
+  const searchInput = document.getElementById("settings-search");
+  const searchEmpty = document.getElementById("search-empty");
+  const advancedCard = document.getElementById("advanced-card");
 
   let state = { ...DEFAULTS };
   let rawOptions = {};
@@ -169,6 +155,8 @@
   let pendingSave = false;
   let resetArmed = false;
   let resetTimer = null;
+  let hideAllArmed = false;
+  let hideAllTimer = null;
 
   const bridge = typeof magpie !== "undefined" ? magpie : null;
   const i18n = globalThis.PerchI18n;
@@ -399,10 +387,6 @@
       btn.classList.toggle("active", btn.dataset.percent === state.percentMode);
     }
 
-    for (const btn of presetBtns) {
-      btn.classList.toggle("active", btn.dataset.preset === state.positionPreset);
-    }
-
     for (const btn of alertBtns) {
       btn.classList.toggle("active", btn.dataset.alert === state.alertMode);
     }
@@ -415,14 +399,6 @@
       btn.classList.toggle("active", btn.dataset.barColor === state.barColorMode);
     }
 
-    for (const btn of notchShowBtns) {
-      btn.classList.toggle("active", btn.dataset.notchShow === state.notchShow);
-    }
-
-    for (const btn of notchEdgeBtns) {
-      btn.classList.toggle("active", btn.dataset.notchEdge === state.notchEdge);
-    }
-
     for (const btn of surfaceBtns) {
       const active = btn.dataset.surface === state.surface;
       btn.classList.toggle("active", active);
@@ -430,9 +406,7 @@
     }
     if (styleCard) styleCard.classList.toggle("surface-inactive", state.surface !== "hud");
     if (styleInactiveNote) styleInactiveNote.hidden = state.surface === "hud";
-    if (btnNotchDock) {
-      btnNotchDock.textContent = state.surface === "notch" ? t("Back to free HUD") : t("Dock as edge notch");
-    }
+    if (taskbarBlock) taskbarBlock.hidden = state.surface !== "taskbar";
 
     for (const btn of taskbarModeBtns) {
       btn.classList.toggle("active", btn.dataset.taskbarMode === state.taskbarMode);
@@ -449,16 +423,6 @@
       btn.classList.toggle("active", btn.dataset.notchWeekly === state.notchWeeklyRing);
     }
 
-    for (const btn of notchTransitionBtns) {
-      btn.classList.toggle("active", btn.dataset.notchTransition === state.notchColorTransition);
-    }
-
-    notchWeeklyDashedInput.checked = state.notchWeeklyRingDashed;
-    notchAdaptiveInput.checked = !state.notchAdaptiveOff;
-    notchAAInput.value = state.notchAA;
-    notchResetAlertsInput.checked = state.notchResetAlerts;
-    notchResetSoundInput.checked = state.notchResetSound;
-
     notchBorderWidthInput.value = String(state.notchBorderWidth);
     notchBorderWidthVal.textContent = state.notchBorderWidth + "px";
     syncSliderFill(notchBorderWidthInput);
@@ -467,16 +431,11 @@
     notchBorderOpacityVal.textContent = Math.round(state.notchBorderOpacity * 100) + "%";
     syncSliderFill(notchBorderOpacityInput);
 
-    notchBorderColorInput.value = state.notchBorderColor;
-    notchBorderColorVal.textContent = state.notchBorderColor;
-
-    notchWatchInput.value = String(state.notchWatchPct);
-    notchWatchVal.textContent = state.notchWatchPct > 0 ? state.notchWatchPct + "%" : t("Auto");
-    syncSliderFill(notchWatchInput);
-
-    notchCriticalInput.value = String(state.notchCriticalPct);
-    notchCriticalVal.textContent = state.notchCriticalPct + "%";
-    syncSliderFill(notchCriticalInput);
+    const borderOff = state.notchBorderWidth <= 0;
+    notchBorderOpacityInput.disabled = borderOff;
+    for (const row of document.querySelectorAll('[data-depends-on="notchBorderWidth"]')) {
+      row.classList.toggle("is-disabled", borderOff);
+    }
 
     showHeaderInput.checked = state.showHeader;
     showResetInput.checked = state.showResetCountdown;
@@ -484,13 +443,96 @@
     showPaceInput.checked = state.showPaceMarks;
     showSparklineInput.checked = state.showSparkline;
     alwaysOnTopInput.checked = state.alwaysOnTop;
-    startHiddenInput.checked = state.startHidden;
     accountsFollowInput.checked = state.accountsFollow;
 
     portInput.value = state.port > 0 ? String(state.port) : "";
+    portInput.classList.remove("invalid");
+    portInput.removeAttribute("aria-invalid");
 
+    renderRowMeta();
     renderAccounts();
     renderNotchSlots();
+    applyScopeVisibility();
+    applySearch();
+  }
+
+  function applyScopeVisibility() {
+    for (const block of document.querySelectorAll("[data-style-scope]")) {
+      const scopes = String(block.dataset.styleScope || "").split(/\s+/).filter(Boolean);
+      block.hidden = !scopes.includes(state.style);
+    }
+  }
+
+  function enhanceRows() {
+    for (const block of document.querySelectorAll(".setting-block[data-setting]")) {
+      const label = block.querySelector(".control-label");
+      const key = block.dataset.setting;
+      if (!label || !key || label.querySelector(".row-meta")) continue;
+      const meta = document.createElement("div");
+      meta.className = "row-meta";
+      const note = document.createElement("span");
+      note.className = "default-note";
+      meta.appendChild(note);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "item-reset";
+      btn.textContent = "↺";
+      btn.addEventListener("click", () => {
+        if (!(key in DEFAULTS)) return;
+        state[key] = clone(DEFAULTS[key]);
+        render();
+        scheduleSave();
+      });
+      meta.appendChild(btn);
+      label.appendChild(meta);
+    }
+  }
+
+  function renderRowMeta() {
+    for (const block of document.querySelectorAll(".setting-block[data-setting]")) {
+      const key = block.dataset.setting;
+      const note = block.querySelector(".default-note");
+      const btn = block.querySelector(".item-reset");
+      if (note) note.textContent = t("Default") + ": " + t(block.dataset.default || "");
+      if (btn) {
+        const label = t("Reset this setting") + (key ? " (" + key + ")" : "");
+        btn.title = t("Reset this setting");
+        btn.setAttribute("aria-label", label);
+      }
+    }
+  }
+
+  function applySearch() {
+    const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+    const tokens = query.split(/\s+/).filter(Boolean);
+    let visibleCount = 0;
+    for (const block of document.querySelectorAll(".searchable")) {
+      const scope = block.closest(".advanced-group") || block.closest("details, section");
+      const heading = scope ? (scope.querySelector("summary, h2, h3")?.textContent || "") : "";
+      const haystack = ((block.dataset.search || "") + " " + heading + " " + block.textContent).toLowerCase();
+      const match = tokens.every((token) => haystack.includes(token));
+      const hide = tokens.length > 0 && !match;
+      block.classList.toggle("search-hidden", hide);
+      if (!hide && !block.hidden) visibleCount++;
+    }
+    for (const section of document.querySelectorAll("section.card, details.card")) {
+      if (section === advancedCard) continue;
+      const blocks = Array.from(section.querySelectorAll(".searchable"));
+      const any = blocks.some((b) => !b.classList.contains("search-hidden") && !b.hidden);
+      section.classList.toggle("search-hidden", tokens.length > 0 && !any);
+    }
+    if (advancedCard) {
+      const blocks = Array.from(advancedCard.querySelectorAll(".searchable"));
+      const any = blocks.some((b) => !b.classList.contains("search-hidden") && !b.hidden);
+      advancedCard.classList.toggle("search-hidden", tokens.length > 0 && !any);
+      if (tokens.length > 0 && any) advancedCard.open = true;
+      for (const group of advancedCard.querySelectorAll(".advanced-group")) {
+        const gblocks = Array.from(group.querySelectorAll(".searchable"));
+        const gany = gblocks.some((b) => !b.classList.contains("search-hidden") && !b.hidden);
+        group.classList.toggle("search-hidden", tokens.length > 0 && !gany);
+      }
+    }
+    if (searchEmpty) searchEmpty.hidden = !(tokens.length > 0 && visibleCount === 0);
   }
 
   function renderNotchSlots() {
@@ -828,18 +870,49 @@
     portInput.addEventListener("change", () => {
       const raw = portInput.value.trim();
       const n = raw === "" ? 0 : Number(raw);
-      state.port = Number.isInteger(n) && n >= 0 && n < 65536 ? n : 0;
+      if (!Number.isInteger(n) || n < 0 || n >= 65536) {
+        portInput.classList.add("invalid");
+        portInput.setAttribute("aria-invalid", "true");
+        setStatus("Port must be between 0 and 65535", "error");
+        return;
+      }
+      portInput.classList.remove("invalid");
+      portInput.removeAttribute("aria-invalid");
+      state.port = n;
       portInput.value = state.port > 0 ? String(state.port) : "";
       scheduleSave();
     });
 
+    if (searchInput) {
+      searchInput.addEventListener("input", applySearch);
+    }
+
+    const disarmHideAll = () => {
+      hideAllArmed = false;
+      btnHideAll.textContent = t("Hide all");
+      btnHideAll.classList.remove("confirm");
+      if (hideAllTimer) {
+        clearTimeout(hideAllTimer);
+        hideAllTimer = null;
+      }
+    };
+
     btnShowAll.addEventListener("click", () => {
+      disarmHideAll();
       state.hiddenAccounts = [];
       renderAccounts();
       scheduleSave();
     });
 
     btnHideAll.addEventListener("click", () => {
+      if (!hideAllArmed) {
+        hideAllArmed = true;
+        btnHideAll.textContent = t("Click again to confirm hiding all");
+        btnHideAll.classList.add("confirm");
+        hideAllTimer = setTimeout(disarmHideAll, 3500);
+        return;
+      }
+      disarmHideAll();
       state.hiddenAccounts = state.knownAccounts.map((a) => a.pin);
       renderAccounts();
       scheduleSave();
@@ -848,14 +921,6 @@
     for (const btn of percentBtns) {
       btn.addEventListener("click", () => {
         state.percentMode = PERCENT_MODES.includes(btn.dataset.percent) ? btn.dataset.percent : "follow";
-        render();
-        scheduleSave();
-      });
-    }
-
-    for (const btn of presetBtns) {
-      btn.addEventListener("click", () => {
-        state.positionPreset = POSITION_PRESETS.includes(btn.dataset.preset) ? btn.dataset.preset : "free";
         render();
         scheduleSave();
       });
@@ -880,22 +945,6 @@
     for (const btn of barColorBtns) {
       btn.addEventListener("click", () => {
         state.barColorMode = BAR_COLOR_MODES.includes(btn.dataset.barColor) ? btn.dataset.barColor : "status";
-        render();
-        scheduleSave();
-      });
-    }
-
-    for (const btn of notchShowBtns) {
-      btn.addEventListener("click", () => {
-        state.notchShow = NOTCH_SHOWS.includes(btn.dataset.notchShow) ? btn.dataset.notchShow : "hover";
-        render();
-        scheduleSave();
-      });
-    }
-
-    for (const btn of notchEdgeBtns) {
-      btn.addEventListener("click", () => {
-        state.notchEdge = NOTCH_EDGES.includes(btn.dataset.notchEdge) ? btn.dataset.notchEdge : "right";
         render();
         scheduleSave();
       });
@@ -939,33 +988,6 @@
       });
     }
 
-    for (const btn of notchTransitionBtns) {
-      btn.addEventListener("click", () => {
-        state.notchColorTransition = NOTCH_TRANSITIONS.includes(btn.dataset.notchTransition) ? btn.dataset.notchTransition : "hard_step";
-        render();
-        scheduleSave();
-      });
-    }
-
-    notchAAInput.addEventListener("change", () => {
-      state.notchAA = NOTCH_AAS.includes(notchAAInput.value) ? notchAAInput.value : "ssaa";
-      scheduleSave();
-    });
-
-    notchWatchInput.addEventListener("input", () => {
-      state.notchWatchPct = Math.max(0, Math.min(95, Math.round(Number(notchWatchInput.value) || 0)));
-      notchWatchVal.textContent = state.notchWatchPct > 0 ? state.notchWatchPct + "%" : t("Auto");
-      syncSliderFill(notchWatchInput);
-      scheduleSave();
-    });
-
-    notchCriticalInput.addEventListener("input", () => {
-      state.notchCriticalPct = Math.max(50, Math.min(100, Math.round(Number(notchCriticalInput.value) || 100)));
-      notchCriticalVal.textContent = state.notchCriticalPct + "%";
-      syncSliderFill(notchCriticalInput);
-      scheduleSave();
-    });
-
     notchBorderWidthInput.addEventListener("input", () => {
       const v = Number(notchBorderWidthInput.value);
       state.notchBorderWidth = Number.isFinite(v) ? Math.round(Math.max(0, Math.min(3, v)) * 100) / 100 : 2.5;
@@ -982,13 +1004,6 @@
       scheduleSave();
     });
 
-    notchBorderColorInput.addEventListener("input", () => {
-      const hex = String(notchBorderColorInput.value || "").trim().toLowerCase();
-      state.notchBorderColor = HEX_COLOR_RE.test(hex) ? hex : "#ffffff";
-      notchBorderColorVal.textContent = state.notchBorderColor;
-      scheduleSave();
-    });
-
     if (notchSlotsEl) {
       notchSlotsEl.addEventListener("change", () => {
         const boxes = Array.from(notchSlotsEl.querySelectorAll('input[data-slot-pin]'));
@@ -1001,21 +1016,6 @@
         } else {
           state.notchSlots = boxes.length > 0 && checked.length === boxes.length ? [] : checked;
         }
-        scheduleSave();
-      });
-    }
-
-    if (btnNotchDock) {
-      btnNotchDock.addEventListener("click", () => {
-        state.surface = state.surface === "notch" ? "hud" : "notch";
-        render();
-        scheduleSave();
-      });
-    }
-
-    if (btnNotchRecentre) {
-      btnNotchRecentre.addEventListener("click", () => {
-        state.notchRecentreAt = Date.now();
         scheduleSave();
       });
     }
@@ -1038,14 +1038,6 @@
     bindSwitch(showPaceInput, "showPaceMarks");
     bindSwitch(showSparklineInput, "showSparkline");
     bindSwitch(alwaysOnTopInput, "alwaysOnTop");
-    bindSwitch(startHiddenInput, "startHidden");
-    bindSwitch(notchWeeklyDashedInput, "notchWeeklyRingDashed");
-    bindSwitch(notchResetAlertsInput, "notchResetAlerts");
-    bindSwitch(notchResetSoundInput, "notchResetSound");
-    notchAdaptiveInput.addEventListener("change", () => {
-      state.notchAdaptiveOff = !notchAdaptiveInput.checked;
-      scheduleSave();
-    });
 
     const disarmReset = () => {
       resetArmed = false;
@@ -1078,6 +1070,7 @@
 
   async function init() {
     translateStatic();
+    enhanceRows();
     bindEvents();
     if (i18n) {
       i18n.onChange(() => {

@@ -45,12 +45,12 @@
 | Several styles | **Glass**: Acrylic cards, per-window progress bars, reset countdowns. **Rings**: compact horizontal ring cards. **Numbers**: one compact row per account. **Tabs**: top account tabs with one spacious card at a time. |
 | Edge notch | Drag the HUD to a screen edge (or use the tray menu) to collapse it into a thin edge pill with one quota ring per account; hover a ring for its detail card. `Alt`+drag the pill or drag the grip dot to move it between edges, remembering a position per edge and monitor. |
 | Live opacity | Window-level `Opacity` stays at `1.0`; the background veil responds to 30%–100%, so Win11 never downgrades Acrylic to plain translucency. |
-| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, an account visibility & order submenu, restart, and quit. |
+| System tray | Hover tooltip shows the tightest quota window (e.g. `栖木 · ChatGPT 5h 剩 12% (↻ 2h15m)`); menu toggles visibility, manual refresh, style, HUD corner placement, an account visibility & order submenu, restart, and quit. |
 | Native context menu | Refresh now, switch style, opacity presets (100% / 85% / 65% / 45%), account visibility & order (right-click a card to hide that account or move it up/down), lock position, hide to tray, restart, quit. |
-| Settings page | Sandboxed “Magpie Perch” page: style preview radio cards, provider icon mode, opacity, warn threshold, remaining/used percent mode, header/countdown toggles, always-on-top and start-hidden, corner placement, quota alert notifications, poll interval, gateway port, account visibility & ordering, and two-step reset to defaults; UI copy follows Magpie’s interface language (EN/ZH). |
+| Settings page | Sandboxed “Magpie Perch” page with four groups (General / Appearance / Accounts / Advanced), a top search box with English/Chinese synonyms, per-setting defaults and one-click reset, danger actions sunk to the bottom with confirmation, and automatic live saves; UI copy follows Magpie’s interface language (EN/ZH). |
 | Provider icons | Reuses each provider’s official Magpie logo (read from `providers:list` and cached) so every account card/row pairs an icon with text; icon mode: Logo (default) / Letter badge / colored Dot / Off, falling back to a letter badge when a logo is missing or unusable. |
 | Personal display | Switch between remaining/used percentages and progress-bar fill; hide the header, reset countdowns or plan badges for a cleaner look. |
-| Window & alerts | Turn off always-on-top, start hidden in the tray, or snap the HUD to any primary-screen corner; get a Windows notification when a visible account first crosses the warn threshold or is exhausted (no repeats). |
+| Window & alerts | Always-on-top can be turned off; the docked notch remembers its dragged position and the tray menu can recentre it; get a Windows notification when a visible account first crosses the warn threshold or is exhausted (no repeats). |
 | Account ordering | Reorder accounts with ↑ ↓ in the settings page; applies live together with visibility toggles. The HUD and tray context menus also offer quick hide/show/reorder actions. |
 | Offline & reconnect | Shows a dedicated “Magpie is not running” card and retries with gentle backoff; recovers automatically when Magpie returns. |
 | Multi-monitor safe | Saved position is clamped back into the current work area after display, resolution or DPI changes. |
@@ -134,28 +134,39 @@ Update the plugin with `magpie plugin update`.
 
 ## Settings page
 
-| Option | Range / default | Description |
+The page is split into **General / Appearance / Accounts / Advanced**. A top search box matches English and Chinese synonyms; every setting shows its default and has a one-click reset. Changes save automatically and apply live.
+
+| Group / option | Range / default | Description |
 | --- | --- | --- |
-| Style | Glass (default) / Rings / Numbers / Tabs | Radio cards with live miniature previews |
-| Provider icons | Logo (default) / Letter / Dot / Off | Reuses each provider’s official Magpie logo (cached for the HUD); Letter shows a first-letter badge, Dot shows a colored dot, Off hides icons |
-| Background opacity | 30%–100%, default 85% | Applies to the background veil in real time |
-| Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |
-| Percent mode | Follow Magpie (default) / Remaining / Used | “Follow Magpie” tracks Magpie’s “show remaining” switch (`quotaLeft`) live; pick Remaining or Used to override |
-| Show header | On (default) / Off | Hides the title and refresh clock, leaving only account content |
-| Show reset countdown | On (default) / Off | Right-side “↻ 2h15m” in Glass style; the bar grows wider when off |
-| Show plan badge | On (default) / Off | Plan pill (Plus, Pro, …) next to account names in Glass style |
+| **General** | | |
+| Display surface | Free HUD (default) / Edge notch / Taskbar | Where Perch lives |
+| Taskbar side | Left (default) / Right | Only shown when the Taskbar surface is active |
 | Always on top | On (default) / Off | Keeps the HUD above other windows |
-| Start hidden in tray | Off (default) / On | Starts the next session hidden; reveal via tray “Show window” |
-| Initial position | Remember (default) / Top-right / Top-left / Bottom-right / Bottom-left | Snaps the HUD to that corner of the primary screen immediately; still draggable afterwards |
-| Notch visibility | Show on hover (default) / Always show / Hide | Docked notch rests as a small pill and expands on approach; Hide keeps only the tray entry |
-| Notch edge | Right (default) / Left / Top / Bottom | Screen edge the notch attaches to; dragging in notch mode updates that edge's position |
+| Percent mode | Follow Magpie (default) / Remaining / Used | “Follow Magpie” tracks Magpie’s `quotaLeft` switch live |
+| Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |
+| Quota alerts | Follow Magpie (default) / Off / At threshold / On exhaustion | Follow Magpie delegates entirely to Magpie’s own `usageAlert` notifications |
+| **Appearance** | | |
+| Style | Glass (default) / Rings / Numbers / Tabs | Radio cards with live miniature previews |
+| Provider icons | Logo (default) / Letter / Dot / Off | Reuses each provider’s official Magpie logo (cached for the HUD) |
+| Bar colors | Calm teal (default) / Provider brand | Unified healthy color or per-provider brand accents |
+| Background opacity | 30%–100%, default 85% | Applies to the background veil in real time |
+| **Accounts** | | |
+| Follow Magpie tray panel | Off (default) / On | Uses `panelUsageHidden` and `usageOrder`; manual edits snapshot the layout then turn follow off |
+| Account visibility & order | Checkbox + ↑ ↓ | Show all is one click; Hide all requires a second confirmation and sits at the bottom of the list |
+| **Advanced (collapsed)** | | |
+| Show header | On (default) / Off | Hides the title and refresh clock |
+| Show reset countdown | On (default) / Off | Glass style only |
+| Show plan badge | On (default) / Off | Glass style only |
+| Pace marks & burn-rate hints | On (default) / Off | Even-pace tick, deficit gap tint and depletion ETA |
+| Inline burn-down curve | On (default) / Off | Rings style only |
+| Notch size | 50%–125%, default 100% | Scales the docked notch, rings, icons and cards together |
+| Weekly ring | Outside (default) / Inside / Off | Secondary weekly-quota ring |
+| Notch border thickness | 0–3 px, default 2.5 px | 0 hides the border |
+| Notch border opacity | 0%–100%, default 15% | Disabled automatically when thickness is 0 |
 | Notch rings | All checked by default | Which accounts appear as rings; all checked means every account |
-| Recentre | Button | Moves the notch back to the middle of its current edge |
-| Cache poll interval | Follow Magpie (default) / 15 / 30 / 45 / 60 / 120 s | Only requests the `?kept=1` cached endpoint; Follow Magpie reads `trayUsageEvery` (1–30 minutes, converted to seconds) |
-| Magpie gateway port | Blank / 0 = auto | Reads `addr` from `~/.config/magpie/gateway.json`, then `port` from `settings.json` (default 3425) |
-| Quota alerts | Follow Magpie (default) / Off / At threshold / On exhaustion | Windows notification when a visible account first crosses the warn threshold or hits 100%; no repeats. Follow Magpie delegates entirely to Magpie’s own `usageAlert` notifications; the HUD adds none |
-| Account visibility & order | Checkbox + ↑ ↓; optional “Follow Magpie tray panel” | New accounts are visible by default; supports show all / hide all and custom ordering. Following hides providers in `panelUsageHidden` and sorts by `usageOrder`, disabling the controls below; quick show/hide/reorder is also available from the HUD and tray right-click menus, and manual edits snapshot the followed layout then turn follow off |
-| Reset to defaults | Two-step confirm | First click arms “click again to confirm”, auto-cancels after 3.5 s |
+| Cache poll interval | Follow Magpie (default) / 15 / 30 / 45 / 60 / 120 s | Only requests the `?kept=1` cached endpoint; Follow Magpie reads `trayUsageEvery` |
+| Magpie gateway port | Blank / 0 = auto (default) | Reads `gateway.json`, then `settings.json`, then 3425; invalid input is reported inline |
+| Reset to defaults | Two-step confirm | Isolated in the footer; resets appearance, layout, notifications, account visibility and advanced options while keeping cached provider logos |
 
 > `magpie.options.set()` accepts one call per second; the settings page coalesces slider changes with a 1.1 s throttle.
 
