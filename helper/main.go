@@ -340,9 +340,20 @@ func (a *perchApp) optionsPatchLocked(updatedAt int64) helperOptionsPatch {
 }
 
 // emitEffectiveOptionsPatch pushes the current effective settings to the supervisor.
+// Local menu actions call it, so the patch carries the time of that change.
 func (a *perchApp) emitEffectiveOptionsPatch() {
 	a.mu.Lock()
 	patch := a.optionsPatchLocked(time.Now().UnixMilli())
+	a.mu.Unlock()
+	a.emitOptionsPatch(patch)
+}
+
+// syncEffectiveOptionsOnStartup writes effective local settings back to the plugin
+// options. Startup is not a settings change, so it keeps the stored updatedAt.
+// A new timestamp here rewrites plugins.json and makes Magpie restart the plugin host.
+func (a *perchApp) syncEffectiveOptionsOnStartup() {
+	a.mu.Lock()
+	patch := a.optionsPatchLocked(a.cfg.UpdatedAt)
 	a.mu.Unlock()
 	a.emitOptionsPatch(patch)
 }
@@ -1680,7 +1691,7 @@ func main() {
 		}
 
 		app.createWindow()
-		app.emitEffectiveOptionsPatch()
+		app.syncEffectiveOptionsOnStartup()
 
 		// Re-clamp window position whenever monitors are added/removed or DPI changes.
 		mygo.Screen.OnDisplaysChanged(func() {

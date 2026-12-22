@@ -417,6 +417,21 @@ describe("config-sync & plugins.json lifecycle", () => {
 
       expect(patchPluginOptions(PLUGIN_ROOT, { nothing: true }, env)).toBe(false);
       expect(patchPluginOptions(PLUGIN_ROOT, null, env)).toBe(false);
+
+      const beforeTimestampOnly = readFileSync(pluginsPath, "utf8");
+      expect(patchPluginOptions(PLUGIN_ROOT, {
+        ...opts,
+        updatedAt: 987654321,
+      }, env)).toBe(false);
+      expect(readFileSync(pluginsPath, "utf8")).toBe(beforeTimestampOnly);
+
+      expect(patchPluginOptions(PLUGIN_ROOT, {
+        style: "rings",
+        updatedAt: 987654322,
+      }, env)).toBe(true);
+      const changed = JSON.parse(readFileSync(pluginsPath, "utf8")).plugins[1].options;
+      expect(changed.style).toBe("rings");
+      expect(changed.updatedAt).toBe(987654322);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

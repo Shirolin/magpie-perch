@@ -598,7 +598,11 @@ export function patchPluginOptions(
 
   const previous = entry.options && typeof entry.options === "object" ? entry.options : {};
   const next = { ...previous, ...clean };
-  if (JSON.stringify(normalizeHelperConfig(previous)) === JSON.stringify(normalizeHelperConfig(next))) {
+  // updatedAt only records when settings changed. A patch that changes nothing else
+  // must not rewrite plugins.json, because Magpie restarts the plugin host on that write.
+  const before = { ...normalizeHelperConfig(previous), updatedAt: 0 };
+  const after = { ...normalizeHelperConfig(next), updatedAt: 0 };
+  if (JSON.stringify(before) === JSON.stringify(after)) {
     return false;
   }
   entry.options = next;
