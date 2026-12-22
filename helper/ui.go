@@ -378,6 +378,7 @@ type uiCallbacks struct {
 	OnQuit              func()
 	OnAccountAction     func(AccountAction)
 	OnSetSurface        func(string)
+	OnOpenCalendar      func()
 	OnOpenSettings      func()
 }
 
@@ -455,6 +456,9 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 			refreshLabel = tr(m.Lang, "正在刷新…", "Refreshing…")
 		}
 		menu.Item(refreshLabel).Disabled(m.Refreshing).OnClick(cb.OnRefresh)
+		if cb.OnOpenCalendar != nil {
+			menu.Item(tr(m.Lang, "周期日历…", "Reset calendar…")).OnClick(cb.OnOpenCalendar)
+		}
 
 		addSurfaceMenu(menu, m.Lang, m.Surface, m.TaskbarMode, func(id string) {
 			if cb.OnSetSurface != nil {

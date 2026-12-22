@@ -55,7 +55,9 @@ type perchApp struct {
 	expandedPin    string
 
 	modelSig       *ui.Signal[RenderModel]
+	calendarSig    *ui.Signal[CalendarViewState]
 	win            *mygo.Window
+	calendarWin    *mygo.Window
 	notch          *notchRuntime
 	taskbar        *taskbarRuntime
 	tray           *mygo.Tray
@@ -158,6 +160,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 	a.modelSig = ui.NewSignalFunc(a.snapshotModelLocked(time.Now()), func(RenderModel, RenderModel) bool {
 		return false
 	})
+	a.calendarSig = ui.NewSignal(initialCalendarViewState(time.Now()))
 	a.notch = &notchRuntime{
 		sig: ui.NewSignalFunc(NotchSnapshot{}, func(NotchSnapshot, NotchSnapshot) bool {
 			return false
@@ -597,6 +600,7 @@ func (a *perchApp) createWindow() {
 		OnQuit:              a.shutdown,
 		OnAccountAction:     a.handleAccountAction,
 		OnSetSurface:        a.selectSurfaceOption,
+		OnOpenCalendar:      a.toggleCalendar,
 		OnOpenSettings:      func() { go a.openNotchSettings() },
 	}
 
@@ -747,6 +751,10 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 	refresh := &mygo.MenuItem{
 		Label: tr(m.Lang, "立即刷新", "Refresh now"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.triggerManualRefresh() },
+	}
+	calendarItem := &mygo.MenuItem{
+		Label: tr(m.Lang, "周期日历…", "Reset calendar…"),
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleCalendar() },
 	}
 	openSettings := &mygo.MenuItem{
 		Label: tr(m.Lang, "设置…", "Settings…"),
@@ -911,7 +919,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 	if undockItem != nil {
 		trayItems = append(trayItems, undockItem)
 	}
-	trayItems = append(trayItems, refresh, surfaceItem)
+	trayItems = append(trayItems, refresh, calendarItem, surfaceItem)
 	if positionItem != nil {
 		trayItems = append(trayItems, positionItem)
 	}
@@ -1428,6 +1436,9 @@ func (a *perchApp) applyWindowConfig(oldCfg, newCfg Config) {
 			if a.notch != nil && a.notch.win != nil && !a.notch.win.IsDestroyed() {
 				a.notch.win.SetAlwaysOnTop(top)
 			}
+			if a.calendarWin != nil && !a.calendarWin.IsDestroyed() {
+				a.calendarWin.SetAlwaysOnTop(top)
+			}
 		})
 	}
 
@@ -1617,6 +1628,7 @@ func main() {
 	probeOut := flag.String("probe-out", "", "optional diagnostic Win32 probe output JSON path")
 	captureOut := flag.String("capture-out", "", "optional CapturePage PNG output path")
 	notchOpen := flag.Int("notch-open", -1, "optional notch ring index to force hover/card open for testing")
+	calendarOpen := flag.Bool("calendar-open", false, "optional open the reset-calendar window for testing")
 	autoExitSec := flag.Float64("auto-exit", 0, "optional auto-exit timer in seconds for testing")
 	flag.Parse()
 
@@ -1795,12 +1807,21 @@ func main() {
 			}()
 		}
 
+		if *calendarOpen {
+			go func() {
+				time.Sleep(700 * time.Millisecond)
+				app.toggleCalendar()
+			}()
+		}
+
 		if *probeOut != "" || *captureOut != "" {
 			go func() {
 				time.Sleep(1400 * time.Millisecond)
 				mygo.RunOnMain(func() {
 					target := app.win
-					if app.isDocked() && app.notch != nil && app.notch.win != nil && !app.notch.win.IsDestroyed() {
+					if app.calendarWin != nil && !app.calendarWin.IsDestroyed() && app.calendarWin.IsVisible() {
+						target = app.calendarWin
+					} else if app.isDocked() && app.notch != nil && app.notch.win != nil && !app.notch.win.IsDestroyed() {
 						target = app.notch.win
 					}
 					if target == nil || target.IsDestroyed() {

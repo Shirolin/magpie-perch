@@ -1214,6 +1214,7 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	}
 
 	menu.Item(tr(lang, "立即刷新", "Refresh now")).OnClick(a.triggerManualRefresh)
+	menu.Item(tr(lang, "周期日历…", "Reset calendar…")).OnClick(a.toggleCalendar)
 	addSurfaceMenu(menu, lang, surface, taskbarMode, a.selectSurfaceOption)
 	addStyleMenu(menu, lang, style, a.setStyle)
 	addNotchShowMenu(menu, lang, show, a.setNotchShowLocal)
