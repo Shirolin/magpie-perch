@@ -304,14 +304,14 @@ func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Colo
 }
 
 // renderCalendarView is the root view of the standalone reset-calendar window.
-func renderCalendarView(modelSig *ui.Signal[RenderModel], calSig *ui.Signal[CalendarViewState], filterSig *ui.Signal[CalendarFilter], onClose func()) {
+func renderCalendarView(modelSig *ui.Signal[RenderModel], calSig *ui.Signal[CalendarViewState], filterSig *ui.Signal[CalendarFilter], onClose, onRefresh func()) {
 	ctx := ui.Current()
 	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
 	ui.Dynamic(func() {
 		m := modelSig.Get()
 		st := calSig.Get()
 		filter := filterSig.Get()
-		renderCalendarContent(m, st, calSig, filter, filterSig, onClose)
+		renderCalendarContent(m, st, calSig, filter, filterSig, onClose, onRefresh)
 	})
 }
 
@@ -346,7 +346,7 @@ func handleCalendarKey(k ui.KeyEvent, m RenderModel, st CalendarViewState, calSi
 	return true
 }
 
-func renderCalendarContent(m RenderModel, st CalendarViewState, calSig *ui.Signal[CalendarViewState], filter CalendarFilter, filterSig *ui.Signal[CalendarFilter], onClose func()) {
+func renderCalendarContent(m RenderModel, st CalendarViewState, calSig *ui.Signal[CalendarViewState], filter CalendarFilter, filterSig *ui.Signal[CalendarFilter], onClose, onRefresh func()) {
 	monthTime := calendarMonthFromState(st, m.Now)
 	all := BuildCalendarMonth(m.Accounts, m.Now, monthTime, m.WarnThresholdPct)
 	// The grid hides five-hour cycles unless the filter shows them; the detail keeps them.
@@ -368,7 +368,7 @@ func renderCalendarContent(m RenderModel, st CalendarViewState, calSig *ui.Signa
 		return handleCalendarKey(k, m, st, calSig, onClose)
 	})
 	root.Children(func() {
-		renderCalendarHeader(m, monthTime, calSig, onClose)
+		renderCalendarHeader(m, monthTime, calSig, onClose, onRefresh)
 		if !m.Connected {
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(4)).Children(func() {
 				ui.Text(tr(m.Lang, "Magpie 未运行", "Magpie is not running")).Style(
@@ -389,7 +389,7 @@ func renderCalendarContent(m RenderModel, st CalendarViewState, calSig *ui.Signa
 	})
 }
 
-func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[CalendarViewState], onClose func()) {
+func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[CalendarViewState], onClose, onRefresh func()) {
 	header := ui.Row().Style(
 		s.Width(s.Fill),
 		s.Align(s.Center),
@@ -437,9 +437,39 @@ func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[Cale
 			renderCalendarTextButton(tr(m.Lang, "今天", "Today"), tr(m.Lang, "回到今天（T）", "Jump to today (T)"), viewingToday, m, func() {
 				calSig.Set(initialCalendarViewState(m.Now))
 			})
+			renderCalendarRefreshButton(m, onRefresh)
 			renderCalendarNavButton("×", tr(m.Lang, "关闭（Esc）", "Close (Esc)"), 28, onClose)
 		})
 	})
+}
+
+func renderCalendarRefreshButton(m RenderModel, onRefresh func()) {
+	tip := tr(m.Lang, "立即刷新", "Refresh now")
+	iconCol := secondaryInkColor()
+	if m.Refreshing {
+		tip = tr(m.Lang, "正在刷新…", "Refreshing…")
+		iconCol = mutedInkColor()
+	} else if !m.UpdatedAt.IsZero() {
+		tip += tr(m.Lang, " · 更新于 ", " · Updated ") + m.UpdatedAt.Local().Format("15:04:05")
+	}
+	el := ui.Box().Style(
+		s.Width(s.Px(30)),
+		s.Height(s.Px(30)),
+		s.Radius(8),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Background(s.LightDark(s.RGBA(15, 23, 42, 0.04), s.RGBA(255, 255, 255, 0.05))),
+		s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.07), s.RGBA(255, 255, 255, 0.10)))),
+	).OnClick(func() {
+		if onRefresh != nil && !m.Refreshing {
+			onRefresh()
+		}
+	}).Children(func() {
+		renderResetIcon(14, iconCol)
+	})
+	el.Tooltip(tip)
+	el.Label(tip)
 }
 
 func renderCalendarNavButton(label, tip string, width float32, onClick func()) {

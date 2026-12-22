@@ -61,7 +61,7 @@ func (a *perchApp) createCalendarWindow() {
 		CornerRadius:  winCornerRadius,
 		Opacity:       1.0,
 		Content: ui.View(func() {
-			renderCalendarView(a.modelSig, a.calendarSig, a.calendarFilterSig, a.hideCalendar)
+			renderCalendarView(a.modelSig, a.calendarSig, a.calendarFilterSig, a.hideCalendar, a.triggerManualRefresh)
 		}),
 	})
 	win.SetActiveAppearance(true)
