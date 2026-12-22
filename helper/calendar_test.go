@@ -147,8 +147,50 @@ func TestBuildCalendarMonthSkipsUnusableWindows(t *testing.T) {
 	)
 	month := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	cal := BuildCalendarMonth([]AccountQuota{acc}, now, month, 80)
-	if cal.HasData || len(cal.Windows) != 0 {
-		t.Fatalf("expected no calendar windows, got %+v", cal.Windows)
+	if len(cal.Windows) != 1 || cal.Windows[0].WindowName != "mystery" || !cal.Windows[0].ResetOnly {
+		t.Fatalf("only the window with a known reset and unknown span should remain, as reset-only: %+v", cal.Windows)
+	}
+	dec25 := findCalendarDay(t, cal, 2026, time.December, 25)
+	if len(dec25.Active) != 1 || len(dec25.Resets) != 1 {
+		t.Fatalf("reset-only window should appear on its reset day: active=%d resets=%d", len(dec25.Active), len(dec25.Resets))
+	}
+	dec24 := findCalendarDay(t, cal, 2026, time.December, 24)
+	if len(dec24.Active) != 0 {
+		t.Fatalf("reset-only window must not claim days before its reset, got %d", len(dec24.Active))
+	}
+}
+
+func TestCalendarLanesSeparateOverlappingCycles(t *testing.T) {
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	a := calendarTestAccount("codex", "ChatGPT",
+		QuotaWindow{Name: "7 days", Used: 10, Remaining: 90, ResetsAt: "2026-12-25T03:30:00Z"},
+		QuotaWindow{Name: "5 hours", Used: 20, Remaining: 80, ResetsAt: "2026-12-22T13:00:00Z"},
+	)
+	b := calendarTestAccount("opencode-go", "OpenCode Go",
+		QuotaWindow{Name: "Month", Used: 39, Remaining: 61, ResetsAt: "2027-01-07T07:17:00Z"},
+	)
+	cal := BuildCalendarMonth([]AccountQuota{a, b}, now, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), 80)
+	lanes := map[string]int{}
+	for _, w := range cal.Windows {
+		lanes[w.WindowName] = w.Lane
+	}
+	if len(lanes) != 3 {
+		t.Fatalf("expected 3 windows, got %+v", cal.Windows)
+	}
+	if lanes["7 days"] == lanes["5 hours"] || lanes["7 days"] == lanes["Month"] || lanes["5 hours"] == lanes["Month"] {
+		t.Fatalf("overlapping cycles must use different lanes: %v", lanes)
+	}
+	if lanes["5 hours"] != 0 {
+		t.Fatalf("the cycle that resets first should take the top lane, got %v", lanes)
+	}
+	for _, week := range cal.Weeks {
+		for _, day := range week {
+			for _, w := range day.Active {
+				if w.Lane != lanes[w.WindowName] {
+					t.Fatalf("day %s carries lane %d for %s, want %d", calendarDateKey(day.Date), w.Lane, w.WindowName, lanes[w.WindowName])
+				}
+			}
+		}
 	}
 }
 
@@ -169,6 +211,116 @@ func TestBuildCalendarMonthStaleAccountHasNoPrediction(t *testing.T) {
 	w := cal.Windows[0]
 	if !w.Stale || w.HasPrediction || !w.PredictedOutAt.IsZero() {
 		t.Fatalf("stale window must not predict: %+v", w)
+	}
+}
+
+func TestFilterCalendarMonthHidesShortCyclesAndReassignsLanes(t *testing.T) {
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	a := calendarTestAccount("codex", "ChatGPT",
+		QuotaWindow{Name: "7 days", Used: 10, Remaining: 90, ResetsAt: "2026-12-25T03:30:00Z"},
+		QuotaWindow{Name: "5 hours", Used: 20, Remaining: 80, ResetsAt: "2026-12-22T13:00:00Z"},
+	)
+	b := calendarTestAccount("opencode-go", "OpenCode Go",
+		QuotaWindow{Name: "Month", Used: 39, Remaining: 61, ResetsAt: "2027-01-07T07:17:00Z"},
+		QuotaWindow{Name: "5h", Used: 5, Remaining: 95, ResetsAt: "2026-12-22T12:00:00Z"},
+	)
+	all := BuildCalendarMonth([]AccountQuota{a, b}, now, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), 80)
+	short := 0
+	for _, w := range all.Windows {
+		if w.Short {
+			short++
+		}
+	}
+	if short != 2 {
+		t.Fatalf("expected both five-hour windows to be marked short, got %d in %+v", short, all.Windows)
+	}
+
+	grid := FilterCalendarMonth(all, CalendarFilter{}, false)
+	for _, w := range grid.Windows {
+		if w.Short {
+			t.Fatalf("the month grid hides five-hour cycles by default, still has %s %s", w.Provider, w.WindowName)
+		}
+	}
+	if len(grid.Windows) != 2 {
+		t.Fatalf("expected 2 grid windows, got %d", len(grid.Windows))
+	}
+	lanes := map[int]bool{}
+	for i, w := range grid.Windows {
+		if w.Index != i {
+			t.Fatalf("window index %d, want %d", w.Index, i)
+		}
+		lanes[w.Lane] = true
+	}
+	if grid.Windows[0].Lane == grid.Windows[1].Lane {
+		t.Fatalf("overlapping cycles must stay on different lanes: %+v", grid.Windows)
+	}
+	day := findCalendarDay(t, grid, 2026, time.December, 22)
+	for _, w := range day.Active {
+		if w.Short || w.Index >= len(grid.Windows) || grid.Windows[w.Index].WindowName != w.WindowName {
+			t.Fatalf("day list does not match filtered windows: %+v", w)
+		}
+	}
+
+	detail := FilterCalendarMonth(all, CalendarFilter{}, true)
+	if len(detail.Windows) != 4 {
+		t.Fatalf("the day detail keeps five-hour cycles, got %d windows", len(detail.Windows))
+	}
+	shown := FilterCalendarMonth(all, CalendarFilter{ShowShort: true}, false)
+	if len(shown.Windows) != 4 {
+		t.Fatalf("showing five-hour cycles should restore them to the grid, got %d", len(shown.Windows))
+	}
+
+	only := FilterCalendarMonth(all, CalendarFilter{Providers: "opencode-go"}, true)
+	if len(only.Windows) != 2 {
+		t.Fatalf("provider filter should keep both OpenCode Go windows, got %+v", only.Windows)
+	}
+	for _, w := range only.Windows {
+		if w.Provider != "opencode-go" {
+			t.Fatalf("provider filter kept %s", w.Provider)
+		}
+	}
+	if !only.HasData {
+		t.Fatal("a filtered month still knows that the month has cycles")
+	}
+}
+
+func TestCalendarProviderToggle(t *testing.T) {
+	all := []string{"codex", "cursor", "opencode-go"}
+	f := CalendarFilter{}.toggleProvider("cursor", all)
+	if f.Providers != "cursor" {
+		t.Fatalf("choosing one provider from all should show only it, got %q", f.Providers)
+	}
+	f = f.toggleProvider("codex", all)
+	if !f.allowsProvider("codex") || !f.allowsProvider("cursor") || f.allowsProvider("opencode-go") {
+		t.Fatalf("adding a provider should keep the earlier choice, got %q", f.Providers)
+	}
+	f = f.toggleProvider("opencode-go", all)
+	if f.Providers != "" {
+		t.Fatalf("selecting every provider returns to all, got %q", f.Providers)
+	}
+}
+
+func TestCalendarProviderColorsAreDistinct(t *testing.T) {
+	providers := []string{"codex", "cursor", "openrouter", "opencode-go", "agy-tui", "trae-cn", "workbuddy", "workbuddy-ai", "qoder"}
+	seenLight := map[[3]uint8]string{}
+	seenDark := map[[3]uint8]string{}
+	for _, p := range providers {
+		light, dark := calendarProviderPalette(p)
+		if other, ok := seenLight[light]; ok {
+			t.Errorf("%s and %s share the light color %v", p, other, light)
+		}
+		if other, ok := seenDark[dark]; ok {
+			t.Errorf("%s and %s share the dark color %v", p, other, dark)
+		}
+		seenLight[light] = p
+		seenDark[dark] = p
+	}
+	for _, p := range []string{"codex", "cursor", "openrouter"} {
+		light, dark := calendarProviderPalette(p)
+		baseLight, baseDark := providerAccentPalette(p)
+		if light != baseLight || dark != baseDark {
+			t.Errorf("%s should keep its usual color", p)
+		}
 	}
 }
 

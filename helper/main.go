@@ -54,29 +54,30 @@ type perchApp struct {
 	history        *HistoryStore
 	expandedPin    string
 
-	modelSig       *ui.Signal[RenderModel]
-	calendarSig    *ui.Signal[CalendarViewState]
-	win            *mygo.Window
-	calendarWin    *mygo.Window
-	notch          *notchRuntime
-	taskbar        *taskbarRuntime
-	tray           *mygo.Tray
-	trayMenuSig    string
-	trayTip        string
-	suppressMv     atomic.Bool
-	quitting       atomic.Bool
-	restarting     atomic.Bool
-	moveTimer      *time.Timer
-	moveTimerGen   uint64
-	moveMu         sync.Mutex
-	moveSeq        atomic.Uint64
-	hudDragging    atomic.Bool
-	hudDragStartX  atomic.Int64
-	hudDragStartY  atomic.Int64
-	persistMu      sync.Mutex
-	persistPending *WindowState
-	persistBusy    bool
-	stdoutMu       sync.Mutex
+	modelSig          *ui.Signal[RenderModel]
+	calendarSig       *ui.Signal[CalendarViewState]
+	calendarFilterSig *ui.Signal[CalendarFilter]
+	win               *mygo.Window
+	calendarWin       *mygo.Window
+	notch             *notchRuntime
+	taskbar           *taskbarRuntime
+	tray              *mygo.Tray
+	trayMenuSig       string
+	trayTip           string
+	suppressMv        atomic.Bool
+	quitting          atomic.Bool
+	restarting        atomic.Bool
+	moveTimer         *time.Timer
+	moveTimerGen      uint64
+	moveMu            sync.Mutex
+	moveSeq           atomic.Uint64
+	hudDragging       atomic.Bool
+	hudDragStartX     atomic.Int64
+	hudDragStartY     atomic.Int64
+	persistMu         sync.Mutex
+	persistPending    *WindowState
+	persistBusy       bool
+	stdoutMu          sync.Mutex
 
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -161,6 +162,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		return false
 	})
 	a.calendarSig = ui.NewSignal(initialCalendarViewState(time.Now()))
+	a.calendarFilterSig = ui.NewSignal(CalendarFilter{})
 	a.notch = &notchRuntime{
 		sig: ui.NewSignalFunc(NotchSnapshot{}, func(NotchSnapshot, NotchSnapshot) bool {
 			return false
