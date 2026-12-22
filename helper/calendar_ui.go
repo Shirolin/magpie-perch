@@ -564,26 +564,7 @@ func renderCalendarWeek(m RenderModel, week []CalendarDay, last bool, st Calenda
 				})
 			}
 		})
-		// Cycle bars span the whole week so a label can use every day the cycle covers.
-		// Each lane is its own clipped row in normal flow, so neighbouring lanes stay apart.
-		ui.Column().Style(
-			s.Position(s.Absolute), s.Left(s.Px(0)), s.Top(s.Px(calendarDayNumHeight)), s.Right(s.Px(0)),
-			s.Gap(layout.Gap),
-			s.Overflow(s.Clip),
-		).IgnoreInput(true).Children(func() {
-			for lane := 0; lane < layout.Lanes; lane++ {
-				ln := lane
-				ui.Box().Style(
-					s.Width(s.Fill),
-					s.Height(s.Px(layout.Height)),
-					s.NoShrink(true),
-					s.Position(s.Relative),
-					s.Overflow(s.Clip),
-				).Children(func() {
-					renderCalendarWeekBars(m, week, ln, layout)
-				})
-			}
-		})
+		// The selected-day outline sits under the cycle bars so it does not cut through their labels.
 		ui.Box().Style(
 			s.Position(s.Absolute), s.Left(s.Px(0)), s.Top(s.Px(0)), s.Right(s.Px(0)), s.Bottom(s.Px(0)),
 		).IgnoreInput(true).Children(func() {
@@ -602,6 +583,26 @@ func renderCalendarWeek(m RenderModel, week []CalendarDay, last bool, st Calenda
 					s.BorderColor(accentColor(m.Accent)),
 					s.Radius(2),
 				).IgnoreInput(true)
+			}
+		})
+		// Cycle bars span the whole week so a label can use every day the cycle covers.
+		// Each lane is its own clipped row in normal flow, so neighbouring lanes stay apart.
+		ui.Column().Style(
+			s.Position(s.Absolute), s.Left(s.Px(0)), s.Top(s.Px(calendarDayNumHeight)), s.Right(s.Px(0)),
+			s.Gap(layout.Gap),
+			s.Overflow(s.Clip),
+		).IgnoreInput(true).Children(func() {
+			for lane := 0; lane < layout.Lanes; lane++ {
+				ln := lane
+				ui.Box().Style(
+					s.Width(s.Fill),
+					s.Height(s.Px(layout.Height)),
+					s.NoShrink(true),
+					s.Position(s.Relative),
+					s.Overflow(s.Clip),
+				).Children(func() {
+					renderCalendarWeekBars(m, week, ln, layout)
+				})
 			}
 		})
 	})
@@ -930,9 +931,6 @@ func renderCalendarSegment(m RenderModel, seg calendarSegment, layout calendarLa
 	})
 
 	textCol := primaryInkColor()
-	if cw.Stale {
-		textCol = secondaryInkColor()
-	}
 	showIcon := pxWidth >= 18
 	showReset := seg.EndsHere && pxWidth >= 32
 	showPace := seg.EndsHere && !cw.Stale && pxWidth >= 60 && calendarPaceNeedsMark(cw)
@@ -1397,14 +1395,11 @@ func calendarCycleSpanText(cw CalendarWindow, m RenderModel) string {
 	if cw.ResetOnly {
 		return tr(m.Lang, "起点未知", "Start unknown")
 	}
+	// The reset time is already shown on the line above, so this line names only the start.
 	start := cw.StartAt.In(loc)
-	end := cw.ResetsAt.In(loc)
-	if calendarSameDate(start, end) {
-		return fmt.Sprintf("%s %s – %s", calendarShortDate(start, m.Lang), start.Format("15:04"), end.Format("15:04"))
-	}
-	return fmt.Sprintf("%s %s – %s %s",
-		calendarShortDate(start, m.Lang), start.Format("15:04"),
-		calendarShortDate(end, m.Lang), end.Format("15:04"))
+	return tr(m.Lang,
+		fmt.Sprintf("始于 %s %s", calendarShortDate(start, m.Lang), start.Format("15:04")),
+		fmt.Sprintf("Starts %s %s", calendarShortDate(start, m.Lang), start.Format("15:04")))
 }
 
 func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, divider bool) {
