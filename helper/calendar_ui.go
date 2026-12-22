@@ -416,7 +416,7 @@ func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[Cale
 				s.Radius(8),
 				s.Background(s.LightDark(s.RGBA(15, 23, 42, 0.04), s.RGBA(255, 255, 255, 0.05))),
 			).Children(func() {
-				renderCalendarNavButton("‹", tr(m.Lang, "上个月（PageUp）", "Previous month (PageUp)"), 26, func() {
+				renderCalendarNavButton(calendarIconPrev, tr(m.Lang, "上个月（PageUp）", "Previous month (PageUp)"), 26, 26, func() {
 					calendarShiftMonth(calSig, -1, m.Now)
 				})
 				ui.Row().Style(s.Width(s.Px(124)), s.Justify(s.Center)).Children(func() {
@@ -429,7 +429,7 @@ func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[Cale
 						s.TextColor(primaryInkColor()),
 					)
 				})
-				renderCalendarNavButton("›", tr(m.Lang, "下个月（PageDown）", "Next month (PageDown)"), 26, func() {
+				renderCalendarNavButton(calendarIconNext, tr(m.Lang, "下个月（PageDown）", "Next month (PageDown)"), 26, 26, func() {
 					calendarShiftMonth(calSig, 1, m.Now)
 				})
 			})
@@ -438,7 +438,7 @@ func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[Cale
 				calSig.Set(initialCalendarViewState(m.Now))
 			})
 			renderCalendarRefreshButton(m, onRefresh)
-			renderCalendarNavButton("×", tr(m.Lang, "关闭（Esc）", "Close (Esc)"), 28, onClose)
+			renderCalendarNavButton(calendarIconClose, tr(m.Lang, "关闭（Esc）", "Close (Esc)"), 28, 30, onClose)
 		})
 	})
 }
@@ -472,10 +472,18 @@ func renderCalendarRefreshButton(m RenderModel, onRefresh func()) {
 	el.Label(tip)
 }
 
-func renderCalendarNavButton(label, tip string, width float32, onClick func()) {
+type calendarNavIcon int
+
+const (
+	calendarIconPrev calendarNavIcon = iota
+	calendarIconNext
+	calendarIconClose
+)
+
+func renderCalendarNavButton(icon calendarNavIcon, tip string, width, height float32, onClick func()) {
 	el := ui.Box().Style(
 		s.Width(s.Px(width)),
-		s.Height(s.Px(26)),
+		s.Height(s.Px(height)),
 		s.Radius(6),
 		s.Align(s.Center),
 		s.Justify(s.Center),
@@ -487,20 +495,35 @@ func renderCalendarNavButton(label, tip string, width float32, onClick func()) {
 			onClick()
 		}
 	}).Children(func() {
-		size := float32(15)
-		if len([]rune(label)) > 1 {
-			size = 11
-		}
-		ui.Text(label).Style(
-			s.FontSize(size),
-			s.FontWeight(s.Medium),
-			s.SingleLine(true),
-			s.TextColor(secondaryInkColor()),
-		)
+		renderCalendarNavIcon(icon, secondaryInkColor())
 	})
 	if tip != "" {
 		el.Tooltip(tip)
+		el.Label(tip)
 	}
+}
+
+// renderCalendarNavIcon draws the month arrows and the close mark as strokes
+// centered on the icon box. The text glyphs ‹, › and × sit low in their line box.
+func renderCalendarNavIcon(icon calendarNavIcon, col s.Color) {
+	const size = 12
+	ui.Box().Style(s.Width(s.Px(size)), s.Height(s.Px(size)), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		cx := r.X + r.W/2
+		cy := r.Y + r.H/2
+		path := &ui.Path{}
+		switch icon {
+		case calendarIconClose:
+			const d = 2.5
+			path.MoveTo(cx-d, cy-d).LineTo(cx+d, cy+d)
+			path.MoveTo(cx+d, cy-d).LineTo(cx-d, cy+d)
+		case calendarIconNext:
+			path.MoveTo(cx-1.2, cy-2.1).LineTo(cx+1.4, cy).LineTo(cx-1.2, cy+2.1)
+		default:
+			path.MoveTo(cx+1.2, cy-2.1).LineTo(cx-1.4, cy).LineTo(cx+1.2, cy+2.1)
+		}
+		path.Cap(ui.RoundCap)
+		p.StrokePath(path, 1.25, col)
+	})
 }
 
 func renderCalendarTextButton(label, tip string, active bool, m RenderModel, onClick func()) {
