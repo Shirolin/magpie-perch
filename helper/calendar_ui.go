@@ -212,23 +212,117 @@ func calendarDayTooltip(m RenderModel, day CalendarDay) string {
 	if len(day.Active) == 0 {
 		return ""
 	}
-	loc := m.Now.Location()
 	lines := []string{calendarDayTitle(day.Date, m.Lang)}
-	active := append([]CalendarWindow(nil), day.Active...)
-	sort.SliceStable(active, func(i, j int) bool { return active[i].ResetsAt.Before(active[j].ResetsAt) })
-	for _, cw := range active {
-		line := fmt.Sprintf("%s · %s", calendarWindowTitle(cw, m.Lang), calendarPercentText(cw, m))
-		if calendarSameDate(cw.ResetsAt.In(loc), day.Date) {
-			line += " · " + tr(m.Lang, "重置 ", "resets ") + cw.ResetsAt.In(loc).Format("15:04")
-		} else {
-			line += " · " + tr(m.Lang, "重置 ", "resets ") + calendarResetText(cw.ResetsAt, m.Now, m.Lang)
-		}
+	for _, cw := range calendarSortedWindows(day.Active) {
+		lines = append(lines, calendarWindowTitle(cw, m.Lang), calendarPercentText(cw, m), calendarDayResetLine(cw, day, m))
 		if p := calendarPredictionText(cw, m.Now, m.Lang); p != "" {
-			line += " · " + p
+			lines = append(lines, p)
 		}
-		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func calendarDayResetLine(cw CalendarWindow, day CalendarDay, m RenderModel) string {
+	loc := m.Now.Location()
+	if calendarSameDate(cw.ResetsAt.In(loc), day.Date) {
+		return tr(m.Lang, "重置 ", "Resets ") + cw.ResetsAt.In(loc).Format("15:04")
+	}
+	return tr(m.Lang, "重置 ", "Resets ") + calendarResetText(cw.ResetsAt, m.Now, m.Lang)
+}
+
+func calendarTipPredictionColor(cw CalendarWindow) s.Color {
+	if cw.Stale {
+		return mutedInkColor()
+	}
+	switch cw.Pace.Zone {
+	case PaceWarning, PaceHot, PaceDepleted:
+		return calendarPaceColor(cw)
+	}
+	return secondaryInkColor()
+}
+
+func styleCalendarTip(tip ui.Element, minWidth float32) {
+	tip.Style(
+		s.Direction(s.Vertical),
+		s.MinWidth(s.Px(minWidth)),
+		s.MaxWidth(s.Px(300)),
+		s.Padding(9, 11),
+		s.Gap(8),
+		s.Radius(8),
+		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.97), s.RGBA(36, 40, 46, 0.97))),
+		s.BorderWidth(1),
+		s.BorderColor(s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(255, 255, 255, 0.16))),
+		s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: s.RGBA(0, 0, 0, 0.28)}),
+	)
+}
+
+func bindCalendarDayTooltip(el ui.Element, m RenderModel, day CalendarDay) {
+	text := calendarDayTooltip(m, day)
+	if text == "" {
+		return
+	}
+	ui.TooltipBase(el, text, func(tip ui.Element) {
+		styleCalendarTip(tip, 220)
+		ui.Text(calendarDayTitle(day.Date, m.Lang)).Style(
+			s.FontSize(12),
+			s.FontWeight(s.Semibold),
+			s.TextColor(primaryInkColor()),
+		)
+		for _, cw := range calendarSortedWindows(day.Active) {
+			renderCalendarCycleTip(m, day, cw)
+		}
+	})
+}
+
+func renderCalendarCycleTip(m RenderModel, day CalendarDay, cw CalendarWindow) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+			ui.Text(calendarWindowTitle(cw, m.Lang)).Style(
+				s.Shrink(1),
+				s.FontSize(11.5),
+				s.FontWeight(s.Medium),
+				s.SingleLine(true),
+				s.TextColor(primaryInkColor()),
+			)
+			ui.Row().Style(s.Grow(1))
+			ui.Text(calendarPercentText(cw, m)).Style(
+				s.NoShrink(true),
+				s.FontSize(11.5),
+				s.FontWeight(s.Semibold),
+				s.FontFeatures("tnum"),
+				s.TextColor(calendarNumberColor(cw, m)),
+			)
+		})
+		ui.Text(calendarDayResetLine(cw, day, m)).Style(
+			s.FontSize(10.5),
+			s.FontFeatures("tnum"),
+			s.TextColor(secondaryInkColor()),
+		)
+		if p := calendarPredictionText(cw, m.Now, m.Lang); p != "" {
+			ui.Text(p).Style(
+				s.FontSize(10.5),
+				s.TextColor(calendarTipPredictionColor(cw)),
+			)
+		}
+	})
+}
+
+func bindCalendarCycleTooltip(el ui.Element, m RenderModel, cw CalendarWindow) {
+	title := calendarWindowTitle(cw, m.Lang)
+	span := calendarCycleSpanText(cw, m)
+	ui.TooltipBase(el, title+"\n"+span, func(tip ui.Element) {
+		styleCalendarTip(tip, 0)
+		ui.Text(title).Style(
+			s.FontSize(11.5),
+			s.FontWeight(s.Medium),
+			s.TextColor(primaryInkColor()),
+		)
+		ui.Text(span).Style(
+			s.FontSize(10.5),
+			s.FontFeatures("tnum"),
+			s.TextColor(secondaryInkColor()),
+		)
+	})
 }
 
 func calendarGridLineColor() s.Color {
@@ -306,6 +400,7 @@ func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Colo
 // renderCalendarView is the root view of the standalone reset-calendar window.
 func renderCalendarView(modelSig *ui.Signal[RenderModel], calSig *ui.Signal[CalendarViewState], filterSig *ui.Signal[CalendarFilter], onClose, onRefresh func()) {
 	ctx := ui.Current()
+	applyPerchTooltipStyle()
 	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
 	ui.Dynamic(func() {
 		m := modelSig.Get()
@@ -765,9 +860,7 @@ func renderCalendarDayCell(m RenderModel, day CalendarDay, selected bool, lastCo
 			}
 		})
 	})
-	if tip := calendarDayTooltip(m, day); tip != "" {
-		el.Tooltip(tip)
-	}
+	bindCalendarDayTooltip(el, m, day)
 }
 
 func hiddenResets(day CalendarDay, lanes int) bool {
@@ -1464,7 +1557,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 		})
 	}
 	resetsToday := calendarSameDate(cw.ResetsAt.In(m.Now.Location()), day.Date)
-	row.Tooltip(calendarWindowTitle(cw, m.Lang) + "\n" + calendarCycleSpanText(cw, m))
+	bindCalendarCycleTooltip(row, m, cw)
 	row.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 			providerIconElement(m, AccountQuota{Provider: cw.Provider}, 15, 6)

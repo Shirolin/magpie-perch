@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -349,5 +350,32 @@ func TestBuildCalendarMonthGrid(t *testing.T) {
 	last := cal.Weeks[calendarWeekRows-1][6]
 	if last.Date.Before(time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("six-week grid should cover into January, got %v", last.Date)
+	}
+}
+
+func TestCalendarDayTooltipPutsCycleFactsOnSeparateLines(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	day := CalendarDay{
+		Date: time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC),
+		Active: []CalendarWindow{{
+			AccountName:        "ChatGPT",
+			WindowName:         "7 days",
+			Remaining:          90,
+			Used:               10,
+			ResetsAt:           time.Date(2026, 12, 25, 3, 30, 0, 0, time.UTC),
+			HasPrediction:      true,
+			ProjectedRemaining: 87,
+		}},
+	}
+	tip := calendarDayTooltip(RenderModel{Lang: "zh", Now: now, PercentMode: "remaining"}, day)
+	lines := strings.Split(tip, "\n")
+	want := []string{"12月23日 周三", "ChatGPT · 7d", "剩 90%", "重置 12/25 03:30", "预计重置时剩 87%"}
+	if len(lines) != len(want) {
+		t.Fatalf("tooltip lines = %#v, want %#v", lines, want)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Fatalf("tooltip line %d = %q, want %q\nfull:\n%s", i, lines[i], want[i], tip)
+		}
 	}
 }

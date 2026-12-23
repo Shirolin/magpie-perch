@@ -434,8 +434,23 @@ func buildAccountCardMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks, a Accoun
 	})
 }
 
+// applyPerchTooltipStyle paints hover tips with the window's own surface and ink.
+func applyPerchTooltipStyle() {
+	ui.Current().SetTooltipStyle(s.Of(
+		s.MaxWidth(320),
+		s.Padding(6, 10),
+		s.Radius(8),
+		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.97), s.RGBA(36, 40, 46, 0.97))),
+		s.TextColor(primaryInkColor()),
+		s.BorderWidth(1),
+		s.BorderColor(s.LightDark(s.RGBA(15, 23, 42, 0.12), s.RGBA(255, 255, 255, 0.16))),
+		s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: s.RGBA(0, 0, 0, 0.28)}),
+	))
+}
+
 func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 	ctx := ui.Current()
+	applyPerchTooltipStyle()
 	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
 
 	container := ui.Column().Style(
@@ -1212,7 +1227,7 @@ func renderMergedResetLine(wins []QuotaWindow, m RenderModel) {
 			if i > 0 {
 				ui.Text("·").Style(s.FontSize(8.8), s.TextColor(muted))
 			}
-			ui.Text(seg.prefix + seg.val).Style(
+			ui.Text(seg.prefix+seg.val).Style(
 				s.FontSize(8.8),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
@@ -1300,7 +1315,7 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 									renderMergedResetLine(wins, m)
 								}
 								if stale {
-									ui.Text(tr(m.Lang, "旧数据 · ", "Stale · ") + FormatAgeShort(staleStr, m.Now, m.Lang)).Style(
+									ui.Text(tr(m.Lang, "旧数据 · ", "Stale · ")+FormatAgeShort(staleStr, m.Now, m.Lang)).Style(
 										s.FontSize(8.8),
 										s.SingleLine(true),
 										s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
@@ -1576,160 +1591,160 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 			s.BorderWidth(1, 0, 0, 0),
 			s.BorderColor(dividerCol),
 		).Children(func() {
-		if full := a.DisplayTitle(); full != a.CompactDisplayTitle() {
-			ui.Text(full).Style(
-				s.FontSize(9),
-				s.FontWeight(s.Medium),
-				s.SingleLine(true),
-				s.TextColor(secCol),
-			)
-		}
-
-		if errReason := a.ShortErrorReason(m.Lang); errReason != "" {
-			ui.Text(errReason).Style(
-				s.FontSize(8.8),
-				s.SingleLine(true),
-				s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
-			)
-		}
-
-		// 1. Primary window: CodexBar left-fact / right-verdict header + burn-down curve
-		if urgentW, urgentPace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && urgentPace.HasPace {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2.5)).Children(func() {
-				leftParts := []string{ShortWindowLabel(urgentW.Name, m.Lang)}
-				if m.PercentMode == "used" {
-					leftParts = append(leftParts, fmt.Sprintf(tr(m.Lang, "已用 %.0f%%", "%.0f%% used"), urgentW.ClampedUsed()))
-				} else {
-					leftParts = append(leftParts, fmt.Sprintf(tr(m.Lang, "剩 %.0f%%", "%.0f%% left"), urgentW.ClampedRemaining()))
-				}
-				if abs := FormatResetAbsolute(urgentW.ResetsAt, m.Now, m.Lang); abs != "" {
-					leftParts = append(leftParts, tr(m.Lang, "重置 ", "↻ ")+abs)
-				}
-
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
-					ui.Text(strings.Join(leftParts, " · ")).Style(
-						s.FontSize(8.8),
-						s.FontFeatures("tnum"),
-						s.SingleLine(true),
-						s.TextColor(secCol),
-					)
-					if verdict := FormatPaceVerdictCompact(urgentPace, m.Lang); verdict != "" {
-						vCol := secCol
-						if !stale && (urgentPace.Zone == PaceHot || urgentPace.Zone == PaceWarning || urgentPace.Zone == PaceSurplus) {
-							vCol = paceAccentColor(urgentPace.Zone)
-						}
-						ui.Text(verdict).Style(
-							s.FontSize(8.8),
-							s.FontWeight(s.Medium),
-							s.FontFeatures("tnum"),
-							s.SingleLine(true),
-							s.TextColor(vCol),
-						)
-					}
-				})
-				hist := m.History[HistoryKey(a.StableKey(), urgentW.Name)]
-				renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, stale, 30)
-			})
-		}
-
-		// 2. CodexBar-style Monthly Daily Target
-		if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text(ShortWindowLabel(mw.Name, m.Lang) + tr(m.Lang, " · 日均预算", " · Daily target")).Style(
-					s.FontSize(8.8),
+			if full := a.DisplayTitle(); full != a.CompactDisplayTitle() {
+				ui.Text(full).Style(
+					s.FontSize(9),
+					s.FontWeight(s.Medium),
+					s.SingleLine(true),
 					s.TextColor(secCol),
 				)
-				ui.Text(tr(m.Lang,
-					fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
-					fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
-					s.FontSize(8.8),
-					s.FontFeatures("tnum"),
-					s.TextColor(valCol),
-				)
-			})
-		}
+			}
 
-		// 3. Routed usage / estimated cost from holds or spend
-		if costLine := FormatAccountCostSummary(a, m.Lang); costLine != "" {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(8.8), s.TextColor(secCol))
-				ui.Text(costLine).Style(
+			if errReason := a.ShortErrorReason(m.Lang); errReason != "" {
+				ui.Text(errReason).Style(
 					s.FontSize(8.8),
-					s.FontFeatures("tnum"),
 					s.SingleLine(true),
-					s.TextColor(valCol),
+					s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 				)
-			})
-		}
+			}
 
-		// 4. Secondary / aside windows
-		sec := SecondaryWindows(a, primaryLimitForStyle(m.Style))
-		if len(sec) > 0 {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-				for _, sw := range sec {
-					item := sw
+			// 1. Primary window: CodexBar left-fact / right-verdict header + burn-down curve
+			if urgentW, urgentPace, ok := MostUrgentWindow(a, m.Now, m.WarnThresholdPct); ok && urgentPace.HasPace {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2.5)).Children(func() {
+					leftParts := []string{ShortWindowLabel(urgentW.Name, m.Lang)}
+					if m.PercentMode == "used" {
+						leftParts = append(leftParts, fmt.Sprintf(tr(m.Lang, "已用 %.0f%%", "%.0f%% used"), urgentW.ClampedUsed()))
+					} else {
+						leftParts = append(leftParts, fmt.Sprintf(tr(m.Lang, "剩 %.0f%%", "%.0f%% left"), urgentW.ClampedRemaining()))
+					}
+					if abs := FormatResetAbsolute(urgentW.ResetsAt, m.Now, m.Lang); abs != "" {
+						leftParts = append(leftParts, tr(m.Lang, "重置 ", "↻ ")+abs)
+					}
+
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
-						ui.Text(ShortWindowLabel(item.Name, m.Lang)).Style(
+						ui.Text(strings.Join(leftParts, " · ")).Style(
 							s.FontSize(8.8),
+							s.FontFeatures("tnum"),
 							s.SingleLine(true),
 							s.TextColor(secCol),
 						)
-						switch {
-						case item.Text && strings.TrimSpace(item.Display) != "":
-							ui.Text(item.Display).Style(s.FontSize(8.8), s.FontWeight(s.Medium), s.TextColor(valCol))
-						case item.Unlimited:
-							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(8.8), s.TextColor(secCol))
-						default:
-							numCol := quotaNumberColor(item, m.WarnThresholdPct, stale)
-							pct := item.ClampedRemaining()
-							if m.PercentMode == "used" {
-								pct = item.ClampedUsed()
+						if verdict := FormatPaceVerdictCompact(urgentPace, m.Lang); verdict != "" {
+							vCol := secCol
+							if !stale && (urgentPace.Zone == PaceHot || urgentPace.Zone == PaceWarning || urgentPace.Zone == PaceSurplus) {
+								vCol = paceAccentColor(urgentPace.Zone)
 							}
-							right := fmt.Sprintf("%.0f%%", pct)
-							if strings.TrimSpace(item.Display) != "" {
-								right = item.Display + " (" + right + ")"
-							}
-							if rs := FormatResetCountdownText(item.ResetsAt, m.Now, m.Lang); rs != "" {
-								right += " · " + rs
-							}
-							ui.Text(right).Style(
+							ui.Text(verdict).Style(
 								s.FontSize(8.8),
+								s.FontWeight(s.Medium),
 								s.FontFeatures("tnum"),
 								s.SingleLine(true),
-								s.TextColor(numCol),
+								s.TextColor(vCol),
 							)
 						}
 					})
-				}
-			})
-		}
-
-		// 5. Metadata footer
-		var metaParts []string
-		if masked := MaskIdentifier(a.User); masked != "" {
-			metaParts = append(metaParts, masked)
-		}
-		if age := FormatAgeShort(a.LastServedAt, m.Now, m.Lang); age != "" {
-			metaParts = append(metaParts, tr(m.Lang, "最近路由 ", "Last routed ")+age)
-		}
-		if a.Resets != nil && a.Resets.Total() > 0 {
-			metaParts = append(metaParts, tr(m.Lang, fmt.Sprintf("重置卡×%d", a.Resets.Total()), fmt.Sprintf("%d resets", a.Resets.Total())))
-		}
-		if t, ok := ParseRFC3339(a.SignInEnds); ok && t.Sub(m.Now) <= 7*24*time.Hour {
-			if t.After(m.Now) {
-				metaParts = append(metaParts, tr(m.Lang, "登录 "+FormatDurationCompact(t.Sub(m.Now))+" 后过期", "Sign-in expires in "+FormatDurationCompact(t.Sub(m.Now))))
-			} else {
-				metaParts = append(metaParts, tr(m.Lang, "登录已过期", "Sign-in expired"))
+					hist := m.History[HistoryKey(a.StableKey(), urgentW.Name)]
+					renderBurndownSparkline(urgentW, urgentPace, hist, m.Now, stale, 30)
+				})
 			}
-		}
-		if len(metaParts) > 0 {
-			ui.Text(strings.Join(metaParts, " · ")).Style(
-				s.FontSize(8.4),
-				s.FontFeatures("tnum"),
-				s.SingleLine(true),
-				s.TextColor(mutedInkColor()),
-			)
-		}
+
+			// 2. CodexBar-style Monthly Daily Target
+			if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+					ui.Text(ShortWindowLabel(mw.Name, m.Lang)+tr(m.Lang, " · 日均预算", " · Daily target")).Style(
+						s.FontSize(8.8),
+						s.TextColor(secCol),
+					)
+					ui.Text(tr(m.Lang,
+						fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
+						fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
+						s.FontSize(8.8),
+						s.FontFeatures("tnum"),
+						s.TextColor(valCol),
+					)
+				})
+			}
+
+			// 3. Routed usage / estimated cost from holds or spend
+			if costLine := FormatAccountCostSummary(a, m.Lang); costLine != "" {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+					ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(8.8), s.TextColor(secCol))
+					ui.Text(costLine).Style(
+						s.FontSize(8.8),
+						s.FontFeatures("tnum"),
+						s.SingleLine(true),
+						s.TextColor(valCol),
+					)
+				})
+			}
+
+			// 4. Secondary / aside windows
+			sec := SecondaryWindows(a, primaryLimitForStyle(m.Style))
+			if len(sec) > 0 {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+					for _, sw := range sec {
+						item := sw
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
+							ui.Text(ShortWindowLabel(item.Name, m.Lang)).Style(
+								s.FontSize(8.8),
+								s.SingleLine(true),
+								s.TextColor(secCol),
+							)
+							switch {
+							case item.Text && strings.TrimSpace(item.Display) != "":
+								ui.Text(item.Display).Style(s.FontSize(8.8), s.FontWeight(s.Medium), s.TextColor(valCol))
+							case item.Unlimited:
+								ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(8.8), s.TextColor(secCol))
+							default:
+								numCol := quotaNumberColor(item, m.WarnThresholdPct, stale)
+								pct := item.ClampedRemaining()
+								if m.PercentMode == "used" {
+									pct = item.ClampedUsed()
+								}
+								right := fmt.Sprintf("%.0f%%", pct)
+								if strings.TrimSpace(item.Display) != "" {
+									right = item.Display + " (" + right + ")"
+								}
+								if rs := FormatResetCountdownText(item.ResetsAt, m.Now, m.Lang); rs != "" {
+									right += " · " + rs
+								}
+								ui.Text(right).Style(
+									s.FontSize(8.8),
+									s.FontFeatures("tnum"),
+									s.SingleLine(true),
+									s.TextColor(numCol),
+								)
+							}
+						})
+					}
+				})
+			}
+
+			// 5. Metadata footer
+			var metaParts []string
+			if masked := MaskIdentifier(a.User); masked != "" {
+				metaParts = append(metaParts, masked)
+			}
+			if age := FormatAgeShort(a.LastServedAt, m.Now, m.Lang); age != "" {
+				metaParts = append(metaParts, tr(m.Lang, "最近路由 ", "Last routed ")+age)
+			}
+			if a.Resets != nil && a.Resets.Total() > 0 {
+				metaParts = append(metaParts, tr(m.Lang, fmt.Sprintf("重置卡×%d", a.Resets.Total()), fmt.Sprintf("%d resets", a.Resets.Total())))
+			}
+			if t, ok := ParseRFC3339(a.SignInEnds); ok && t.Sub(m.Now) <= 7*24*time.Hour {
+				if t.After(m.Now) {
+					metaParts = append(metaParts, tr(m.Lang, "登录 "+FormatDurationCompact(t.Sub(m.Now))+" 后过期", "Sign-in expires in "+FormatDurationCompact(t.Sub(m.Now))))
+				} else {
+					metaParts = append(metaParts, tr(m.Lang, "登录已过期", "Sign-in expired"))
+				}
+			}
+			if len(metaParts) > 0 {
+				ui.Text(strings.Join(metaParts, " · ")).Style(
+					s.FontSize(8.4),
+					s.FontFeatures("tnum"),
+					s.SingleLine(true),
+					s.TextColor(mutedInkColor()),
+				)
+			}
 		})
 	})
 }
@@ -1910,7 +1925,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 		})
 
 		if strings.TrimSpace(a.Error) != "" {
-			ui.Text(tr(m.Lang, "无法读取额度 · ", "Could not read quota · ") + a.ShortErrorReason(m.Lang)).Style(
+			ui.Text(tr(m.Lang, "无法读取额度 · ", "Could not read quota · ")+a.ShortErrorReason(m.Lang)).Style(
 				s.FontSize(11),
 				s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 			)
@@ -1931,7 +1946,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 
 		if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text(ShortWindowLabel(mw.Name, m.Lang) + tr(m.Lang, " · 日均预算", " · Daily target")).Style(
+				ui.Text(ShortWindowLabel(mw.Name, m.Lang)+tr(m.Lang, " · 日均预算", " · Daily target")).Style(
 					s.FontSize(10.5),
 					s.TextColor(secondaryInkColor()),
 				)

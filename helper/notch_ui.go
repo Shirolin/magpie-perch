@@ -221,6 +221,7 @@ func notchEdgeStroke(p *ui.Painter, path *ui.Path, col s.Color, round bool, alph
 
 func renderNotchView(rt *notchRuntime, cb notchCallbacks) {
 	ctx := ui.Current()
+	applyPerchTooltipStyle()
 	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
 	root := ui.ZStack().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent),
