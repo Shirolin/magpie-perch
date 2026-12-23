@@ -221,7 +221,7 @@ func notchEdgeStroke(p *ui.Painter, path *ui.Path, col s.Color, round bool, alph
 func renderNotchView(rt *notchRuntime, cb notchCallbacks) {
 	ctx := ui.Current()
 	applyPerchTooltipStyle()
-	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
+	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Font(uiFontFamily))
 	root := ui.ZStack().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent),
 	).OnPointer(cb.OnPointer)
@@ -644,31 +644,31 @@ func drawNotchCard(rt *notchRuntime, snap NotchSnapshot, pal notchPalette) {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				notchGlyphEl(card.Icon, card.Glyph, 16, pal.ink2)
 				ui.Text(card.Title).Style(
-					s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(pal.ink), s.SingleLine(true),
+					s.FontSize(fontSizeXL), s.FontWeight(s.Semibold), s.TextColor(pal.ink), s.SingleLine(true),
 				)
 			})
 		})
 		if strings.TrimSpace(card.Subtitle) != "" {
 			ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 10, 0)).Children(func() {
 				ui.Text(card.Subtitle).Style(
-					s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true),
+					s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true),
 				)
 			})
 		}
 		if strings.TrimSpace(card.Stale) != "" {
 			ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 10, 0)).Children(func() {
 				ui.Text(card.Stale).Style(
-					s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true),
+					s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true),
 				)
 			})
 		}
 		if strings.TrimSpace(card.Error) != "" {
 			ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 10, 0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill)).Children(func() {
-					ui.Text(card.Error).Style(s.FontSize(11), s.TextColor(pal.crit))
+					ui.Text(card.Error).Style(s.FontSize(fontSizeMD), s.TextColor(pal.crit))
 					ui.Box().Style(s.Width(s.Fill), s.Padding(2, 0, 0, 0)).Children(func() {
 						ui.Text(tr(snap.Lang, "点击卡片重试", "Click card to retry")).Style(
-							s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(accentColor(snap.Accent)), s.SingleLine(true),
+							s.FontSize(fontSizeMD), s.FontWeight(s.Semibold), s.TextColor(accentColor(snap.Accent)), s.SingleLine(true),
 						)
 					})
 				})
@@ -679,7 +679,7 @@ func drawNotchCard(rt *notchRuntime, snap NotchSnapshot, pal notchPalette) {
 				continue
 			}
 			ui.Box().Style(s.Width(s.Fill), s.Padding(6, 0, 0, 0)).Children(func() {
-				ui.Text(note).Style(s.FontSize(12), s.TextColor(pal.ink3))
+				ui.Text(note).Style(s.FontSize(fontSizeLG), s.TextColor(pal.ink3))
 			})
 		}
 		if len(card.Windows) > 0 {
@@ -688,7 +688,7 @@ func drawNotchCard(rt *notchRuntime, snap NotchSnapshot, pal notchPalette) {
 		if strings.TrimSpace(card.Notice) != "" {
 			ui.Box().Style(s.Width(s.Fill), s.Padding(10, 0, 0, 0)).Children(func() {
 				ui.Text(card.Notice).Style(
-					s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.crit),
+					s.FontSize(fontSizeMD), s.FontWeight(s.Semibold), s.TextColor(pal.crit),
 				)
 			})
 		}
@@ -714,7 +714,7 @@ func drawNotchCardWindows(rows []notchCardWindow, pal notchPalette) {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				ui.Box().Style(s.Width(s.Fill), s.Padding(12, 0, 0, 0)).Children(func() {
 					ui.Text(notchGroupHeading(grp)).Style(
-						s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(pal.ink2), s.SingleLine(true),
+						s.FontSize(fontSizeLG), s.FontWeight(s.Bold), s.TextColor(pal.ink2), s.SingleLine(true),
 					)
 				})
 				ui.Box().Style(s.Width(s.Fill), s.Padding(6, 0, 0, 0)).Children(func() {
@@ -739,10 +739,10 @@ func drawNotchCardRow(row notchCardWindow, pal notchPalette, barW float32) {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 				ui.Text(row.Label).Style(
-					s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.ink2), s.SingleLine(true),
+					s.FontSize(fontSizeLG), s.FontWeight(s.Semibold), s.TextColor(pal.ink2), s.SingleLine(true),
 				)
 				if strings.TrimSpace(row.ResetText) != "" {
-					ui.Text(row.ResetText).Style(s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true))
+					ui.Text(row.ResetText).Style(s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true))
 				}
 			})
 			if row.HasBar {
@@ -761,12 +761,12 @@ func drawNotchCardRow(row notchCardWindow, pal notchPalette, barW float32) {
 					})
 				})
 				if strings.TrimSpace(row.UsedText) != "" {
-					ui.Text(row.UsedText).Style(s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true))
+					ui.Text(row.UsedText).Style(s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true))
 				}
 			} else if txt := strings.TrimSpace(row.PctText); txt != "" {
 				ui.Box().Style(s.Width(s.Fill), s.Padding(2, 0, 0, 0)).Children(func() {
 					ui.Text(txt).Style(
-						s.FontSize(11), s.TextColor(pal.inkDim),
+						s.FontSize(fontSizeMD), s.TextColor(pal.inkDim),
 						s.FontFeatures("tnum"), s.SingleLine(true),
 					)
 				})
@@ -1161,10 +1161,10 @@ func drawNotchResetAlert(snap NotchSnapshot, pal notchPalette) {
 			notchGlyphEl(alert.Icon, alert.Glyph, 21, pal.ink)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Text(alert.Title).Style(
-					s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(pal.ink), s.SingleLine(true),
+					s.FontSize(fontSizeXL), s.FontWeight(s.Semibold), s.TextColor(pal.ink), s.SingleLine(true),
 				)
 				ui.Text(alert.Subtitle).Style(
-					s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true),
+					s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true),
 				)
 			})
 			// Dismiss cross (13px, stroke 1.8).
@@ -1181,12 +1181,12 @@ func drawNotchResetAlert(snap NotchSnapshot, pal notchPalette) {
 		ui.Box().Style(s.Width(s.Fill), s.Padding(13, 0, 0, 0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Box().Style(s.Width(s.Px(8)), s.Height(s.Px(8)), s.Radius(4), s.Background(pal.ample))
-				ui.Text(alert.Status).Style(s.FontSize(12), s.TextColor(pal.ample), s.SingleLine(true))
+				ui.Text(alert.Status).Style(s.FontSize(fontSizeLG), s.TextColor(pal.ample), s.SingleLine(true))
 			})
 		})
 		if strings.TrimSpace(alert.Next) != "" {
 			ui.Box().Style(s.Width(s.Fill), s.Padding(8, 16, 0, 0)).Children(func() {
-				ui.Text(alert.Next).Style(s.FontSize(11), s.TextColor(pal.inkDim), s.SingleLine(true))
+				ui.Text(alert.Next).Style(s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true))
 			})
 		}
 	})

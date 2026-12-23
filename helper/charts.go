@@ -344,7 +344,7 @@ func renderQuotaRing(provider string, w QuotaWindow, pace WindowPace, m RenderMo
 		})
 
 		ui.Text(MicroWindowLabel(w.Name, m.Lang)).Style(
-			s.FontSize(8.2),
+			s.FontSize(fontSize2XS),
 			s.SingleLine(true),
 			s.TextColor(secondaryInkColor()),
 		)

@@ -2,6 +2,35 @@ package main
 
 import s "github.com/egoist/mygo/style"
 
+// Typography tokens: one family and one size ramp shared by the HUD, notch,
+// taskbar, calendar and the plugin page (mirrored as --fs-* in page/style.css).
+const (
+	// uiFontFamily is what mygo draws with. Segoe UI Variable Text is
+	// Windows 11's optical-size UI face and stays legible at the ramp's small
+	// sizes; Windows 10 falls back to Segoe UI, and Chinese to Microsoft
+	// YaHei UI.
+	uiFontFamily = `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif`
+
+	// The taskbar canvas draws through GDI CreateFontW, which cannot drive
+	// a variable font's weight axis: it keeps static Segoe UI and picks
+	// semibold by face name.
+	taskbarFontFace         = "Segoe UI"
+	taskbarFontFaceSemibold = "Segoe UI Semibold"
+)
+
+// The size ramp, in DIPs. Surfaces pick the rungs that fit their density:
+// the compact HUD reads from 2XS to LG, the settings page from LG to 3XL.
+const (
+	fontSize2XS = 8  // badges, glyph marks
+	fontSizeXS  = 9  // meta lines, small labels
+	fontSizeSM  = 10 // secondary rows, compact values
+	fontSizeMD  = 11 // body rows, standard labels
+	fontSizeLG  = 12 // card and section titles
+	fontSizeXL  = 14 // headings, emphasis values
+	fontSize2XL = 16 // display values, page headings
+	fontSize3XL = 18 // the settings page title
+)
+
 // rgbToken is one semantic colour with a light and a dark RGB value.
 // Every surface (glass HUD, calendar, edge notch, taskbar) resolves its
 // palette through these tokens so the same reading keeps one colour.

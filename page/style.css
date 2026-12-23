@@ -13,6 +13,15 @@
   --hover: rgba(52, 211, 153, 0.07);
   --border-strong: rgba(255, 255, 255, 0.22);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  /* Type scale, mirrored by helper/tokens.go; surfaces pick the rungs their density needs. */
+  --fs-2xs: 8px;
+  --fs-xs: 9px;
+  --fs-sm: 10px;
+  --fs-md: 11px;
+  --fs-lg: 12px;
+  --fs-xl: 14px;
+  --fs-2xl: 16px;
+  --fs-3xl: 18px;
   color-scheme: dark;
 }
 
@@ -42,8 +51,8 @@ body {
   padding: 20px 24px 32px;
   background: var(--bg);
   color: var(--fg);
-  font-family: var(--magpie-font, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif);
-  font-size: 13.5px;
+  font-family: var(--magpie-font, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif);
+  font-size: var(--fs-xl);
   line-height: 1.5;
 }
 
@@ -80,21 +89,21 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: var(--fs-3xl);
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .subtitle {
   margin: 2px 0 0;
-  font-size: 12.5px;
+  font-size: var(--fs-lg);
   color: var(--muted);
 }
 
 .status-pill {
   min-width: 96px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--fs-lg);
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -136,13 +145,13 @@ h1 {
 
 h2 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: var(--fs-2xl);
   font-weight: 600;
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-lg);
   color: var(--muted);
 }
 
@@ -173,12 +182,12 @@ h2 {
 }
 
 .surface-option strong {
-  font-size: 13px;
-  font-weight: 650;
+  font-size: var(--fs-xl);
+  font-weight: 600;
 }
 
 .surface-option span {
-  font-size: 11.5px;
+  font-size: var(--fs-lg);
   line-height: 1.4;
   color: var(--muted);
 }
@@ -205,7 +214,7 @@ h2 {
   border: 1px solid var(--warn);
   background: rgba(251, 191, 36, 0.08);
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--fs-lg);
 }
 
 #style-card.surface-inactive .style-grid {
@@ -254,7 +263,7 @@ h2 {
   background: rgba(16, 19, 26, 0.88);
   color: #ecf0f8;
   border: 1px solid rgba(255, 255, 255, 0.11);
-  font-size: 11px;
+  font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
   display: flex;
   flex-direction: column;
@@ -270,7 +279,7 @@ h2 {
 .mp-head {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: var(--fs-sm);
   opacity: 0.68;
 }
 
@@ -349,7 +358,7 @@ h2 {
 }
 
 .mp-ring-sub {
-  font-size: 9px;
+  font-size: var(--fs-xs);
   opacity: 0.62;
 }
 
@@ -366,7 +375,7 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   border: 2.2px solid rgba(255, 255, 255, 0.14);
 }
@@ -440,7 +449,7 @@ h2 {
 .mp-tab {
   flex: 1;
   text-align: center;
-  font-size: 9px;
+  font-size: var(--fs-xs);
   padding: 3px 0;
   border-radius: 5px;
   color: rgba(236, 240, 248, 0.48);
@@ -469,11 +478,11 @@ h2 {
 }
 
 .style-meta strong {
-  font-size: 13.5px;
+  font-size: var(--fs-xl);
 }
 
 .style-meta span {
-  font-size: 12px;
+  font-size: var(--fs-lg);
   color: var(--muted);
 }
 
@@ -497,7 +506,7 @@ h2 {
 
 .control-label label,
 .control-label > span:first-child {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .slider-wrap {
@@ -596,7 +605,7 @@ h2 {
   background: transparent;
   color: var(--fg);
   padding: 6px 11px;
-  font-size: 12.5px;
+  font-size: var(--fs-lg);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
   border-right: 1px solid var(--border);
@@ -614,7 +623,7 @@ h2 {
 .seg-btn.active {
   background: var(--accent);
   color: #0b1116;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .seg-btn:focus-visible {
@@ -629,7 +638,7 @@ h2 {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--fs-xl);
   font-variant-numeric: tabular-nums;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -651,7 +660,7 @@ h2 {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--fs-xl);
   cursor: pointer;
 }
 
@@ -706,7 +715,7 @@ h2 {
   color: var(--fg);
   padding: 5px 10px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--fs-lg);
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.1s ease;
 }
@@ -836,7 +845,7 @@ h2 {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--fg);
-  font-size: 12px;
+  font-size: var(--fs-lg);
   line-height: 1;
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
@@ -916,7 +925,7 @@ h2 {
 }
 
 .badge {
-  font-size: 11px;
+  font-size: var(--fs-md);
   padding: 1px 6px;
   border-radius: 5px;
   border: 1px solid var(--border);
@@ -924,7 +933,7 @@ h2 {
 }
 
 .account-pin {
-  font-size: 11.5px;
+  font-size: var(--fs-lg);
   color: var(--muted);
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
@@ -935,7 +944,7 @@ h2 {
   color: var(--muted);
   border: 1px dashed var(--border);
   border-radius: 9px;
-  font-size: 12.5px;
+  font-size: var(--fs-lg);
 }
 
 .foot {
@@ -960,7 +969,7 @@ h2 {
   background: var(--surface);
   color: var(--fg);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-xl);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -975,7 +984,7 @@ h2 {
 }
 
 .search-empty {
-  font-size: 12px;
+  font-size: var(--fs-lg);
   color: var(--muted);
   padding: 0 2px;
 }
@@ -1003,7 +1012,7 @@ h2 {
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 
@@ -1019,7 +1028,7 @@ h2 {
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-md);
   line-height: 1;
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
@@ -1065,7 +1074,7 @@ h2 {
 
 .advanced-chevron {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--fs-xl);
   transition: transform 0.15s ease;
 }
 
@@ -1090,7 +1099,7 @@ h2 {
   margin: 0;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.02em;

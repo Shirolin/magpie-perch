@@ -17,7 +17,7 @@ const (
 	taskbarTrackExtent    = 55.0
 	taskbarOutsideExtent  = 64.4
 	taskbarBox            = 32.0
-	taskbarFont           = 12.0
+	taskbarFont           = fontSizeLG
 	taskbarTextGap        = 6.0 * taskbarUnits / 44.0
 	taskbarCellGap        = 14.0 * taskbarUnits / 44.0
 	taskbarFallbackWidth  = 100.0 // DIP when no cell has a figure yet
