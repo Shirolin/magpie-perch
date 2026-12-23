@@ -11,15 +11,15 @@ import (
 
 // primaryInkColor returns the high-contrast neutral text color used for healthy quota numbers.
 func primaryInkColor() s.Color {
-	return s.LightDark(s.RGB(24, 28, 36), s.RGB(236, 240, 248))
+	return tokenInkPrimary.color()
 }
 
 func secondaryInkColor() s.Color {
-	return s.LightDark(s.RGBA(20, 26, 38, 0.62), s.RGBA(204, 216, 236, 0.60))
+	return tokenInkSecondary.color()
 }
 
 func mutedInkColor() s.Color {
-	return s.LightDark(s.RGBA(20, 26, 38, 0.48), s.RGBA(198, 210, 232, 0.46))
+	return tokenInkMuted.color()
 }
 
 // quotaNumberColor keeps healthy percentages in calm neutral ink (Magpie / CodexBar style),
@@ -33,13 +33,13 @@ func quotaNumberColor(w QuotaWindow, warnPct int, stale bool) s.Color {
 	}
 	used := w.ClampedUsed()
 	if w.Credits && used >= 100 {
-		return s.LightDark(s.RGB(18, 114, 174), s.RGB(102, 186, 238))
+		return tokenInfo.color()
 	}
 	switch {
 	case used >= 100:
-		return s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))
+		return tokenCrit.color()
 	case used >= float64(warnPct):
-		return s.LightDark(s.RGB(172, 102, 12), s.RGB(238, 186, 86))
+		return tokenWarn.color()
 	default:
 		return primaryInkColor()
 	}
@@ -79,18 +79,17 @@ func quotaVisualColor(provider string, w QuotaWindow, warnPct int, barColorMode 
 	}
 	used := w.ClampedUsed()
 	if w.Credits && used >= 100 {
-		return s.LightDark(s.RGB(36, 128, 184), s.RGB(98, 180, 228))
+		return tokenInfo.color()
 	}
 	switch {
 	case used >= 100:
-		return s.LightDark(s.RGB(204, 58, 62), s.RGB(232, 104, 104))
+		return tokenCrit.color()
 	case used >= float64(warnPct):
-		return s.LightDark(s.RGB(178, 110, 20), s.RGB(230, 178, 82))
+		return tokenWarn.color()
 	case normalizeBarColorMode(barColorMode) == "provider":
 		return softenedProviderBarColor(provider)
 	default:
-		// Calm, slightly desaturated emerald teal (rests easier on desktop glass than neon green).
-		return s.LightDark(s.RGB(28, 140, 104), s.RGB(74, 196, 154))
+		return tokenOK.color()
 	}
 }
 
@@ -99,24 +98,24 @@ func quotaVisualColor(provider string, w QuotaWindow, warnPct int, barColorMode 
 func paceAccentColor(zone PaceZone) s.Color {
 	switch zone {
 	case PaceHot:
-		return s.LightDark(s.RGB(208, 72, 54), s.RGB(244, 124, 98))
+		return tokenCrit.color()
 	case PaceWarning:
-		return s.LightDark(s.RGB(172, 102, 14), s.RGB(238, 188, 84))
+		return tokenWarn.color()
 	case PaceSurplus:
-		return s.LightDark(s.RGB(16, 128, 166), s.RGB(78, 198, 232))
+		return tokenInfo.color()
 	default:
-		return s.LightDark(s.RGB(28, 140, 104), s.RGB(74, 196, 154))
+		return tokenOK.color()
 	}
 }
 
 func paceTickColor(zone PaceZone) s.Color {
 	switch zone {
 	case PaceHot:
-		return s.LightDark(s.RGB(214, 72, 52), s.RGB(246, 128, 102))
+		return tokenCrit.color()
 	case PaceWarning:
-		return s.LightDark(s.RGB(180, 108, 18), s.RGB(242, 194, 90))
+		return tokenWarn.color()
 	case PaceSurplus:
-		return s.LightDark(s.RGB(14, 134, 174), s.RGB(84, 206, 238))
+		return tokenInfo.color()
 	default:
 		return s.LightDark(s.RGBA(18, 22, 32, 0.52), s.RGBA(255, 255, 255, 0.62))
 	}
@@ -124,9 +123,9 @@ func paceTickColor(zone PaceZone) s.Color {
 
 func paceDeficitFillColor(zone PaceZone) s.Color {
 	if zone == PaceHot {
-		return s.LightDark(s.RGBA(214, 76, 56, 0.22), s.RGBA(246, 118, 92, 0.26))
+		return tokenCrit.tint(0.22, 0.26)
 	}
-	return s.LightDark(s.RGBA(188, 118, 18, 0.16), s.RGBA(238, 186, 78, 0.20))
+	return tokenWarn.tint(0.16, 0.20)
 }
 
 // renderPaceBar draws a softened dual-channel GPU capsule bar:
@@ -436,10 +435,10 @@ func renderBurndownSparkline(w QuotaWindow, pace WindowPace, history []HistoryPo
 	}
 
 	eqLineCol := s.LightDark(s.RGBA(30, 50, 82, 0.22), s.RGBA(150, 180, 220, 0.28))
-	aheadFill := s.LightDark(s.RGBA(28, 140, 104, 0.14), s.RGBA(74, 196, 154, 0.16))
-	behindFill := s.LightDark(s.RGBA(196, 114, 24, 0.18), s.RGBA(236, 166, 72, 0.20))
-	aheadStroke := s.LightDark(s.RGB(24, 134, 98), s.RGB(78, 196, 156))
-	behindStroke := s.LightDark(s.RGB(186, 104, 16), s.RGB(238, 178, 84))
+	aheadFill := tokenOK.tint(0.14, 0.16)
+	behindFill := tokenWarn.tint(0.18, 0.20)
+	aheadStroke := tokenOK.color()
+	behindStroke := tokenWarn.color()
 
 	switch {
 	case stale:
@@ -448,11 +447,11 @@ func renderBurndownSparkline(w QuotaWindow, pace WindowPace, history []HistoryPo
 		aheadStroke = mutedInkColor()
 		behindStroke = mutedInkColor()
 	case pace.Zone == PaceHot:
-		behindFill = s.LightDark(s.RGBA(214, 76, 56, 0.18), s.RGBA(244, 118, 92, 0.22))
+		behindFill = tokenCrit.tint(0.18, 0.22)
 		behindStroke = paceAccentColor(PaceHot)
 	case pace.Zone == PaceSurplus:
 		aheadStroke = paceAccentColor(PaceSurplus)
-		aheadFill = s.LightDark(s.RGBA(16, 128, 166, 0.14), s.RGBA(78, 198, 232, 0.18))
+		aheadFill = tokenInfo.tint(0.14, 0.18)
 	}
 
 	ui.Box().Style(s.Width(s.Fill), s.Height(s.Px(height))).Draw(func(p *ui.Painter, r ui.Rect) {

@@ -174,7 +174,7 @@ func calendarPaceColor(cw CalendarWindow) s.Color {
 	}
 	switch cw.Pace.Zone {
 	case PaceDepleted:
-		return s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))
+		return tokenCrit.color()
 	case PaceSurplus, PaceWarning, PaceHot:
 		return paceAccentColor(cw.Pace.Zone)
 	case PaceOnTrack:
@@ -196,10 +196,10 @@ func calendarNumberColor(cw CalendarWindow, m RenderModel) s.Color {
 		return mutedInkColor()
 	}
 	if cw.Remaining <= 0 || cw.Pace.Zone == PaceDepleted {
-		return s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))
+		return tokenCrit.color()
 	}
 	if cw.Used >= float64(max(m.WarnThresholdPct, 1)) {
-		return s.LightDark(s.RGB(172, 102, 12), s.RGB(238, 186, 86))
+		return tokenWarn.color()
 	}
 	return primaryInkColor()
 }
@@ -326,7 +326,7 @@ func bindCalendarCycleTooltip(el ui.Element, m RenderModel, cw CalendarWindow) {
 }
 
 func calendarGridLineColor() s.Color {
-	return s.LightDark(s.RGBA(15, 23, 42, 0.07), s.RGBA(255, 255, 255, 0.065))
+	return tokenLine.color()
 }
 
 // calendarLayout is the vertical size of the cycle lanes in one week. Fewer
@@ -364,33 +364,14 @@ func calendarLayoutFor(cal CalendarMonth) calendarLayout {
 	return calendarLayout{Lanes: lanes, Height: height, Gap: gap, Font: font}
 }
 
-// calendarProviderPalette gives the calendar its own provider colors so that
-// providers sharing a color elsewhere in Perch can be told apart here.
-func calendarProviderPalette(provider string) (light [3]uint8, dark [3]uint8) {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "opencode-go":
-		return [3]uint8{196, 112, 20}, [3]uint8{240, 164, 72}
-	case "agy-tui", "antigravity":
-		return [3]uint8{196, 62, 132}, [3]uint8{240, 112, 176}
-	case "trae-cn", "trae-global":
-		return [3]uint8{14, 140, 168}, [3]uint8{56, 198, 226}
-	case "workbuddy":
-		return [3]uint8{92, 140, 24}, [3]uint8{150, 204, 64}
-	case "workbuddy-ai":
-		return [3]uint8{176, 140, 12}, [3]uint8{232, 196, 60}
-	case "qoder", "qoder-cn", "qoder-team":
-		return [3]uint8{36, 120, 210}, [3]uint8{92, 164, 244}
-	}
-	return providerAccentPalette(provider)
-}
-
+// calendarProviderAccent and calendarProviderFill share providerAccentPalette
+// with the HUD so one provider keeps the same colour on every surface.
 func calendarProviderAccent(provider string) s.Color {
-	light, dark := calendarProviderPalette(provider)
-	return s.LightDark(s.RGB(light[0], light[1], light[2]), s.RGB(dark[0], dark[1], dark[2]))
+	return providerAccentColor(provider)
 }
 
 func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Color {
-	light, dark := calendarProviderPalette(provider)
+	light, dark := providerAccentPalette(provider)
 	return s.LightDark(
 		s.RGBA(light[0], light[1], light[2], alphaLight),
 		s.RGBA(dark[0], dark[1], dark[2], alphaDark),
@@ -1262,7 +1243,7 @@ func renderCalendarLegend(m RenderModel) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(paceAccentColor(PaceWarning)))
 			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(paceAccentColor(PaceHot)))
-			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))))
+			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(tokenCrit.color()))
 			calendarLegendText(tr(m.Lang, "偏快、将耗尽、已耗尽", "Tight, running out, depleted"))
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {

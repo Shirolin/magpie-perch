@@ -343,8 +343,18 @@ func providerAccentPalette(provider string) (light [3]uint8, dark [3]uint8) {
 		return [3]uint8{37, 99, 235}, [3]uint8{96, 165, 250}
 	case "copilot", "github":
 		return [3]uint8{72, 84, 102}, [3]uint8{170, 186, 208}
-	case "qoder", "trae-cn", "workbuddy", "workbuddy-ai":
+	case "qoder", "qoder-cn", "qoder-team":
+		return [3]uint8{36, 120, 210}, [3]uint8{92, 164, 244}
+	case "trae-cn", "trae-global":
 		return [3]uint8{14, 140, 168}, [3]uint8{56, 198, 226}
+	case "workbuddy":
+		return [3]uint8{92, 140, 24}, [3]uint8{150, 204, 64}
+	case "workbuddy-ai":
+		return [3]uint8{176, 140, 12}, [3]uint8{232, 196, 60}
+	case "opencode-go":
+		return [3]uint8{196, 112, 20}, [3]uint8{240, 164, 72}
+	case "agy-tui", "antigravity":
+		return [3]uint8{196, 62, 132}, [3]uint8{240, 112, 176}
 	default:
 		return [3]uint8{96, 112, 134}, [3]uint8{148, 166, 190}
 	}

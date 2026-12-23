@@ -28,18 +28,18 @@ func notchPal() notchPalette {
 		edge:     s.LightDark(s.Hex("#d2d2d7"), s.Hex("#2e2e2e")),
 		restEdge: s.LightDark(s.Hex("#86868b"), s.Hex("#5c5c5c")),
 		card:     s.LightDark(s.Hex("#ffffff"), s.Hex("#0a0a0a")),
-		cardLine: s.LightDark(s.Hex("#e4e4e8"), s.Hex("#242424")),
-		cardRule: s.LightDark(s.Hex("#e8e8ec"), s.Hex("#1e1e1e")),
+		cardLine: tokenLine.color(),
+		cardRule: tokenLine.color(),
 		hole:     s.LightDark(s.Hex("#ffffff"), s.Hex("#2a2a2a")),
 		bar:      s.LightDark(s.RGBA(0, 0, 0, 0.15), s.Hex("#2d2d2d")),
 		track:    s.LightDark(s.RGBA(0, 0, 0, 0.16), s.Hex("#303030")),
-		ample:    s.LightDark(s.Hex("#00A356"), s.Hex("#00FF88")),
-		watch:    s.LightDark(s.Hex("#B08800"), s.Hex("#F2FF00")),
-		crit:     s.Hex("#FF3F00"),
-		ink:      s.LightDark(s.Hex("#1d1d1f"), s.Hex("#ffffff")),
-		ink2:     s.LightDark(s.Hex("#1d1d1f"), s.Hex("#e8e8ea")),
-		ink3:     s.LightDark(s.Hex("#3c3c43"), s.Hex("#c8c8c8")),
-		inkDim:   s.LightDark(s.Hex("#6b6b6b"), s.Hex("#808080")),
+		ample:    tokenOK.color(),
+		watch:    tokenWarn.color(),
+		crit:     tokenCrit.color(),
+		ink:      tokenInkPrimary.color(),
+		ink2:     tokenInkPrimary.color(),
+		ink3:     tokenInkSecondary.color(),
+		inkDim:   tokenInkMuted.color(),
 	}
 }
 
@@ -152,10 +152,9 @@ func notchToneColor(used float64, spec notchToneSpec, pal notchPalette) s.Color 
 			return pal.ample
 		}
 	}
-	// Palette values: light ample #00A356 / watch #B08800 / crit #FF3F00,
-	// dark ample #00FF88 / watch #F2FF00 / crit #FF3F00.
-	lr, lg, lb := notchRampRGB(used, spec.Watch, [3]uint8{0x00, 0xA3, 0x56}, [3]uint8{0xB0, 0x88, 0x00}, [3]uint8{0xFF, 0x3F, 0x00})
-	dr, dg, db := notchRampRGB(used, spec.Watch, [3]uint8{0x00, 0xFF, 0x88}, [3]uint8{0xF2, 0xFF, 0x00}, [3]uint8{0xFF, 0x3F, 0x00})
+	// Same status tokens as the glass HUD and calendar.
+	lr, lg, lb := notchRampRGB(used, spec.Watch, tokenOK.rgb(false), tokenWarn.rgb(false), tokenCrit.rgb(false))
+	dr, dg, db := notchRampRGB(used, spec.Watch, tokenOK.rgb(true), tokenWarn.rgb(true), tokenCrit.rgb(true))
 	return s.LightDark(s.RGB(lr, lg, lb), s.RGB(dr, dg, db))
 }
 

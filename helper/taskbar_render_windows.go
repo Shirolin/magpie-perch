@@ -725,11 +725,18 @@ func (te *tbTextEngine) draw(c *tbCanvas, text string, x, y, width, height int, 
 
 // --- taskbar strip and details card rendering ---
 
+func tbColorOf(t rgbToken, dark bool) tbColor {
+	rgb := t.rgb(dark)
+	return tbColor{rgb[0], rgb[1], rgb[2]}
+}
+
 func tbPalette(dark bool) (ink, glyph, track, hole tbColor, trackA, holeA float32) {
+	ink = tbColorOf(tokenInkPrimary, dark)
+	glyph = ink
 	if dark {
-		return tbColor{255, 255, 255}, tbColor{0xe8, 0xe8, 0xea}, tbColor{255, 255, 255}, tbColor{255, 255, 255}, 48.0 / 255.0, 42.0 / 255.0
+		return ink, glyph, tbColor{255, 255, 255}, tbColor{255, 255, 255}, 48.0 / 255.0, 42.0 / 255.0
 	}
-	return tbColor{0x1d, 0x1d, 0x1f}, tbColor{0x1d, 0x1d, 0x1f}, tbColor{0, 0, 0}, tbColor{255, 255, 255}, 0.16, 1.0
+	return ink, glyph, tbColor{0, 0, 0}, tbColor{255, 255, 255}, 0.16, 1.0
 }
 
 func tbUsageTone(used float64, snap taskbarSnapshot, dark bool) (tbColor, bool) {
@@ -849,10 +856,7 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 			c.strokeArcs(cx, cy, 19*su, 1.25*su, []tbArcSpan{{Start: step, Sweep: 0.28}}, true, ink, 1)
 		case "waiting":
 			seconds := float64(now.UnixNano()) / 1e9
-			watch := tbColor{0xb0, 0x88, 0x00}
-			if dark {
-				watch = tbColor{0xf2, 0xff, 0x00}
-			}
+			watch := tbColorOf(tokenWarn, dark)
 			c.strokeArcs(cx, cy, 19*su, 1.25*su, []tbArcSpan{{Start: 0, Sweep: 1}}, true, watch, tbActivityPulse(seconds))
 		}
 		// Provider fallback letter, dimmed when stale or used up.
@@ -1200,27 +1204,28 @@ type tbCardPalette struct {
 }
 
 func tbCardPal(dark bool) tbCardPalette {
+	ink := tbColorOf(tokenInkPrimary, dark)
 	if dark {
 		return tbCardPalette{
 			bg:       tbColor{0x0a, 0x0a, 0x0a},
-			ink:      tbColor{0xff, 0xff, 0xff},
-			ink2:     tbColor{0xe8, 0xe8, 0xea},
-			ink3:     tbColor{0xc8, 0xc8, 0xc8},
-			inkDim:   tbColor{0x80, 0x80, 0x80},
+			ink:      ink,
+			ink2:     ink,
+			ink3:     tbColorOf(tokenInkSecondary, dark),
+			inkDim:   tbColorOf(tokenInkMuted, dark),
 			bar:      tbColor{0x2d, 0x2d, 0x2d},
 			barA:     1,
-			cardLine: tbColor{0x24, 0x24, 0x24},
+			cardLine: tbColorOf(tokenLine, dark),
 		}
 	}
 	return tbCardPalette{
 		bg:       tbColor{0xff, 0xff, 0xff},
-		ink:      tbColor{0x1d, 0x1d, 0x1f},
-		ink2:     tbColor{0x1d, 0x1d, 0x1f},
-		ink3:     tbColor{0x3c, 0x3c, 0x43},
-		inkDim:   tbColor{0x6b, 0x6b, 0x6b},
+		ink:      ink,
+		ink2:     ink,
+		ink3:     tbColorOf(tokenInkSecondary, dark),
+		inkDim:   tbColorOf(tokenInkMuted, dark),
 		bar:      tbColor{0, 0, 0},
 		barA:     0.15,
-		cardLine: tbColor{0xe4, 0xe4, 0xe8},
+		cardLine: tbColorOf(tokenLine, dark),
 	}
 }
 
@@ -1533,7 +1538,7 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 		y += 10 * cs
 	}
 	if strings.TrimSpace(cell.ErrorText) != "" {
-		y = tbDrawWrapped(te, c, cell.ErrorText, x, y, innerW, 11*cs, 400, "Segoe UI", tbColor{0xff, 0x3f, 0x00}, 1, tbLineH(11*cs))
+		y = tbDrawWrapped(te, c, cell.ErrorText, x, y, innerW, 11*cs, 400, "Segoe UI", tbColorOf(tokenCrit, dark), 1, tbLineH(11*cs))
 		y += 10 * cs
 	}
 	noteLH := tbNoteLineH(cs)

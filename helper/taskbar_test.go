@@ -90,23 +90,24 @@ func TestTaskbarUsageColorHardStepAndRamp(t *testing.T) {
 	hard := func(used float64, dark bool) [3]uint8 {
 		return taskbarUsageColor(used, false, 0.8, 1.0, dark)
 	}
-	if got := hard(0.5, true); got != [3]uint8{0, 255, 136} {
+	if got := hard(0.5, true); got != tokenOK.rgb(true) {
 		t.Fatalf("dark ample = %v", got)
 	}
-	if got := hard(0.8, true); got != [3]uint8{242, 255, 0} {
+	if got := hard(0.8, true); got != tokenWarn.rgb(true) {
 		t.Fatalf("dark warn = %v", got)
 	}
-	if got := hard(1.0, false); got != [3]uint8{255, 63, 0} {
+	if got := hard(1.0, false); got != tokenCrit.rgb(false) {
 		t.Fatalf("light critical = %v", got)
 	}
-	if got := hard(0.5, false); got != [3]uint8{0, 163, 86} {
+	if got := hard(0.5, false); got != tokenOK.rgb(false) {
 		t.Fatalf("light ample = %v", got)
 	}
 	mid := taskbarUsageColor(0.4, true, 0.8, 1.0, true)
-	if math.Abs(float64(mid[0])-121) > 1 || math.Abs(float64(mid[1])-255) > 1 || math.Abs(float64(mid[2])-68) > 1 {
-		t.Fatalf("ramp midpoint = %v, want ~[121 255 68]", mid)
+	want := [3]uint8{152, 187, 118}
+	if math.Abs(float64(int(mid[0])-int(want[0]))) > 1 || math.Abs(float64(int(mid[1])-int(want[1]))) > 1 || math.Abs(float64(int(mid[2])-int(want[2]))) > 1 {
+		t.Fatalf("ramp midpoint = %v, want ~%v", mid, want)
 	}
-	if got := taskbarUsageColor(math.NaN(), true, 0.8, 1.0, true); got != [3]uint8{0, 255, 136} {
+	if got := taskbarUsageColor(math.NaN(), true, 0.8, 1.0, true); got != tokenOK.rgb(true) {
 		t.Fatalf("NaN usage = %v, want ample", got)
 	}
 }

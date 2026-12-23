@@ -357,13 +357,9 @@ func taskbarUsageColor(used float64, ramp bool, watch, crit float64, dark bool) 
 		crit = 1
 	}
 	crit = clampFloat(crit, watch+0.01, 1)
-	ample := [3]uint8{0, 163, 86}
-	warn := [3]uint8{176, 136, 0}
-	if dark {
-		ample = [3]uint8{0, 255, 136}
-		warn = [3]uint8{242, 255, 0}
-	}
-	critical := [3]uint8{255, 63, 0}
+	ample := tokenOK.rgb(dark)
+	warn := tokenWarn.rgb(dark)
+	critical := tokenCrit.rgb(dark)
 	if !ramp {
 		switch {
 		case used >= crit:

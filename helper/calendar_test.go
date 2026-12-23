@@ -306,7 +306,7 @@ func TestCalendarProviderColorsAreDistinct(t *testing.T) {
 	seenLight := map[[3]uint8]string{}
 	seenDark := map[[3]uint8]string{}
 	for _, p := range providers {
-		light, dark := calendarProviderPalette(p)
+		light, dark := providerAccentPalette(p)
 		if other, ok := seenLight[light]; ok {
 			t.Errorf("%s and %s share the light color %v", p, other, light)
 		}
@@ -315,13 +315,6 @@ func TestCalendarProviderColorsAreDistinct(t *testing.T) {
 		}
 		seenLight[light] = p
 		seenDark[dark] = p
-	}
-	for _, p := range []string{"codex", "cursor", "openrouter"} {
-		light, dark := calendarProviderPalette(p)
-		baseLight, baseDark := providerAccentPalette(p)
-		if light != baseLight || dark != baseDark {
-			t.Errorf("%s should keep its usual color", p)
-		}
 	}
 }
 

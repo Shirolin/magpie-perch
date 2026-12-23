@@ -327,15 +327,15 @@ func quotaBarColor(used float64, warnPct int, credits bool) s.Color {
 		warnPct = 80
 	}
 	if credits && used >= 100 {
-		return s.LightDark(s.RGB(36, 128, 184), s.RGB(98, 180, 228))
+		return tokenInfo.color()
 	}
 	switch {
 	case used >= 100:
-		return s.LightDark(s.RGB(204, 58, 62), s.RGB(232, 104, 104))
+		return tokenCrit.color()
 	case used >= float64(warnPct):
-		return s.LightDark(s.RGB(178, 110, 20), s.RGB(230, 178, 82))
+		return tokenWarn.color()
 	default:
-		return s.LightDark(s.RGB(28, 140, 104), s.RGB(74, 196, 154))
+		return tokenOK.color()
 	}
 }
 
@@ -636,9 +636,9 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			dotColor := accentColor(m.Accent)
 			if !m.Connected {
-				dotColor = s.LightDark(s.RGB(204, 58, 62), s.RGB(238, 108, 108))
+				dotColor = tokenCrit.color()
 			} else if m.Refreshing {
-				dotColor = s.LightDark(s.RGB(182, 112, 18), s.RGB(236, 184, 84))
+				dotColor = tokenWarn.color()
 			}
 			ui.Box().Style(
 				s.Width(s.Px(5.5)),
@@ -726,8 +726,8 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 }
 
 func renderOfflineCard(m RenderModel) {
-	errInk := s.LightDark(s.RGB(190, 44, 50), s.RGB(242, 118, 118))
-	errBg := s.LightDark(s.RGBA(204, 58, 62, 0.10), s.RGBA(242, 108, 108, 0.14))
+	errInk := tokenCrit.color()
+	errBg := tokenCrit.tint(0.10, 0.14)
 	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 11, 10, 11)).Children(func() {
 		ui.Column().Style(
 			s.Width(s.Fill),
