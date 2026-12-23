@@ -1858,7 +1858,10 @@ func main() {
 					}
 					if *captureOut != "" {
 						if pngBytes, err := target.CapturePage(); err == nil && len(pngBytes) > 0 {
-							_ = os.WriteFile(*captureOut, pngBytes, 0o644)
+							if err := os.WriteFile(*captureOut, pngBytes, 0o644); err == nil && *autoExitSec > 0 {
+								// Capture tests only need the PNG; skip the remaining auto-exit wait.
+								go app.shutdown()
+							}
 						}
 					}
 				})

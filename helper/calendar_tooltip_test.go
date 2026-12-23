@@ -42,12 +42,7 @@ type tooltipRect struct {
 // checks that the tip is a dark surface. MyGo's default tip is near-white in the dark theme.
 func TestCalendarDarkTooltipUsesDarkFill(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "magpie-perch.exe")
-	build := exec.Command("go", "build", "-tags", "mygo_nowebview,mygo_noinspector", "-o", exe, ".")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build helper: %v\n%s", err, out)
-	}
+	exe := helperTestExe(t)
 
 	state := filepath.Join(dir, "state")
 	shot := filepath.Join(dir, "dark-tip.png")

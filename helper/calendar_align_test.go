@@ -17,15 +17,11 @@ import (
 // the header controls. Text glyphs for ‹, › and × used to draw below that center.
 func TestCalendarHeaderIconsAreVerticallyCentered(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "magpie-perch.exe")
-	build := exec.Command("go", "build", "-tags", "mygo_nowebview,mygo_noinspector", "-o", exe, ".")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build helper: %v\n%s", err, out)
-	}
+	exe := helperTestExe(t)
 
 	for _, theme := range []string{"dark", "light"} {
 		t.Run(theme, func(t *testing.T) {
+			t.Parallel()
 			shot := filepath.Join(dir, theme+".png")
 			state := filepath.Join(dir, "state-"+theme)
 			run := exec.Command(exe,
