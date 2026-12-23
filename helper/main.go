@@ -1069,7 +1069,6 @@ func (a *perchApp) setStyle(style string) {
 	a.emitEffectiveOptionsPatch()
 }
 
-
 func (a *perchApp) togglePercentMode() {
 	a.mu.Lock()
 	cur := EffectivePercentMode(a.cfg, a.winState, a.magpiePrefs)
@@ -1347,8 +1346,10 @@ func (a *perchApp) reloadConfigIfChanged() {
 	oldPort := a.activePort
 	oldSurface := EffectiveSurface(oldCfg, a.winState)
 	oldTaskbarMode := EffectiveTaskbarMode(oldCfg, a.winState)
+	oldTheme := a.effectiveTheme()
 	a.stateRev++
 	a.cfg = cfg
+	newTheme := a.effectiveTheme()
 	a.iconSet = newProviderIconSet(cfg.ProviderIconMode, cfg.ProviderLogos)
 	a.cfgDigest = digest
 	newSurface := EffectiveSurface(cfg, a.winState)
@@ -1361,6 +1362,9 @@ func (a *perchApp) reloadConfigIfChanged() {
 	}
 	a.mu.Unlock()
 
+	if newTheme != oldTheme {
+		mygo.Theme.SetSource(themeSourceFor(newTheme))
+	}
 	a.applyWindowConfig(oldCfg, cfg)
 	if !a.applySurfaceConfig(oldSurface, newSurface) {
 		a.applyTaskbarConfig(oldTaskbarMode, newTaskbarMode)
@@ -1389,20 +1393,37 @@ func (a *perchApp) reloadMagpiePrefsIfChanged() {
 		a.mu.Unlock()
 		return
 	}
-	oldTheme := a.magpiePrefs.Theme
+	oldTheme := a.effectiveTheme()
 	oldLang := resolvedPrefsLang(a.magpiePrefs)
 	a.stateRev++
 	a.magpiePrefs = prefs
+	newTheme := a.effectiveTheme()
 	newLang := resolvedPrefsLang(prefs)
 	a.mu.Unlock()
 
-	if prefs.Theme != oldTheme {
-		mygo.Theme.SetSource(themeSourceFor(prefs.Theme))
+	if newTheme != oldTheme {
+		mygo.Theme.SetSource(themeSourceFor(newTheme))
 	}
 	if newLang != oldLang {
 		mygo.RunOnMain(a.updateTrayLabels)
 	}
 	a.pushModel(true)
+}
+
+// effectiveTheme resolves the active theme: test flag, then the Perch theme
+// setting, falling back to Magpie's own theme preference.
+func (a *perchApp) effectiveTheme() string {
+	return resolveTheme(a.themeFlag, a.cfg.Theme, a.magpiePrefs.Theme)
+}
+
+func resolveTheme(flagTheme, cfgTheme, magpieTheme string) string {
+	if flagTheme == "light" || flagTheme == "dark" {
+		return flagTheme
+	}
+	if cfgTheme == "light" || cfgTheme == "dark" {
+		return cfgTheme
+	}
+	return magpieTheme
 }
 
 func themeSourceFor(theme string) mygo.ThemeSource {
@@ -1647,7 +1668,7 @@ func main() {
 		strings.ToLower(strings.TrimSpace(*themeFlag)),
 	)
 
-	mygo.Theme.SetSource(themeSourceFor(app.magpiePrefs.Theme))
+	mygo.Theme.SetSource(themeSourceFor(app.effectiveTheme()))
 
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {

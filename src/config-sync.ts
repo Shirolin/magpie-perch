@@ -17,6 +17,7 @@ export interface KnownAccount {
   kind: string;
 }
 
+export type ThemeMode = "follow" | "light" | "dark";
 export type HudStyle = "glass" | "rings" | "numbers" | "tabs";
 export type BarColorMode = "status" | "provider";
 export type PercentMode = "follow" | "remaining" | "used";
@@ -36,6 +37,7 @@ export interface ProviderLogo {
   mono?: boolean;
 }
 
+export const THEME_MODES: readonly ThemeMode[] = ["follow", "light", "dark"];
 export const HUD_STYLES: readonly HudStyle[] = ["glass", "rings", "numbers", "tabs"];
 export const BAR_COLOR_MODES: readonly BarColorMode[] = ["status", "provider"];
 export const POSITION_PRESETS: readonly PositionPreset[] = [
@@ -80,6 +82,7 @@ export function sanitizeProviderLogos(raw: unknown): Record<string, ProviderLogo
 }
 
 export interface PluginOptions {
+  theme?: ThemeMode;
   style?: HudStyle;
   barColorMode?: BarColorMode;
   opacity?: number;
@@ -126,6 +129,7 @@ export interface PluginOptions {
 }
 
 export interface HelperConfig {
+  theme: ThemeMode;
   style: HudStyle;
   barColorMode: BarColorMode;
   opacity: number;
@@ -286,6 +290,8 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
         : rawStyle === "tabs" || rawStyle === "tab" || rawStyle === "codex"
           ? "tabs"
           : "glass";
+  const rawTheme = typeof options.theme === "string" ? options.theme.trim().toLowerCase() : "";
+  const theme: ThemeMode = THEME_MODES.includes(rawTheme as ThemeMode) ? (rawTheme as ThemeMode) : "follow";
   const rawBarColor = typeof options.barColorMode === "string" ? options.barColorMode.trim().toLowerCase() : "";
   const barColorMode: BarColorMode = rawBarColor === "provider" || rawBarColor === "brand" ? "provider" : "status";
 
@@ -414,6 +420,7 @@ export function normalizeHelperConfig(options: PluginOptions = {}, fallbackUpdat
   const notchBorderColor = /^#[0-9a-f]{6}$/.test(rawBorderColor) ? rawBorderColor : "#ffffff";
 
   return {
+    theme,
     style,
     barColorMode,
     opacity,
@@ -561,6 +568,7 @@ export function patchPluginOptions(
     );
   }
   const has = (key: string) => Object.prototype.hasOwnProperty.call(src, key);
+  if (has("theme")) clean.theme = normalized.theme;
   if (has("style")) clean.style = normalized.style;
   if (has("surface")) clean.surface = normalized.surface;
   if (has("taskbarMode")) clean.taskbarMode = normalized.taskbarMode;

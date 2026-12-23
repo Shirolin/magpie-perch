@@ -10,6 +10,10 @@
     "Perch": "栖木",
 
     "Appearance": "外观样式",
+    "Theme": "明暗主题",
+    "Follows Magpie's theme setting; choose Light or Dark to set the widget theme independently of Magpie": "跟随 Magpie 的明暗主题设置；也可选择浅色或深色，让组件主题独立于 Magpie",
+    "Light": "浅色",
+    "Dark": "深色",
     "Right-click the HUD or tray to switch anytime": "右键悬浮窗或系统托盘也可随时切换",
     "HUD style": "悬浮窗样式",
     "Glass": "玻璃卡片",

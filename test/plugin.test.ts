@@ -119,6 +119,7 @@ describe("config-sync & plugins.json lifecycle", () => {
       hiddenAccounts: ["codex/demo-1", "", 42 as unknown as string],
     }, 12345);
     expect(cfg).toEqual({
+      theme: "follow",
       style: "numbers",
       barColorMode: "status",
       opacity: 0.3,
@@ -163,6 +164,7 @@ describe("config-sync & plugins.json lifecycle", () => {
     });
 
     const custom = normalizeHelperConfig({
+      theme: "dark",
       style: "rings",
       barColorMode: "provider",
       percentMode: "used",
@@ -177,6 +179,10 @@ describe("config-sync & plugins.json lifecycle", () => {
       alertMode: "warn",
       accountsFollow: true,
     });
+    expect(custom.theme).toBe("dark");
+    expect(normalizeHelperConfig({ theme: "light" }).theme).toBe("light");
+    expect(normalizeHelperConfig({ theme: "auto" as never }).theme).toBe("follow");
+    expect(normalizeHelperConfig({}).theme).toBe("follow");
     expect(custom.style).toBe("rings");
     expect(normalizeHelperConfig({ style: "tabs" }).style).toBe("tabs");
     expect(normalizeHelperConfig({ style: "codex" as never }).style).toBe("tabs");
