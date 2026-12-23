@@ -236,6 +236,18 @@ npm pack --dry-run
 
 The helper also accepts `--config`, `--style`, `--port`, `--state-dir`, `--capture-out` (offscreen capture without stealing focus) and `--auto-exit`.
 
+## Release
+
+1. Update the version in `package.json` and `CHANGELOG.md`, run `bun run build:helper`, and commit the rebuilt `bin/` binary.
+2. Push a version tag matching `package.json`:
+
+```powershell
+git tag v0.2.1
+git push origin v0.2.1
+```
+
+`.github/workflows/release.yml` runs on a Windows runner to verify the version, test, rebuild the exe, publish to npm (Trusted Publishing; bind this repository and `release.yml` in the npm package settings) and create the GitHub Release.
+
 ## Project layout
 
 ```text

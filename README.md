@@ -240,6 +240,18 @@ npm pack --dry-run
 
 helper 还支持 `--config`、`--style`、`--port`、`--state-dir`、`--capture-out`（离屏截图，不抢焦点）与 `--auto-exit` 等调试参数。
 
+## 发布
+
+1. 更新 `package.json` 版本号与 `CHANGELOG.md`，运行 `bun run build:helper` 重建 `bin/` 并提交。
+2. 推送与 `package.json` 一致的版本 tag：
+
+```powershell
+git tag v0.2.1
+git push origin v0.2.1
+```
+
+`.github/workflows/release.yml` 会在 Windows runner 上校验版本、运行测试、重建 exe、发布 npm（npm Trusted Publishing，需在 npm 包设置中绑定本仓库与 `release.yml`）并创建 GitHub Release。
+
 ## 目录结构
 
 ```text
