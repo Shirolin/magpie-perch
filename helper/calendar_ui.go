@@ -174,7 +174,7 @@ func calendarPaceColor(cw CalendarWindow) s.Color {
 	}
 	switch cw.Pace.Zone {
 	case PaceDepleted:
-		return s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))
+		return tokenCrit.color()
 	case PaceSurplus, PaceWarning, PaceHot:
 		return paceAccentColor(cw.Pace.Zone)
 	case PaceOnTrack:
@@ -196,10 +196,10 @@ func calendarNumberColor(cw CalendarWindow, m RenderModel) s.Color {
 		return mutedInkColor()
 	}
 	if cw.Remaining <= 0 || cw.Pace.Zone == PaceDepleted {
-		return s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))
+		return tokenCrit.color()
 	}
 	if cw.Used >= float64(max(m.WarnThresholdPct, 1)) {
-		return s.LightDark(s.RGB(172, 102, 12), s.RGB(238, 186, 86))
+		return tokenWarn.color()
 	}
 	return primaryInkColor()
 }
@@ -243,6 +243,7 @@ func calendarTipPredictionColor(cw CalendarWindow) s.Color {
 
 func styleCalendarTip(tip ui.Element, minWidth float32) {
 	tip.Style(
+		s.Font(uiFontFamily),
 		s.Direction(s.Vertical),
 		s.MinWidth(s.Px(minWidth)),
 		s.MaxWidth(s.Px(300)),
@@ -264,7 +265,7 @@ func bindCalendarDayTooltip(el ui.Element, m RenderModel, day CalendarDay) {
 	ui.TooltipBase(el, text, func(tip ui.Element) {
 		styleCalendarTip(tip, 220)
 		ui.Text(calendarDayTitle(day.Date, m.Lang)).Style(
-			s.FontSize(12),
+			s.FontSize(fontSizeLG),
 			s.FontWeight(s.Semibold),
 			s.TextColor(primaryInkColor()),
 		)
@@ -279,7 +280,7 @@ func renderCalendarCycleTip(m RenderModel, day CalendarDay, cw CalendarWindow) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Text(calendarWindowTitle(cw, m.Lang)).Style(
 				s.Shrink(1),
-				s.FontSize(11.5),
+				s.FontSize(fontSizeLG),
 				s.FontWeight(s.Medium),
 				s.SingleLine(true),
 				s.TextColor(primaryInkColor()),
@@ -287,20 +288,20 @@ func renderCalendarCycleTip(m RenderModel, day CalendarDay, cw CalendarWindow) {
 			ui.Row().Style(s.Grow(1))
 			ui.Text(calendarPercentText(cw, m)).Style(
 				s.NoShrink(true),
-				s.FontSize(11.5),
+				s.FontSize(fontSizeLG),
 				s.FontWeight(s.Semibold),
 				s.FontFeatures("tnum"),
 				s.TextColor(calendarNumberColor(cw, m)),
 			)
 		})
 		ui.Text(calendarDayResetLine(cw, day, m)).Style(
-			s.FontSize(10.5),
+			s.FontSize(fontSizeSM),
 			s.FontFeatures("tnum"),
 			s.TextColor(secondaryInkColor()),
 		)
 		if p := calendarPredictionText(cw, m.Now, m.Lang); p != "" {
 			ui.Text(p).Style(
-				s.FontSize(10.5),
+				s.FontSize(fontSizeSM),
 				s.TextColor(calendarTipPredictionColor(cw)),
 			)
 		}
@@ -313,20 +314,16 @@ func bindCalendarCycleTooltip(el ui.Element, m RenderModel, cw CalendarWindow) {
 	ui.TooltipBase(el, title+"\n"+span, func(tip ui.Element) {
 		styleCalendarTip(tip, 0)
 		ui.Text(title).Style(
-			s.FontSize(11.5),
+			s.FontSize(fontSizeLG),
 			s.FontWeight(s.Medium),
 			s.TextColor(primaryInkColor()),
 		)
 		ui.Text(span).Style(
-			s.FontSize(10.5),
+			s.FontSize(fontSizeSM),
 			s.FontFeatures("tnum"),
 			s.TextColor(secondaryInkColor()),
 		)
 	})
-}
-
-func calendarGridLineColor() s.Color {
-	return s.LightDark(s.RGBA(15, 23, 42, 0.07), s.RGBA(255, 255, 255, 0.065))
 }
 
 // calendarLayout is the vertical size of the cycle lanes in one week. Fewer
@@ -357,40 +354,17 @@ func calendarLayoutFor(cal CalendarMonth) calendarLayout {
 	if height > calendarMaxLaneHeight {
 		height = calendarMaxLaneHeight
 	}
-	font := float32(9.5)
+	font := float32(fontSizeXS)
 	if height >= 15 {
-		font = 10
+		font = fontSizeSM
 	}
 	return calendarLayout{Lanes: lanes, Height: height, Gap: gap, Font: font}
 }
 
-// calendarProviderPalette gives the calendar its own provider colors so that
-// providers sharing a color elsewhere in Perch can be told apart here.
-func calendarProviderPalette(provider string) (light [3]uint8, dark [3]uint8) {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "opencode-go":
-		return [3]uint8{196, 112, 20}, [3]uint8{240, 164, 72}
-	case "agy-tui", "antigravity":
-		return [3]uint8{196, 62, 132}, [3]uint8{240, 112, 176}
-	case "trae-cn", "trae-global":
-		return [3]uint8{14, 140, 168}, [3]uint8{56, 198, 226}
-	case "workbuddy":
-		return [3]uint8{92, 140, 24}, [3]uint8{150, 204, 64}
-	case "workbuddy-ai":
-		return [3]uint8{176, 140, 12}, [3]uint8{232, 196, 60}
-	case "qoder", "qoder-cn", "qoder-team":
-		return [3]uint8{36, 120, 210}, [3]uint8{92, 164, 244}
-	}
-	return providerAccentPalette(provider)
-}
-
-func calendarProviderAccent(provider string) s.Color {
-	light, dark := calendarProviderPalette(provider)
-	return s.LightDark(s.RGB(light[0], light[1], light[2]), s.RGB(dark[0], dark[1], dark[2]))
-}
-
+// calendarProviderFill tints the provider accent used by the HUD so one
+// provider keeps the same colour on every surface.
 func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Color {
-	light, dark := calendarProviderPalette(provider)
+	light, dark := providerAccentPalette(provider)
 	return s.LightDark(
 		s.RGBA(light[0], light[1], light[2], alphaLight),
 		s.RGBA(dark[0], dark[1], dark[2], alphaDark),
@@ -401,7 +375,7 @@ func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Colo
 func renderCalendarView(modelSig *ui.Signal[RenderModel], calSig *ui.Signal[CalendarViewState], filterSig *ui.Signal[CalendarFilter], onClose, onRefresh func()) {
 	ctx := ui.Current()
 	applyPerchTooltipStyle()
-	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
+	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Font(uiFontFamily))
 	ui.Dynamic(func() {
 		m := modelSig.Get()
 		st := calSig.Get()
@@ -467,9 +441,9 @@ func renderCalendarContent(m RenderModel, st CalendarViewState, calSig *ui.Signa
 		if !m.Connected {
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(4)).Children(func() {
 				ui.Text(tr(m.Lang, "Magpie 未运行", "Magpie is not running")).Style(
-					s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
+					s.FontSize(fontSizeXL), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
 				ui.Text(tr(m.Lang, "启动 Magpie 后，这里会显示各订阅的当前周期", "Start Magpie to see each subscription's current cycles")).Style(
-					s.FontSize(10.5), s.TextColor(mutedInkColor()))
+					s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
 			})
 			return
 		}
@@ -494,12 +468,12 @@ func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[Cale
 	header.Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
 			ui.Text(tr(m.Lang, "周期日历", "Reset calendar")).Style(
-				s.FontSize(16),
+				s.FontSize(fontSize2XL),
 				s.FontWeight(s.Semibold),
 				s.TextColor(primaryInkColor()),
 			)
 			ui.Text(tr(m.Lang, "各订阅当前周期覆盖的日期和重置时间", "Current cycle dates and reset times for each subscription")).Style(
-				s.FontSize(10),
+				s.FontSize(fontSizeSM),
 				s.TextColor(mutedInkColor()),
 			)
 		})
@@ -516,7 +490,7 @@ func renderCalendarHeader(m RenderModel, month time.Time, calSig *ui.Signal[Cale
 				})
 				ui.Row().Style(s.Width(s.Px(124)), s.Justify(s.Center)).Children(func() {
 					ui.Text(calendarMonthTitle(month, m.Lang)).Style(
-						s.FontSize(13),
+						s.FontSize(fontSizeXL),
 						s.FontWeight(s.Semibold),
 						s.FontFeatures("tnum"),
 						s.TextAlign(s.Center),
@@ -643,7 +617,7 @@ func renderCalendarTextButton(label, tip string, active bool, m RenderModel, onC
 		}
 	}).Children(func() {
 		ui.Text(label).Style(
-			s.FontSize(11.5),
+			s.FontSize(fontSizeLG),
 			s.FontWeight(s.Medium),
 			s.SingleLine(true),
 			s.TextColor(col),
@@ -668,7 +642,7 @@ func renderCalendarWeekdayRow(lang string) {
 			}
 			ui.Row().Style(s.Grow(1), s.Basis(s.Px(0)), s.Justify(s.Center)).Children(func() {
 				ui.Text(l).Style(
-					s.FontSize(10.5),
+					s.FontSize(fontSizeSM),
 					s.FontWeight(s.Medium),
 					s.TextColor(col),
 				)
@@ -682,7 +656,7 @@ func renderCalendarGrid(m RenderModel, cal CalendarMonth, st CalendarViewState, 
 		s.Width(s.Fill),
 		s.Radius(10),
 		s.BorderWidth(1),
-		s.BorderColor(calendarGridLineColor()),
+		s.BorderColor(tokenLine.color()),
 		s.Overflow(s.Clip),
 		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.35), s.RGBA(255, 255, 255, 0.018))),
 	).Children(func() {
@@ -778,7 +752,7 @@ func renderCalendarDayCell(m RenderModel, day CalendarDay, selected bool, lastCo
 	if selected {
 		el.Style(s.Hover(s.Background(accentTintColor(m.Accent))))
 	}
-	line := calendarGridLineColor()
+	line := tokenLine.color()
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		if !lastCol {
 			p.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, line)
@@ -828,7 +802,7 @@ func renderCalendarDayCell(m RenderModel, day CalendarDay, selected bool, lastCo
 					s.Background(accentColor(m.Accent)),
 				).Children(func() {
 					ui.Text(fmt.Sprintf("%d", day.Date.Day())).Style(
-						s.FontSize(10),
+						s.FontSize(fontSizeSM),
 						s.FontWeight(s.Semibold),
 						s.FontFeatures("tnum"),
 						s.TextColor(s.RGB(255, 255, 255)),
@@ -836,7 +810,7 @@ func renderCalendarDayCell(m RenderModel, day CalendarDay, selected bool, lastCo
 				})
 			} else {
 				ui.Text(fmt.Sprintf("%d", day.Date.Day())).Style(
-					s.FontSize(10.5),
+					s.FontSize(fontSizeSM),
 					s.FontWeight(s.Medium),
 					s.FontFeatures("tnum"),
 					s.Padding(0, 0, 0, 3),
@@ -849,7 +823,7 @@ func renderCalendarDayCell(m RenderModel, day CalendarDay, selected bool, lastCo
 			ui.Row().Style(s.Grow(1))
 			if hidden > 0 {
 				ui.Text(fmt.Sprintf("+%d", hidden)).Style(
-					s.FontSize(9.5),
+					s.FontSize(fontSizeSM),
 					s.FontWeight(s.Medium),
 					s.FontFeatures("tnum"),
 					s.TextColor(secondaryInkColor()),
@@ -1006,7 +980,7 @@ func renderCalendarSegment(m RenderModel, seg calendarSegment, layout calendarLa
 
 	fillFuture := calendarProviderFill(cw.Provider, 0.26, 0.32)
 	fillPast := calendarProviderFill(cw.Provider, 0.11, 0.13)
-	accent := calendarProviderAccent(cw.Provider)
+	accent := providerAccentColor(cw.Provider)
 	if cw.Stale {
 		fillFuture = calendarProviderFill(cw.Provider, 0.13, 0.16)
 		fillPast = calendarProviderFill(cw.Provider, 0.06, 0.07)
@@ -1233,11 +1207,11 @@ func calendarCompactAccount(name string) string {
 }
 
 func calendarLegendText(text string) {
-	ui.Text(text).Style(s.FontSize(10.5), s.SingleLine(true), s.TextColor(secondaryInkColor()))
+	ui.Text(text).Style(s.FontSize(fontSizeSM), s.SingleLine(true), s.TextColor(secondaryInkColor()))
 }
 
 func renderCalendarLegend(m RenderModel) {
-	staleCol := calendarProviderAccent("agy-tui")
+	staleCol := providerAccentColor("agy-tui")
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.Padding(1, 2, 0, 2)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 			ui.Box().Style(s.Width(s.Px(12)), s.Height(s.Px(8)), s.Radius(2), s.Background(calendarProviderFill("codex", 0.10, 0.12)))
@@ -1262,7 +1236,7 @@ func renderCalendarLegend(m RenderModel) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(paceAccentColor(PaceWarning)))
 			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(paceAccentColor(PaceHot)))
-			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(s.LightDark(s.RGB(204, 54, 58), s.RGB(242, 108, 108))))
+			ui.Box().Style(s.Width(s.Px(6)), s.Height(s.Px(6)), s.Radius(3), s.Background(tokenCrit.color()))
 			calendarLegendText(tr(m.Lang, "偏快、将耗尽、已耗尽", "Tight, running out, depleted"))
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
@@ -1271,7 +1245,7 @@ func renderCalendarLegend(m RenderModel) {
 		})
 		ui.Row().Style(s.Grow(1))
 		ui.Text(tr(m.Lang, "方向键选择日期", "Arrow keys select a day")).Style(
-			s.FontSize(10.5), s.SingleLine(true), s.TextColor(mutedInkColor()))
+			s.FontSize(fontSizeSM), s.SingleLine(true), s.TextColor(mutedInkColor()))
 	})
 }
 
@@ -1288,7 +1262,7 @@ func calendarSortedWindows(list []CalendarWindow) []CalendarWindow {
 
 func renderCalendarFilterButton(label string, active bool, onClick func()) ui.Element {
 	bg := s.LightDark(s.RGBA(15, 23, 42, 0.05), s.RGBA(255, 255, 255, 0.06))
-	border := calendarGridLineColor()
+	border := tokenLine.color()
 	col := secondaryInkColor()
 	if active {
 		bg = s.LightDark(s.RGBA(15, 23, 42, 0.10), s.RGBA(255, 255, 255, 0.12))
@@ -1307,7 +1281,7 @@ func renderCalendarFilterButton(label string, active bool, onClick func()) ui.El
 		s.Hover(s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(255, 255, 255, 0.12)))),
 	).OnClick(onClick).Children(func() {
 		ui.Text(label).Style(
-			s.FontSize(10.5),
+			s.FontSize(fontSizeSM),
 			s.FontWeight(s.Medium),
 			s.SingleLine(true),
 			s.TextColor(col),
@@ -1337,11 +1311,11 @@ func renderCalendarProviderOption(label, provider string, checked bool, onClick 
 			s.BorderColor(s.LightDark(s.RGBA(15, 23, 42, 0.30), s.RGBA(255, 255, 255, 0.32))),
 		)
 		if checked {
-			box.Style(s.Background(calendarProviderAccent(providerOrDefault(provider))), s.BorderColor(s.Transparent))
+			box.Style(s.Background(providerAccentColor(providerOrDefault(provider))), s.BorderColor(s.Transparent))
 		}
 		box.Children(func() {
 			if checked {
-				ui.Text("✓").Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(s.RGB(255, 255, 255)))
+				ui.Text("✓").Style(s.FontSize(fontSizeSM), s.FontWeight(s.Bold), s.TextColor(s.RGB(255, 255, 255)))
 			}
 		})
 		if provider != "" {
@@ -1350,11 +1324,11 @@ func renderCalendarProviderOption(label, provider string, checked bool, onClick 
 				s.Height(s.Px(8)),
 				s.Radius(4),
 				s.NoShrink(true),
-				s.Background(calendarProviderAccent(provider)),
+				s.Background(providerAccentColor(provider)),
 			)
 		}
 		ui.Text(label).Style(
-			s.FontSize(11),
+			s.FontSize(fontSizeMD),
 			s.SingleLine(true),
 			s.TextColor(primaryInkColor()),
 		)
@@ -1417,7 +1391,7 @@ func renderCalendarFilters(m RenderModel, all CalendarMonth, filter CalendarFilt
 				s.Padding(5),
 				s.Gap(1),
 				s.Background(s.LightDark(s.RGB(250, 251, 253), s.RGB(32, 36, 44))),
-				s.BorderColor(calendarGridLineColor()),
+				s.BorderColor(tokenLine.color()),
 			)
 			ui.Dynamic(func() {
 				current := filterSig.Get()
@@ -1453,13 +1427,13 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 		s.Radius(10),
 		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.45), s.RGBA(255, 255, 255, 0.03))),
 		s.BorderWidth(1),
-		s.BorderColor(calendarGridLineColor()),
+		s.BorderColor(tokenLine.color()),
 	).Children(func() {
 		if !cal.HasData {
 			ui.Text(tr(m.Lang, "本月没有当前周期", "No current cycles in this month")).Style(
-				s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
+				s.FontSize(fontSizeLG), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
 			ui.Text(tr(m.Lang, "日历只显示正在进行、且带重置时间的额度周期。切换到其他月份可以查看跨月的周期。", "The calendar only shows cycles in progress that have a reset time. Switch months to see cycles that cross into another month.")).Style(
-				s.FontSize(10), s.TextColor(mutedInkColor()))
+				s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
 			return
 		}
 		title := tr(m.Lang, "选择日期", "Select a day")
@@ -1470,7 +1444,7 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 			}
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 0, 4, 0)).Children(func() {
-			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(primaryInkColor()))
+			ui.Text(title).Style(s.FontSize(fontSizeXL), s.FontWeight(s.Semibold), s.TextColor(primaryInkColor()))
 			summary := tr(m.Lang, "按重置时间排序", "Sorted by reset time")
 			if ok && len(day.Active) > 0 {
 				summary = tr(m.Lang, fmt.Sprintf("%d 个周期", len(day.Active)), fmt.Sprintf("%d cycles", len(day.Active)))
@@ -1482,14 +1456,14 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 				summary = ""
 			}
 			if summary != "" {
-				ui.Text(summary).Style(s.FontSize(10), s.TextColor(mutedInkColor()))
+				ui.Text(summary).Style(s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
 			}
 		})
 		renderCalendarFilters(m, all, filter, filterSig)
 		if !ok || len(day.Active) == 0 {
 			if filter.Providers != "" && len(unfilteredDay.Active) > 0 {
 				ui.Text(tr(m.Lang, "当前筛选下这一天没有周期", "No cycles on this day with the current filter")).Style(
-					s.FontSize(10.5), s.TextColor(secondaryInkColor()))
+					s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
 				ui.Row().Style(s.Padding(4, 0, 0, 0)).Children(func() {
 					renderCalendarFilterButton(tr(m.Lang, "恢复默认筛选", "Reset filters"), false, func() {
 						filterSig.Set(CalendarFilter{})
@@ -1498,12 +1472,12 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 				return
 			}
 			msg := tr(m.Lang, "这一天不在任何当前周期内", "No current cycle covers this day")
-			ui.Text(msg).Style(s.FontSize(10.5), s.TextColor(secondaryInkColor()))
+			ui.Text(msg).Style(s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
 			if next, found := calendarNextReset(cal.Windows, day.Date, ok); found {
 				ui.Text(tr(m.Lang,
 					fmt.Sprintf("之后最近的重置：%s，%s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
 					fmt.Sprintf("Next reset after this day: %s, %s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
-				)).Style(s.FontSize(10), s.TextColor(mutedInkColor()))
+				)).Style(s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
 			}
 			return
 		}
@@ -1551,7 +1525,7 @@ func calendarCycleSpanText(cw CalendarWindow, m RenderModel) string {
 func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, divider bool) {
 	row := ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 8, 2), s.Gap(4))
 	if divider {
-		line := calendarGridLineColor()
+		line := tokenLine.color()
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Line(r.X, r.Y, r.X+r.W, r.Y, 1, line)
 		})
@@ -1563,7 +1537,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 			providerIconElement(m, AccountQuota{Provider: cw.Provider}, 15, 6)
 			ui.Text(cw.AccountName).Style(
 				s.Shrink(1),
-				s.FontSize(11.5),
+				s.FontSize(fontSizeLG),
 				s.FontWeight(s.Medium),
 				s.SingleLine(true),
 				s.TextColor(primaryInkColor()),
@@ -1575,7 +1549,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 				s.Background(calendarProviderFill(cw.Provider, 0.12, 0.16)),
 			).Children(func() {
 				ui.Text(ShortWindowLabel(cw.WindowName, m.Lang)).Style(
-					s.FontSize(9.5),
+					s.FontSize(fontSizeSM),
 					s.SingleLine(true),
 					s.TextColor(secondaryInkColor()),
 				)
@@ -1583,7 +1557,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 			ui.Row().Style(s.Grow(1))
 			if label := calendarPaceLabel(cw, m.Lang); label != "" {
 				ui.Text(label).Style(
-					s.FontSize(10),
+					s.FontSize(fontSizeSM),
 					s.FontWeight(s.Medium),
 					s.SingleLine(true),
 					s.NoShrink(true),
@@ -1605,7 +1579,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 				s.Width(s.Px(62)),
 				s.NoShrink(true),
 				s.TextAlign(s.End),
-				s.FontSize(11),
+				s.FontSize(fontSizeMD),
 				s.FontWeight(s.Semibold),
 				s.FontFeatures("tnum"),
 				s.TextColor(calendarNumberColor(cw, m)),
@@ -1615,11 +1589,11 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(0, 0, 0, 21)).Children(func() {
 			iconCol := secondaryInkColor()
 			if resetsToday {
-				iconCol = calendarProviderAccent(cw.Provider)
+				iconCol = providerAccentColor(cw.Provider)
 			}
 			renderResetIcon(11, iconCol)
 			ui.Text(calendarResetText(cw.ResetsAt, m.Now, m.Lang)).Style(
-				s.FontSize(10.5),
+				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
 				s.NoShrink(true),
@@ -1627,7 +1601,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 			)
 			countdown := FormatResetCountdownText(cw.ResetsAt.Format(time.RFC3339), m.Now, m.Lang)
 			ui.Text(tr(m.Lang, countdown+" 后", "in "+countdown)).Style(
-				s.FontSize(10),
+				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
 				s.NoShrink(true),
@@ -1642,13 +1616,13 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 				if cw.Stale {
 					col = mutedInkColor()
 				}
-				ui.Text(p).Style(s.FontSize(10), s.SingleLine(true), s.Shrink(1), s.TextColor(col))
+				ui.Text(p).Style(s.FontSize(fontSizeSM), s.SingleLine(true), s.Shrink(1), s.TextColor(col))
 			}
 		})
 
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, 21)).Children(func() {
 			ui.Text(calendarCycleSpanText(cw, m)).Style(
-				s.FontSize(9.5),
+				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
 				s.TextColor(mutedInkColor()),

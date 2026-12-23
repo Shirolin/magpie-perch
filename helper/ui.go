@@ -321,24 +321,6 @@ func accentBorderColor(hex string) s.Color {
 	return s.LightDark(s.RGBA(r, g, b, 0.14), s.RGBA(r, g, b, 0.18))
 }
 
-// quotaBarColor preserves compatibility for legacy callers; uses calm desaturated tones.
-func quotaBarColor(used float64, warnPct int, credits bool) s.Color {
-	if warnPct <= 0 {
-		warnPct = 80
-	}
-	if credits && used >= 100 {
-		return s.LightDark(s.RGB(36, 128, 184), s.RGB(98, 180, 228))
-	}
-	switch {
-	case used >= 100:
-		return s.LightDark(s.RGB(204, 58, 62), s.RGB(232, 104, 104))
-	case used >= float64(warnPct):
-		return s.LightDark(s.RGB(178, 110, 20), s.RGB(230, 178, 82))
-	default:
-		return s.LightDark(s.RGB(28, 140, 104), s.RGB(74, 196, 154))
-	}
-}
-
 // glassVeilColor maps user opacity slider (0.30..1.00) to the background veil alpha
 // painted over Windows 11 Acrylic while keeping window-level Opacity = 1.0.
 func glassVeilColor(styleMode string, opacity float64) s.Color {
@@ -364,7 +346,6 @@ func glassVeilColor(styleMode string, opacity float64) s.Color {
 type uiCallbacks struct {
 	OnRefresh           func()
 	OnSetStyle          func(string)
-	OnToggleStyle       func()
 	OnSetBarColorMode   func(string)
 	OnSetOpacity        func(float64)
 	OnTogglePercentMode func()
@@ -437,6 +418,7 @@ func buildAccountCardMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks, a Accoun
 // applyPerchTooltipStyle paints hover tips with the window's own surface and ink.
 func applyPerchTooltipStyle() {
 	ui.Current().SetTooltipStyle(s.Of(
+		s.Font(uiFontFamily),
 		s.MaxWidth(320),
 		s.Padding(6, 10),
 		s.Radius(8),
@@ -451,7 +433,7 @@ func applyPerchTooltipStyle() {
 func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 	ctx := ui.Current()
 	applyPerchTooltipStyle()
-	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill))
+	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Font(uiFontFamily))
 
 	container := ui.Column().Style(
 		s.Width(s.Fill),
@@ -606,7 +588,7 @@ func renderGhostHeaderControl(label string, active bool, accentHex string, toolt
 		}
 	}).Children(func() {
 		ui.Text(label).Style(
-			s.FontSize(9),
+			s.FontSize(fontSizeXS),
 			s.FontWeight(s.Medium),
 			s.FontFeatures("tnum"),
 			s.SingleLine(true),
@@ -620,7 +602,7 @@ func renderGhostHeaderControl(label string, active bool, accentHex string, toolt
 
 func renderHeaderDotSep() {
 	ui.Text("·").Style(
-		s.FontSize(9),
+		s.FontSize(fontSizeXS),
 		s.TextColor(s.LightDark(s.RGBA(24, 28, 38, 0.24), s.RGBA(200, 212, 232, 0.26))),
 	)
 }
@@ -636,9 +618,9 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			dotColor := accentColor(m.Accent)
 			if !m.Connected {
-				dotColor = s.LightDark(s.RGB(204, 58, 62), s.RGB(238, 108, 108))
+				dotColor = tokenCrit.color()
 			} else if m.Refreshing {
-				dotColor = s.LightDark(s.RGB(182, 112, 18), s.RGB(236, 184, 84))
+				dotColor = tokenWarn.color()
 			}
 			ui.Box().Style(
 				s.Width(s.Px(5.5)),
@@ -651,13 +633,13 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 				title = tr(m.Lang, "栖木 · Perch", "Perch · Quota")
 			}
 			ui.Text(title).Style(
-				s.FontSize(11),
+				s.FontSize(fontSizeMD),
 				s.FontWeight(s.Semibold),
 				s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.84), s.RGBA(236, 240, 248, 0.86))),
 			)
 			if m.Locked {
 				ui.Text(tr(m.Lang, "锁", "Lock")).Style(
-					s.FontSize(8.5),
+					s.FontSize(fontSize2XS),
 					s.Padding(0.5, 3.5),
 					s.Radius(3),
 					s.Background(s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.08))),
@@ -726,8 +708,8 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 }
 
 func renderOfflineCard(m RenderModel) {
-	errInk := s.LightDark(s.RGB(190, 44, 50), s.RGB(242, 118, 118))
-	errBg := s.LightDark(s.RGBA(204, 58, 62, 0.10), s.RGBA(242, 108, 108, 0.14))
+	errInk := tokenCrit.color()
+	errBg := tokenCrit.tint(0.10, 0.14)
 	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 11, 10, 11)).Children(func() {
 		ui.Column().Style(
 			s.Width(s.Fill),
@@ -756,7 +738,7 @@ func renderOfflineCard(m RenderModel) {
 					)
 				})
 				ui.Text(tr(m.Lang, "Magpie 未运行", "Magpie is not running")).Style(
-					s.FontSize(11.5),
+					s.FontSize(fontSizeLG),
 					s.FontWeight(s.Semibold),
 					s.TextColor(primaryInkColor()),
 				)
@@ -764,7 +746,7 @@ func renderOfflineCard(m RenderModel) {
 			ui.Text(tr(m.Lang,
 				fmt.Sprintf("127.0.0.1:%d · 正在自动重连…", m.GatewayPort),
 				fmt.Sprintf("127.0.0.1:%d · reconnecting…", m.GatewayPort))).Style(
-				s.FontSize(9.5),
+				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.TextColor(secondaryInkColor()),
 			)
@@ -782,7 +764,7 @@ func renderEmptyCard(m RenderModel) {
 			s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(255, 255, 255, 0.04))),
 		).Children(func() {
 			ui.Text(tr(m.Lang, "暂无可展示的额度账号", "No quota accounts to show")).Style(
-				s.FontSize(11),
+				s.FontSize(fontSizeMD),
 				s.TextColor(secondaryInkColor()),
 			)
 		})
@@ -817,7 +799,7 @@ func renderResetsBadge(a AccountQuota, now time.Time, lang string) {
 	).Tooltip(tip).Children(func() {
 		renderResetIcon(11, fg)
 		ui.Text(fmt.Sprintf("%d", a.Resets.Total())).Style(
-			s.FontSize(8.5),
+			s.FontSize(fontSize2XS),
 			s.FontWeight(s.Semibold),
 			s.FontFeatures("tnum"),
 			s.SingleLine(true),
@@ -893,7 +875,7 @@ func renderWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel, stale b
 		}
 		ui.Text(text).Style(
 			s.TextAlign(s.End),
-			s.FontSize(9.2),
+			s.FontSize(fontSizeXS),
 			s.FontFeatures("tnum"),
 			s.SingleLine(true),
 			s.TextColor(col),
@@ -986,21 +968,21 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 						ui.Row().Style(s.Align(s.Center), s.Gap(5.5), s.Grow(1)).Children(func() {
 							providerIconElement(m, a, 15, 6)
 							ui.Text(displayName).Style(
-								s.FontSize(11.5),
+								s.FontSize(fontSizeLG),
 								s.FontWeight(s.Semibold),
 								s.SingleLine(true),
 								s.TextColor(primaryInkColor()),
 							)
 							if sub := AccountSubtitle(a, m.Accounts); sub != "" {
 								ui.Text(sub).Style(
-									s.FontSize(9),
+									s.FontSize(fontSizeXS),
 									s.SingleLine(true),
 									s.TextColor(mutedInkColor()),
 								)
 							}
 							if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, displayName) {
 								ui.Text(plan).Style(
-									s.FontSize(8.2),
+									s.FontSize(fontSize2XS),
 									s.SingleLine(true),
 									s.NoShrink(true),
 									s.Padding(0.5, 4.5),
@@ -1020,7 +1002,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 								balCol = mutedInkColor()
 							}
 							ui.Text(a.Balance).Style(
-								s.FontSize(11.5),
+								s.FontSize(fontSizeLG),
 								s.FontWeight(s.Semibold),
 								s.FontFeatures("tnum"),
 								s.NoShrink(true),
@@ -1034,7 +1016,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 								age = tr(m.Lang, "旧·", "Stale·") + age
 							}
 							ui.Text(age).Style(
-								s.FontSize(8.5),
+								s.FontSize(fontSize2XS),
 								s.FontFeatures("tnum"),
 								s.NoShrink(true),
 								s.Padding(0.5, 4),
@@ -1044,7 +1026,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							)
 						} else if len(wins) == 0 && strings.TrimSpace(a.Error) == "" {
 							ui.Text(tr(m.Lang, "暂无用量窗口", "No usage windows")).Style(
-								s.FontSize(9.5),
+								s.FontSize(fontSizeSM),
 								s.SingleLine(true),
 								s.NoShrink(true),
 								s.TextColor(mutedInkColor()),
@@ -1060,11 +1042,11 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 				if strings.TrimSpace(a.Error) != "" {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(0, 0, 0, 6)).Children(func() {
 						ui.Text(tr(m.Lang, "无法读取额度", "Could not read quota")).Style(
-							s.FontSize(10),
+							s.FontSize(fontSizeSM),
 							s.TextColor(mutedInkColor()),
 						)
 						ui.Text(tr(m.Lang, "未知", "Unknown")).Style(
-							s.FontSize(8.5),
+							s.FontSize(fontSize2XS),
 							s.FontWeight(s.Semibold),
 							s.Padding(1, 5.5),
 							s.Radius(4),
@@ -1083,7 +1065,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 						if len(a.BalanceSplit) > 0 && strings.TrimSpace(a.BalanceSplit[0].Label) != "" {
 							ui.Box().Style(s.Padding(0, 0, 0, 6)).Children(func() {
 								ui.Text(a.BalanceSplit[0].Label).Style(
-									s.FontSize(9.2),
+									s.FontSize(fontSizeXS),
 									s.SingleLine(true),
 									s.TextColor(mutedInkColor()),
 								)
@@ -1103,7 +1085,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 						ui.Text(ShortWindowLabel(winItem.Name, m.Lang)).Style(
 							s.Width(s.Px(50)),
 							s.NoShrink(true),
-							s.FontSize(9.8),
+							s.FontSize(fontSizeSM),
 							s.SingleLine(true),
 							s.TextColor(secondaryInkColor()),
 						)
@@ -1112,13 +1094,13 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 						case winItem.IsNotReadSinceReset():
 							ui.Text(tr(m.Lang, "已重置 · 待重读", "Reset · unread")).Style(
 								s.Grow(1),
-								s.FontSize(9.5),
+								s.FontSize(fontSizeSM),
 								s.TextColor(mutedInkColor()),
 							)
 						case winItem.Unlimited:
 							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(
 								s.Grow(1),
-								s.FontSize(9.8),
+								s.FontSize(fontSizeSM),
 								s.TextColor(secondaryInkColor()),
 							)
 						case winItem.Text:
@@ -1128,7 +1110,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							}
 							ui.Text(txt).Style(
 								s.Grow(1),
-								s.FontSize(9.8),
+								s.FontSize(fontSizeSM),
 								s.SingleLine(true),
 								s.TextColor(primaryInkColor()),
 							)
@@ -1139,7 +1121,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							}
 							ui.Text(strings.TrimSpace(txt)).Style(
 								s.Grow(1),
-								s.FontSize(9.8),
+								s.FontSize(fontSizeSM),
 								s.FontFeatures("tnum"),
 								s.TextColor(primaryInkColor()),
 							)
@@ -1165,7 +1147,7 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 								s.Width(s.Px(33)),
 								s.NoShrink(true),
 								s.TextAlign(s.End),
-								s.FontSize(10.5),
+								s.FontSize(fontSizeMD),
 								s.FontWeight(s.Semibold),
 								s.FontFeatures("tnum"),
 								s.TextColor(numCol),
@@ -1225,10 +1207,10 @@ func renderMergedResetLine(wins []QuotaWindow, m RenderModel) {
 		}
 		for i, seg := range segs {
 			if i > 0 {
-				ui.Text("·").Style(s.FontSize(8.8), s.TextColor(muted))
+				ui.Text("·").Style(s.FontSize(fontSizeXS), s.TextColor(muted))
 			}
 			ui.Text(seg.prefix+seg.val).Style(
-				s.FontSize(8.8),
+				s.FontSize(fontSizeXS),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
 				s.TextColor(muted),
@@ -1267,14 +1249,14 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 							ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 								providerIconElement(m, a, 15, 6)
 								ui.Text(displayName).Style(
-									s.FontSize(11.5),
+									s.FontSize(fontSizeLG),
 									s.FontWeight(s.Semibold),
 									s.SingleLine(true),
 									s.TextColor(primaryInkColor()),
 								)
 								if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, displayName) {
 									ui.Text(plan).Style(
-										s.FontSize(8.2),
+										s.FontSize(fontSize2XS),
 										s.SingleLine(true),
 										s.NoShrink(true),
 										s.Padding(0.5, 4.5),
@@ -1290,7 +1272,7 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 						ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 0, 0, 6)).Children(func() {
 							if sub := AccountSubtitle(a, m.Accounts); sub != "" {
 								ui.Text(sub).Style(
-									s.FontSize(8.8),
+									s.FontSize(fontSizeXS),
 									s.SingleLine(true),
 									s.TextColor(mutedInkColor()),
 								)
@@ -1299,13 +1281,13 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 							switch {
 							case strings.TrimSpace(a.Error) != "":
 								ui.Text(tr(m.Lang, "无法读取额度 · 未知", "Could not read · Unknown")).Style(
-									s.FontSize(9.2),
+									s.FontSize(fontSizeXS),
 									s.TextColor(mutedInkColor()),
 								)
 							case len(wins) == 0 && a.Kind == "balance":
 								if len(a.BalanceSplit) > 0 && strings.TrimSpace(a.BalanceSplit[0].Label) != "" {
 									ui.Text(a.BalanceSplit[0].Label).Style(
-										s.FontSize(9.2),
+										s.FontSize(fontSizeXS),
 										s.SingleLine(true),
 										s.TextColor(mutedInkColor()),
 									)
@@ -1316,7 +1298,7 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 								}
 								if stale {
 									ui.Text(tr(m.Lang, "旧数据 · ", "Stale · ")+FormatAgeShort(staleStr, m.Now, m.Lang)).Style(
-										s.FontSize(8.8),
+										s.FontSize(fontSizeXS),
 										s.SingleLine(true),
 										s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 									)
@@ -1327,7 +1309,7 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 												renderHourglassIcon(11, paceAccentColor(urgentPace.Zone))
 											}
 											ui.Text(summary).Style(
-												s.FontSize(8.8),
+												s.FontSize(fontSizeXS),
 												s.FontWeight(s.Medium),
 												s.SingleLine(true),
 												s.TextColor(paceAccentColor(urgentPace.Zone)),
@@ -1355,7 +1337,7 @@ func renderRingsCards(m RenderModel, cb uiCallbacks) {
 									balCol = mutedInkColor()
 								}
 								ui.Text(a.Balance).Style(
-									s.FontSize(12.5),
+									s.FontSize(fontSizeXL),
 									s.FontWeight(s.Semibold),
 									s.FontFeatures("tnum"),
 									s.NoShrink(true),
@@ -1448,7 +1430,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 						ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Grow(1)).Children(func() {
 							providerIconElement(m, a, 14, 5)
 							ui.Text(displayName).Style(
-								s.FontSize(11),
+								s.FontSize(fontSizeMD),
 								s.FontWeight(s.Medium),
 								s.SingleLine(true),
 								s.TextColor(primaryInkColor()),
@@ -1462,7 +1444,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 					ui.Row().Style(s.Align(s.Center), s.Gap(7), s.NoShrink(true)).Children(func() {
 						if strings.TrimSpace(a.Error) != "" {
 							ui.Text(tr(m.Lang, "未知", "Unknown")).Style(
-								s.FontSize(10),
+								s.FontSize(fontSizeSM),
 								s.FontWeight(s.Medium),
 								s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 							)
@@ -1470,7 +1452,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 						}
 						if stale {
 							ui.Text(tr(m.Lang, "旧", "Stale")).Style(
-								s.FontSize(8),
+								s.FontSize(fontSize2XS),
 								s.FontWeight(s.Medium),
 								s.Padding(0, 3.5),
 								s.Radius(3),
@@ -1484,7 +1466,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 								balCol = mutedInkColor()
 							}
 							ui.Text(a.Balance).Style(
-								s.FontSize(11),
+								s.FontSize(fontSizeMD),
 								s.FontWeight(s.Semibold),
 								s.FontFeatures("tnum"),
 								s.TextColor(balCol),
@@ -1493,7 +1475,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 						}
 						wins := PrimaryWindows(a, 3)
 						if len(wins) == 0 {
-							ui.Text("—").Style(s.FontSize(11), s.TextColor(mutedInkColor()))
+							ui.Text("—").Style(s.FontSize(fontSizeMD), s.TextColor(mutedInkColor()))
 							return
 						}
 						for _, w := range wins {
@@ -1504,20 +1486,20 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 								ui.Text("?").Style(
 									s.Width(s.Px(34)),
 									s.TextAlign(s.Center),
-									s.FontSize(10.5),
+									s.FontSize(fontSizeSM),
 									s.FontWeight(s.Semibold),
 									s.TextColor(mutedInkColor()),
 								)
 							case winItem.Unlimited:
 								ui.Text("∞").Style(
-									s.FontSize(11.5),
+									s.FontSize(fontSizeLG),
 									s.FontWeight(s.Bold),
 									s.TextColor(secondaryInkColor()),
 								)
 							case winItem.Text:
 								if strings.TrimSpace(winItem.Display) != "" {
 									ui.Text(winItem.Display).Style(
-										s.FontSize(9.5),
+										s.FontSize(fontSizeSM),
 										s.TextColor(secondaryInkColor()),
 									)
 								}
@@ -1536,7 +1518,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(2)).Children(func() {
 										ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 											ui.Text(MicroWindowLabel(winItem.Name, m.Lang)).Style(
-												s.FontSize(7.5),
+												s.FontSize(fontSize2XS),
 												s.SingleLine(true),
 												s.TextColor(mutedInkColor()),
 											)
@@ -1551,7 +1533,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 											}
 										})
 										ui.Text(txt).Style(
-											s.FontSize(10),
+											s.FontSize(fontSizeSM),
 											s.FontWeight(s.Semibold),
 											s.FontFeatures("tnum"),
 											s.SingleLine(true),
@@ -1593,7 +1575,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 		).Children(func() {
 			if full := a.DisplayTitle(); full != a.CompactDisplayTitle() {
 				ui.Text(full).Style(
-					s.FontSize(9),
+					s.FontSize(fontSizeXS),
 					s.FontWeight(s.Medium),
 					s.SingleLine(true),
 					s.TextColor(secCol),
@@ -1602,7 +1584,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 
 			if errReason := a.ShortErrorReason(m.Lang); errReason != "" {
 				ui.Text(errReason).Style(
-					s.FontSize(8.8),
+					s.FontSize(fontSizeXS),
 					s.SingleLine(true),
 					s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 				)
@@ -1623,7 +1605,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
 						ui.Text(strings.Join(leftParts, " · ")).Style(
-							s.FontSize(8.8),
+							s.FontSize(fontSizeXS),
 							s.FontFeatures("tnum"),
 							s.SingleLine(true),
 							s.TextColor(secCol),
@@ -1634,7 +1616,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 								vCol = paceAccentColor(urgentPace.Zone)
 							}
 							ui.Text(verdict).Style(
-								s.FontSize(8.8),
+								s.FontSize(fontSizeXS),
 								s.FontWeight(s.Medium),
 								s.FontFeatures("tnum"),
 								s.SingleLine(true),
@@ -1651,13 +1633,13 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 			if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 					ui.Text(ShortWindowLabel(mw.Name, m.Lang)+tr(m.Lang, " · 日均预算", " · Daily target")).Style(
-						s.FontSize(8.8),
+						s.FontSize(fontSizeXS),
 						s.TextColor(secCol),
 					)
 					ui.Text(tr(m.Lang,
 						fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
 						fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
-						s.FontSize(8.8),
+						s.FontSize(fontSizeXS),
 						s.FontFeatures("tnum"),
 						s.TextColor(valCol),
 					)
@@ -1667,9 +1649,9 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 			// 3. Routed usage / estimated cost from holds or spend
 			if costLine := FormatAccountCostSummary(a, m.Lang); costLine != "" {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-					ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(8.8), s.TextColor(secCol))
+					ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(fontSizeXS), s.TextColor(secCol))
 					ui.Text(costLine).Style(
-						s.FontSize(8.8),
+						s.FontSize(fontSizeXS),
 						s.FontFeatures("tnum"),
 						s.SingleLine(true),
 						s.TextColor(valCol),
@@ -1685,15 +1667,15 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 						item := sw
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6)).Children(func() {
 							ui.Text(ShortWindowLabel(item.Name, m.Lang)).Style(
-								s.FontSize(8.8),
+								s.FontSize(fontSizeXS),
 								s.SingleLine(true),
 								s.TextColor(secCol),
 							)
 							switch {
 							case item.Text && strings.TrimSpace(item.Display) != "":
-								ui.Text(item.Display).Style(s.FontSize(8.8), s.FontWeight(s.Medium), s.TextColor(valCol))
+								ui.Text(item.Display).Style(s.FontSize(fontSizeXS), s.FontWeight(s.Medium), s.TextColor(valCol))
 							case item.Unlimited:
-								ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(8.8), s.TextColor(secCol))
+								ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(fontSizeXS), s.TextColor(secCol))
 							default:
 								numCol := quotaNumberColor(item, m.WarnThresholdPct, stale)
 								pct := item.ClampedRemaining()
@@ -1708,7 +1690,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 									right += " · " + rs
 								}
 								ui.Text(right).Style(
-									s.FontSize(8.8),
+									s.FontSize(fontSizeXS),
 									s.FontFeatures("tnum"),
 									s.SingleLine(true),
 									s.TextColor(numCol),
@@ -1739,7 +1721,7 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 			}
 			if len(metaParts) > 0 {
 				ui.Text(strings.Join(metaParts, " · ")).Style(
-					s.FontSize(8.4),
+					s.FontSize(fontSizeXS),
 					s.FontFeatures("tnum"),
 					s.SingleLine(true),
 					s.TextColor(mutedInkColor()),
@@ -1835,7 +1817,7 @@ func renderTabsStrip(m RenderModel, cb uiCallbacks, selected string) {
 					}).Children(func() {
 						providerIconElement(m, a, 13, 5)
 						ui.Text(a.CompactDisplayTitle()).Style(
-							s.FontSize(9.4),
+							s.FontSize(fontSizeXS),
 							s.FontWeight(s.Medium),
 							s.SingleLine(true),
 							s.TextColor(fg),
@@ -1876,14 +1858,14 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 				ui.Column().Style(s.Gap(1), s.Grow(1)).Children(func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 						ui.Text(displayName).Style(
-							s.FontSize(14),
+							s.FontSize(fontSizeXL),
 							s.FontWeight(s.Semibold),
 							s.SingleLine(true),
 							s.TextColor(primaryInkColor()),
 						)
 						if plan := strings.TrimSpace(a.Plan); m.ShowPlanBadge && plan != "" && !strings.EqualFold(plan, displayName) {
 							ui.Text(plan).Style(
-								s.FontSize(9),
+								s.FontSize(fontSizeXS),
 								s.NoShrink(true),
 								s.Padding(1, 5),
 								s.Radius(4),
@@ -1903,7 +1885,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 						sub += " · " + extra
 					}
 					ui.Text(sub).Style(
-						s.FontSize(10),
+						s.FontSize(fontSizeSM),
 						s.SingleLine(true),
 						s.TextColor(mutedInkColor()),
 					)
@@ -1915,7 +1897,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 					balCol = mutedInkColor()
 				}
 				ui.Text(a.Balance).Style(
-					s.FontSize(16),
+					s.FontSize(fontSize2XL),
 					s.FontWeight(s.Semibold),
 					s.FontFeatures("tnum"),
 					s.NoShrink(true),
@@ -1926,7 +1908,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 
 		if strings.TrimSpace(a.Error) != "" {
 			ui.Text(tr(m.Lang, "无法读取额度 · ", "Could not read quota · ")+a.ShortErrorReason(m.Lang)).Style(
-				s.FontSize(11),
+				s.FontSize(fontSizeMD),
 				s.TextColor(s.LightDark(s.RGB(154, 92, 16), s.RGB(236, 186, 86))),
 			)
 			return
@@ -1947,13 +1929,13 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 		if mw, perDay, daysLeft, ok := FindMonthlyDailyTarget(a, m.Now); ok {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 				ui.Text(ShortWindowLabel(mw.Name, m.Lang)+tr(m.Lang, " · 日均预算", " · Daily target")).Style(
-					s.FontSize(10.5),
+					s.FontSize(fontSizeMD),
 					s.TextColor(secondaryInkColor()),
 				)
 				ui.Text(tr(m.Lang,
 					fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
 					fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
-					s.FontSize(10.5),
+					s.FontSize(fontSizeMD),
 					s.FontFeatures("tnum"),
 					s.TextColor(primaryInkColor()),
 				)
@@ -1962,9 +1944,9 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 
 		if costLine := FormatAccountCostSummary(a, m.Lang); costLine != "" {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(10.5), s.TextColor(secondaryInkColor()))
+				ui.Text(tr(m.Lang, "窗口用量", "Window usage")).Style(s.FontSize(fontSizeMD), s.TextColor(secondaryInkColor()))
 				ui.Text(costLine).Style(
-					s.FontSize(10.5),
+					s.FontSize(fontSizeMD),
 					s.FontFeatures("tnum"),
 					s.SingleLine(true),
 					s.TextColor(primaryInkColor()),
@@ -1979,15 +1961,15 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 					item := sw
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 						ui.Text(ShortWindowLabel(item.Name, m.Lang)).Style(
-							s.FontSize(10.5),
+							s.FontSize(fontSizeMD),
 							s.SingleLine(true),
 							s.TextColor(secondaryInkColor()),
 						)
 						switch {
 						case item.Text && strings.TrimSpace(item.Display) != "":
-							ui.Text(item.Display).Style(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
+							ui.Text(item.Display).Style(s.FontSize(fontSizeMD), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
 						case item.Unlimited:
-							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(10.5), s.TextColor(secondaryInkColor()))
+							ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(fontSizeMD), s.TextColor(secondaryInkColor()))
 						default:
 							numCol := quotaNumberColor(item, m.WarnThresholdPct, stale)
 							pct := item.ClampedRemaining()
@@ -2002,7 +1984,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 								right += " · " + rs
 							}
 							ui.Text(right).Style(
-								s.FontSize(10.5),
+								s.FontSize(fontSizeMD),
 								s.FontFeatures("tnum"),
 								s.SingleLine(true),
 								s.TextColor(numCol),
@@ -2025,7 +2007,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 		}
 		if len(metaParts) > 0 {
 			ui.Text(strings.Join(metaParts, " · ")).Style(
-				s.FontSize(9.5),
+				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),
 				s.TextColor(mutedInkColor()),
@@ -2039,7 +2021,7 @@ func renderTabsWindowBlock(a AccountQuota, w QuotaWindow, m RenderModel, stale b
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 			ui.Text(ShortWindowLabel(w.Name, m.Lang)).Style(
-				s.FontSize(12),
+				s.FontSize(fontSizeLG),
 				s.FontWeight(s.Semibold),
 				s.SingleLine(true),
 				s.TextColor(primaryInkColor()),
@@ -2051,15 +2033,15 @@ func renderTabsWindowBlock(a AccountQuota, w QuotaWindow, m RenderModel, stale b
 
 		switch {
 		case w.IsNotReadSinceReset():
-			ui.Text(tr(m.Lang, "已重置 · 待重读", "Reset · unread")).Style(s.FontSize(11), s.TextColor(mutedInkColor()))
+			ui.Text(tr(m.Lang, "已重置 · 待重读", "Reset · unread")).Style(s.FontSize(fontSizeMD), s.TextColor(mutedInkColor()))
 		case w.Unlimited:
-			ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(11), s.TextColor(secondaryInkColor()))
+			ui.Text(tr(m.Lang, "∞ 无限额", "∞ Unlimited")).Style(s.FontSize(fontSizeMD), s.TextColor(secondaryInkColor()))
 		case w.Text:
 			txt := strings.TrimSpace(w.Display)
 			if txt == "" {
 				txt = "—"
 			}
-			ui.Text(txt).Style(s.FontSize(11), s.TextColor(primaryInkColor()))
+			ui.Text(txt).Style(s.FontSize(fontSizeMD), s.TextColor(primaryInkColor()))
 		default:
 			used := w.ClampedUsed()
 			rem := w.ClampedRemaining()
@@ -2074,7 +2056,7 @@ func renderTabsWindowBlock(a AccountQuota, w QuotaWindow, m RenderModel, stale b
 			renderPaceBar(fillPct, barCol, pace, m.PercentMode, m.ShowPaceMarks, stale, 6.0, s.Width(s.Fill))
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 				ui.Text(pctText).Style(
-					s.FontSize(11.5),
+					s.FontSize(fontSizeLG),
 					s.FontWeight(s.Semibold),
 					s.FontFeatures("tnum"),
 					s.TextColor(numCol),
@@ -2082,7 +2064,7 @@ func renderTabsWindowBlock(a AccountQuota, w QuotaWindow, m RenderModel, stale b
 				if m.ShowPaceMarks && pace.HasPace && !stale {
 					if verdict := FormatPaceVerdictCompact(pace, m.Lang); verdict != "" {
 						ui.Text(verdict).Style(
-							s.FontSize(10),
+							s.FontSize(fontSizeSM),
 							s.SingleLine(true),
 							s.TextColor(paceAccentColor(pace.Zone)),
 						)

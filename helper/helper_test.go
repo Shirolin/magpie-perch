@@ -462,6 +462,29 @@ func TestConfigAndOverridePrecedence(t *testing.T) {
 	}
 }
 
+func TestThemeResolution(t *testing.T) {
+	if got := resolveTheme("", "follow", "dark"); got != "dark" {
+		t.Fatalf("follow should use Magpie theme, got %q", got)
+	}
+	if got := resolveTheme("", "light", "dark"); got != "light" {
+		t.Fatalf("explicit config theme should override Magpie, got %q", got)
+	}
+	if got := resolveTheme("dark", "light", "system"); got != "dark" {
+		t.Fatalf("test flag should take precedence, got %q", got)
+	}
+	cfg := DefaultConfig()
+	cfg.Theme = "DARK"
+	cfg.Normalize()
+	if cfg.Theme != "dark" {
+		t.Fatalf("normalize should accept dark, got %q", cfg.Theme)
+	}
+	cfg.Theme = "auto"
+	cfg.Normalize()
+	if cfg.Theme != "follow" {
+		t.Fatalf("normalize should coerce unknown theme to follow, got %q", cfg.Theme)
+	}
+}
+
 func TestEvaluateQuotaAlerts(t *testing.T) {
 	cloneAccounts := func(src []AccountQuota) []AccountQuota {
 		out := make([]AccountQuota, len(src))

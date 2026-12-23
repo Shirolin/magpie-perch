@@ -13,6 +13,7 @@ import (
 
 // Config holds declarative preferences written by the Magpie plugin shell/settings page.
 type Config struct {
+	Theme              string                  `json:"theme"`              // "follow" | "light" | "dark"
 	Style              string                  `json:"style"`              // "glass" | "rings" | "numbers" | "tabs"
 	Opacity            float64                 `json:"opacity"`            // 0.30..1.00 (controls glass tint/veil)
 	RefreshIntervalSec int                     `json:"refreshIntervalSec"` // 0 = follow Magpie trayUsageEvery; else 10..300
@@ -58,6 +59,7 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
+		Theme:              "follow",
 		Style:              "glass",
 		Opacity:            0.85,
 		RefreshIntervalSec: 0,
@@ -272,6 +274,14 @@ func (c *Config) Normalize() {
 	}
 	if c.Port < 0 || c.Port >= 65536 {
 		c.Port = 0
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Theme)) {
+	case "light":
+		c.Theme = "light"
+	case "dark":
+		c.Theme = "dark"
+	default:
+		c.Theme = "follow"
 	}
 	switch strings.ToLower(strings.TrimSpace(c.PercentMode)) {
 	case "used":

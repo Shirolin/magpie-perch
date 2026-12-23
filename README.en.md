@@ -147,6 +147,7 @@ The page is split into **General / Appearance / Accounts / Advanced**. A top sea
 | Warn threshold | 50%–95% (step 5%), default 80% | Turns amber at the threshold, red at 100% |
 | Quota alerts | Follow Magpie (default) / Off / At threshold / On exhaustion | Follow Magpie delegates entirely to Magpie’s own `usageAlert` notifications |
 | **Appearance** | | |
+| Theme | Follow Magpie (default) / Light / Dark | Follows Magpie’s theme setting; Light or Dark sets the widget theme independently of Magpie |
 | Style | Glass (default) / Rings / Numbers / Tabs | Radio cards with live miniature previews |
 | Provider icons | Logo (default) / Letter / Dot / Off | Reuses each provider’s official Magpie logo (cached for the HUD) |
 | Bar colors | Calm teal (default) / Provider brand | Unified healthy color or per-provider brand accents |
@@ -192,7 +193,7 @@ Two layers with separate responsibilities:
    - [index.ts](index.ts) runs in Magpie’s Bun plugin host: copies the prebuilt exe into the state directory by SHA-256 (so updates/uninstalls are never blocked by a file lock), supervises the helper with exponential backoff, hot-syncs `plugins.json` options to `config.json`, and guarantees a graceful helper exit on disable/uninstall/host exit.
    - [page/index.html](page/index.html) runs in Magpie’s sandboxed iframe (`sandbox="allow-scripts"` + strict CSP, no inline scripts, no `fetch`); it talks only through `_magpie/bridge.js` (`magpie.options.get()/set()` for settings and `magpie.read("providers:list")` for the icon cache) and styles itself with `--magpie-*` theme variables. Helper quick actions are reported as stdout JSON lines (`options-patch`); the plugin shell stays the single writer of `plugins.json` and syncs `config.json`.
 2. **Native Windows helper (Go + [MyGo](https://github.com/egoist/mygo))**
-   - Source in [helper/](helper/); the build is a single dependency-free exe ([bin/magpie-perch-win32-x64.exe](bin/magpie-perch-win32-x64.exe), ~12.4 MB, `CGO_ENABLED=0`, `-tags "mygo_nowebview,mygo_noinspector"`, `-ldflags="-s -w -H=windowsgui"`).
+   - Source in [helper/](helper/); the build is a single dependency-free exe ([bin/magpie-perch-win32-x64.exe](bin/magpie-perch-win32-x64.exe), ~14.4 MB, `CGO_ENABLED=0`, `-tags "mygo_nowebview,mygo_noinspector"`, `-ldflags="-s -w -H=windowsgui"`).
    - The helper polls Magpie’s local gateway itself, uses a per-state-dir Windows named mutex for single-instance safety and watches `stdin EOF` so it never lingers as an orphan.
 
 ## Why MyGo (vs nsh)
@@ -201,7 +202,7 @@ Two layers with separate responsibilities:
 
 | Dimension | MyGo (chosen) | nsh (`longbridge/nsh`) |
 | --- | --- | --- |
-| **Build & single-exe distribution** | `CGO_ENABLED=0` pure Go calling Direct3D 11 + DirectComposition via `syscall`; produces one 12.4 MB `.exe` with no DLLs, no WebView2 and no MSVC — ideal for shipping prebuilt inside an npm package | Directory-shaped output (`<name>.exe` + `.zip` JS bundle), needs MSVC; awkward inside an npm package |
+| **Build & single-exe distribution** | `CGO_ENABLED=0` pure Go calling Direct3D 11 + DirectComposition via `syscall`; produces one 14.4 MB `.exe` with no DLLs, no WebView2 and no MSVC — ideal for shipping prebuilt inside an npm package | Directory-shaped output (`<name>.exe` + `.zip` JS bundle), needs MSVC; awkward inside an npm package |
 | **Frameless / transparent / rounded** | Native `Frameless` + `Transparent` + `CornerRadius` (Win11 `DWMWCP_ROUND`, 8 px system radius) | `transparent` is a Rust creation-time option; heavier config chain |
 | **Always on top & no taskbar** | Native `Panel` + `AlwaysOnTop` + `SkipTaskbar` (`WS_EX_TOPMOST` + `WS_EX_TOOLWINDOW`) | `level: "floating"` + `skip_taskbar` |
 | **No focus steal (core HUD need)** | Native `DisableFocus` (`WS_EX_NOACTIVATE`) across show/click/drag, plus `NativeHandle()` (`HWND`) escape hatch | No built-in top-level `DisableFocus` switch; requires patching Win32 extended styles |

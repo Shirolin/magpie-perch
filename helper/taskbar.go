@@ -17,7 +17,7 @@ const (
 	taskbarTrackExtent    = 55.0
 	taskbarOutsideExtent  = 64.4
 	taskbarBox            = 32.0
-	taskbarFont           = 12.0
+	taskbarFont           = fontSizeLG
 	taskbarTextGap        = 6.0 * taskbarUnits / 44.0
 	taskbarCellGap        = 14.0 * taskbarUnits / 44.0
 	taskbarFallbackWidth  = 100.0 // DIP when no cell has a figure yet
@@ -74,10 +74,6 @@ type taskbarRect struct {
 
 func (r taskbarRect) width() int  { return r.Right - r.Left }
 func (r taskbarRect) height() int { return r.Bottom - r.Top }
-
-func (r taskbarRect) contains(x, y int) bool {
-	return x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom
-}
 
 func (a *perchApp) taskbarActiveLocked() bool {
 	return EffectiveTaskbarMode(a.cfg, a.winState) != "off"
@@ -357,13 +353,9 @@ func taskbarUsageColor(used float64, ramp bool, watch, crit float64, dark bool) 
 		crit = 1
 	}
 	crit = clampFloat(crit, watch+0.01, 1)
-	ample := [3]uint8{0, 163, 86}
-	warn := [3]uint8{176, 136, 0}
-	if dark {
-		ample = [3]uint8{0, 255, 136}
-		warn = [3]uint8{242, 255, 0}
-	}
-	critical := [3]uint8{255, 63, 0}
+	ample := tokenOK.rgb(dark)
+	warn := tokenWarn.rgb(dark)
+	critical := tokenCrit.rgb(dark)
 	if !ramp {
 		switch {
 		case used >= crit:

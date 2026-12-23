@@ -1643,13 +1643,6 @@ func (rt *taskbarRuntime) sendLayout(m tbLayoutMsg) {
 	})
 }
 
-func (a *perchApp) taskbarWatcherStatus() int32 {
-	if a.taskbar == nil {
-		return tbWatchOK
-	}
-	return a.taskbar.watchStatus.Load()
-}
-
 func (rt *taskbarRuntime) watch(ctx context.Context) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

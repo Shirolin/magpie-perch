@@ -1,5 +1,6 @@
 (() => {
   const DEFAULTS = {
+    theme: "follow",
     style: "glass",
     barColorMode: "status",
     opacity: 0.85,
@@ -43,6 +44,7 @@
     knownAccounts: [],
   };
 
+  const THEME_MODES = ["follow", "light", "dark"];
   const HUD_STYLES = ["glass", "rings", "numbers", "tabs"];
   const BAR_COLOR_MODES = ["status", "provider"];
   const POSITION_PRESETS = ["free", "top-right", "top-left", "bottom-right", "bottom-left"];
@@ -58,6 +60,7 @@
   const NOTCH_TRANSITIONS = ["hard_step", "ramp"];
   const HEX_COLOR_RE = /^#[0-9a-f]{6}$/;
   const USER_FIELDS = [
+    "theme",
     "style",
     "barColorMode",
     "opacity",
@@ -119,6 +122,7 @@
   const btnShowAll = document.getElementById("btn-show-all");
   const btnHideAll = document.getElementById("btn-hide-all");
   const btnReset = document.getElementById("btn-reset");
+  const themeBtns = Array.from(document.querySelectorAll("#theme-group .seg-btn"));
   const percentBtns = Array.from(document.querySelectorAll("#percent-group .seg-btn"));
   const alertBtns = Array.from(document.querySelectorAll("#alert-group .seg-btn"));
   const iconBtns = Array.from(document.querySelectorAll("#icon-group .seg-btn"));
@@ -246,6 +250,8 @@
       ? src.knownAccounts.filter((a) => a && typeof a.pin === "string" && a.pin.trim().length > 0)
       : [];
 
+    const rawTheme = typeof src.theme === "string" ? src.theme.trim().toLowerCase() : "";
+    const theme = THEME_MODES.includes(rawTheme) ? rawTheme : "follow";
     const percentMode = PERCENT_MODES.includes(src.percentMode) ? src.percentMode : "follow";
     const showHeader = src.showHeader !== false;
     const showResetCountdown = src.showResetCountdown !== false;
@@ -310,6 +316,7 @@
     const notchResetSound = src.notchResetSound !== false;
 
     return {
+      theme,
       style,
       barColorMode,
       opacity,
@@ -424,6 +431,10 @@
 
     for (const btn of intervalBtns) {
       btn.classList.toggle("active", Number(btn.dataset.sec) === state.refreshIntervalSec);
+    }
+
+    for (const btn of themeBtns) {
+      btn.classList.toggle("active", btn.dataset.theme === state.theme);
     }
 
     for (const btn of percentBtns) {
@@ -1071,6 +1082,14 @@
       renderAccounts();
       scheduleSave();
     });
+
+    for (const btn of themeBtns) {
+      btn.addEventListener("click", () => {
+        state.theme = THEME_MODES.includes(btn.dataset.theme) ? btn.dataset.theme : "follow";
+        render();
+        scheduleSave();
+      });
+    }
 
     for (const btn of percentBtns) {
       btn.addEventListener("click", () => {
