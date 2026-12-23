@@ -730,13 +730,12 @@ func tbColorOf(t rgbToken, dark bool) tbColor {
 	return tbColor{rgb[0], rgb[1], rgb[2]}
 }
 
-func tbPalette(dark bool) (ink, glyph, track, hole tbColor, trackA, holeA float32) {
+func tbPalette(dark bool) (ink, track, hole tbColor, trackA, holeA float32) {
 	ink = tbColorOf(tokenInkPrimary, dark)
-	glyph = ink
 	if dark {
-		return ink, glyph, tbColor{255, 255, 255}, tbColor{255, 255, 255}, 48.0 / 255.0, 42.0 / 255.0
+		return ink, tbColor{255, 255, 255}, tbColor{255, 255, 255}, 48.0 / 255.0, 42.0 / 255.0
 	}
-	return ink, glyph, tbColor{0, 0, 0}, tbColor{255, 255, 255}, 0.16, 1.0
+	return ink, tbColor{0, 0, 0}, tbColor{255, 255, 255}, 0.16, 1.0
 }
 
 func tbUsageTone(used float64, snap taskbarSnapshot, dark bool) (tbColor, bool) {
@@ -788,7 +787,7 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 	if rt.icons == nil {
 		rt.icons = tbIconCache{}
 	}
-	ink, glyphCol, trackCol, holeCol, trackA, holeA := tbPalette(dark)
+	ink, trackCol, holeCol, trackA, holeA := tbPalette(dark)
 	for _, slot := range slots {
 		if slot.Index < 0 || slot.Index >= len(snap.Cells) {
 			continue
@@ -869,7 +868,7 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 			glyphAlpha = 0.55
 		}
 		if iconPx := int(math.Round(26 * su)); iconPx > 0 {
-			if img := tbIconImage(rt.icons, cell.Icon, iconPx, dark, glyphCol); img != nil {
+			if img := tbIconImage(rt.icons, cell.Icon, iconPx, dark, ink); img != nil {
 				c.drawIcon(img, cx, cy, glyphAlpha)
 			} else if rt.text != nil {
 				fontPx := 20 * su
@@ -880,7 +879,7 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 				rt.text.draw(c,
 					letter,
 					int(math.Round(cx-half)), 0, int(math.Round(2*half)), h,
-					fontPx, 700, taskbarFontFace, 1, false, glyphCol, glyphAlpha)
+					fontPx, 700, taskbarFontFace, 1, false, ink, glyphAlpha)
 			}
 		}
 		// Percentage figure to the right of the ring.
@@ -1199,8 +1198,8 @@ func tbLineH(size float64) float64 {
 }
 
 type tbCardPalette struct {
-	bg, ink, ink2, ink3, inkDim, bar, cardLine tbColor
-	barA                                       float32
+	bg, ink, ink3, inkDim, bar, cardLine tbColor
+	barA                                 float32
 }
 
 func tbCardPal(dark bool) tbCardPalette {
@@ -1209,7 +1208,6 @@ func tbCardPal(dark bool) tbCardPalette {
 		return tbCardPalette{
 			bg:       tbColor{0x0a, 0x0a, 0x0a},
 			ink:      ink,
-			ink2:     ink,
 			ink3:     tbColorOf(tokenInkSecondary, dark),
 			inkDim:   tbColorOf(tokenInkMuted, dark),
 			bar:      tbColor{0x2d, 0x2d, 0x2d},
@@ -1220,7 +1218,6 @@ func tbCardPal(dark bool) tbCardPalette {
 	return tbCardPalette{
 		bg:       tbColor{0xff, 0xff, 0xff},
 		ink:      ink,
-		ink2:     ink,
 		ink3:     tbColorOf(tokenInkSecondary, dark),
 		inkDim:   tbColorOf(tokenInkMuted, dark),
 		bar:      tbColor{0, 0, 0},
@@ -1378,7 +1375,7 @@ func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row not
 		return y + lh
 	}
 	if tbRowHeadWraps(label, reset, innerW, cs, te) {
-		te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink2, 1)
+		te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink, 1)
 		y += lh
 		rh := tbLineH(fontSizeMD * cs)
 		te.draw(c, reset, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(rh)), fontSizeMD*cs, 400, taskbarFontFace, 2, true, pal.inkDim, 1)
@@ -1394,7 +1391,7 @@ func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row not
 		if label != "" {
 			lw := innerW - resetW
 			if lw > 0 {
-				te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(lw)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink2, 1)
+				te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(lw)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink, 1)
 			}
 		}
 		if reset != "" {
@@ -1500,7 +1497,7 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 	headH := tbCardHeaderHeight(cell.Title, innerW, cs, te)
 	iconSize := 16 * cs
 	titleX := x + iconSize + 8*cs
-	if img := tbIconImage(rt.icons, cell.Icon, int(math.Round(iconSize)), dark, pal.ink2); img != nil {
+	if img := tbIconImage(rt.icons, cell.Icon, int(math.Round(iconSize)), dark, pal.ink); img != nil {
 		c.drawIcon(img, x+iconSize/2, y+headH/2, 1)
 	} else {
 		g := strings.TrimSpace(cell.Glyph)
@@ -1512,7 +1509,7 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 		if g == "" {
 			g = "?"
 		}
-		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), fontSize2XL*cs*0.82, 700, taskbarFontFace, 1, false, pal.ink2, 1)
+		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), fontSize2XL*cs*0.82, 700, taskbarFontFace, 1, false, pal.ink, 1)
 	}
 	if title := strings.TrimSpace(cell.Title); title != "" {
 		titleW := x + innerW - titleX
@@ -1566,7 +1563,7 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 			}
 		} else {
 			y += 12 * cs
-			te.draw(c, notchGroupHeading(grp), int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(tbLineH(fontSizeLG*cs))), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink2, 1)
+			te.draw(c, notchGroupHeading(grp), int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(tbLineH(fontSizeLG*cs))), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink, 1)
 			y += tbLineH(fontSizeLG * cs)
 			y += 6 * cs
 			boxTop := y

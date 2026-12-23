@@ -123,12 +123,3 @@ func (d *tbSQLiteDB) query(sql string) ([][]string, error) {
 	}
 	return rows, nil
 }
-
-func tbSQLiteQuery(path, sql string) ([][]string, error) {
-	db, err := tbSQLiteOpen(path, true)
-	if err != nil {
-		return nil, err
-	}
-	defer db.close()
-	return db.query(sql)
-}

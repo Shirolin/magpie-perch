@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -891,21 +890,6 @@ func notchPerimFromEdge(edge string, along float64, area Rect2D) float64 {
 	}
 }
 
-func notchAlongFromPerim(edge string, p float64, area Rect2D) float64 {
-	W, H := float64(area.Width), float64(area.Height)
-	X, Y := float64(area.X), float64(area.Y)
-	switch edge {
-	case "top":
-		return X + p
-	case "right":
-		return Y + (p - W)
-	case "bottom":
-		return X + W - (p - (W + H))
-	default:
-		return Y + H - (p - (2*W + H))
-	}
-}
-
 // notchPerimForPoint projects a screen point onto the nearest work-area edge
 // and returns its perimeter coordinate; it is continuous across corners.
 func notchPerimLen(area Rect2D) float64 {
@@ -1154,13 +1138,6 @@ func notchLocalRect(edge string, W, H int, d0, d1, s0, s1 float32) mygo.Rectangl
 		X: int(math.Round(float64(left))), Y: int(math.Round(float64(top))),
 		Width: int(math.Round(float64(right - left))), Height: int(math.Round(float64(bottom - top))),
 	}
-}
-
-func formatNotchPct(v float64) string {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return "--"
-	}
-	return fmt.Sprintf("%.0f%%", v)
 }
 
 // --- snapshot building ---
@@ -1665,10 +1642,6 @@ func (c *notchTimeCache) parse(raw string) (time.Time, bool) {
 		c.n++
 	}
 	return t, ok
-}
-
-func notchResetCopy(resetsAt string, now time.Time, lang string, forceAbsolute bool) string {
-	return notchResetCopyWith(resetsAt, now, lang, forceAbsolute, ParseRFC3339)
 }
 
 func notchResetCopyWith(resetsAt string, now time.Time, lang string, forceAbsolute bool, parse func(string) (time.Time, bool)) string {
@@ -2617,45 +2590,6 @@ func (a *perchApp) undock() {
 	})
 }
 
-func (a *perchApp) toggleDock() {
-	if a.isDocked() {
-		a.undock()
-		return
-	}
-	edge := "right"
-	along := 0.5
-	label := ""
-	if a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible() {
-		b := a.win.Bounds()
-		disp := notchNearestDisplay(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
-		area := rect2D(disp.WorkArea)
-		fb := Rect2D{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
-		best := 1 << 30
-		for _, c := range []struct {
-			e string
-			d int
-		}{
-			{"left", fb.X - area.X},
-			{"right", area.X + area.Width - (fb.X + fb.Width)},
-			{"top", fb.Y - area.Y},
-			{"bottom", area.Y + area.Height - (fb.Y + fb.Height)},
-		} {
-			if c.d < best {
-				best = c.d
-				edge = c.e
-			}
-		}
-		along = notchAlongFromWindow(edge, fb, area)
-		label = disp.Label
-	} else {
-		a.mu.Lock()
-		edge = EffectiveNotchEdge(a.cfg, a.winState)
-		a.mu.Unlock()
-		label = notchDisplayForLabel("").Label
-	}
-	a.dock(edge, along, label)
-}
-
 func (a *perchApp) setNotchEdge(edge string) {
 	edge = normalizeNotchEdge(edge)
 	a.mu.Lock()
@@ -2699,253 +2633,6 @@ func (a *perchApp) recentreNotch() {
 		if a.notch != nil {
 			a.notch.hasLastBnds = false
 			a.applyNotch()
-		}
-	})
-}
-
-// seedNotchStyleLocalLocked snapshots the effective notch style into local
-// tray overrides before one field changes, so later tray tweaks keep the
-// settings page's values for every other field.
-func (a *perchApp) seedNotchStyleLocalLocked() {
-	if !notchStyleLocalWins(a.cfg, a.winState) {
-		a.winState.NotchWeeklyRing = EffectiveNotchWeeklyRing(a.cfg, a.winState)
-		a.winState.NotchWeeklyRingDashed = EffectiveNotchWeeklyDashed(a.cfg, a.winState)
-		a.winState.NotchAdaptiveOff = EffectiveNotchAdaptiveOff(a.cfg, a.winState)
-		a.winState.NotchAA = EffectiveNotchAA(a.cfg, a.winState)
-		a.winState.NotchColorTransition = EffectiveNotchColorTransition(a.cfg, a.winState)
-		a.winState.NotchWatchPct = EffectiveNotchWatchPct(a.cfg, a.winState)
-		a.winState.NotchCriticalPct = EffectiveNotchCriticalPct(a.cfg, a.winState)
-		a.winState.NotchResetAlertsOff = EffectiveNotchResetAlertsOff(a.cfg, a.winState)
-		a.winState.NotchResetSoundOff = EffectiveNotchResetSoundOff(a.cfg, a.winState)
-		a.winState.NotchScale = EffectiveNotchScale(a.cfg, a.winState)
-		bw := EffectiveNotchBorderWidth(a.cfg, a.winState)
-		bo := EffectiveNotchBorderOpacity(a.cfg, a.winState)
-		a.winState.NotchBorderWidth = &bw
-		a.winState.NotchBorderOpacity = &bo
-		a.winState.NotchBorderColor = EffectiveNotchBorderColor(a.cfg, a.winState)
-	}
-	a.winState.NotchStyleAt = time.Now().UnixMilli()
-}
-
-func (a *perchApp) setNotchWeeklyRing(mode string) {
-	mode = normalizeNotchWeeklyRing(mode)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchWeeklyRing = mode
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) toggleNotchWeeklyRingDashed() {
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchWeeklyRingDashed = !a.winState.NotchWeeklyRingDashed
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchAA(mode string) {
-	mode = normalizeNotchAA(mode)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchAA = mode
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchColorTransition(mode string) {
-	mode = normalizeNotchColorTransition(mode)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchColorTransition = mode
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchWatchPct(pct int) {
-	if pct < 0 {
-		pct = 0
-	} else if pct > 95 {
-		pct = 95
-	}
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchWatchPct = pct
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchCriticalPct(pct int) {
-	if pct < 0 {
-		pct = 0
-	} else if pct > 100 {
-		pct = 100
-	}
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchCriticalPct = pct
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) toggleNotchResetAlerts() {
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchResetAlertsOff = !a.winState.NotchResetAlertsOff
-	off := a.winState.NotchResetAlertsOff
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch == nil {
-			return
-		}
-		if off && a.notch.ResetAlert != nil {
-			a.notch.ResetAlert = nil
-		}
-		a.applyNotch()
-	})
-}
-
-func (a *perchApp) toggleNotchResetSound() {
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchResetSoundOff = !a.winState.NotchResetSoundOff
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) toggleNotchAdaptivePill() {
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchAdaptiveOff = !a.winState.NotchAdaptiveOff
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.notch.behindAt = time.Time{}
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchScale(scale float64) {
-	scale = snapNotchScale(scale)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchScale = scale
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.notch.hasLastBnds = false
-			a.notch.lastInputKey = ""
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchBorderWidth(v float64) {
-	v = clampNotchNumber(v, 0, 3, 2.5)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchBorderWidth = &v
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchBorderOpacity(v float64) {
-	v = clampNotchNumber(v, 0, 1, 0.15)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchBorderOpacity = &v
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchBorderColor(hex string) {
-	hex = normalizeNotchHexColor(hex)
-	a.mu.Lock()
-	a.seedNotchStyleLocalLocked()
-	a.winState.NotchBorderColor = hex
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.emitEffectiveOptionsPatch()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.applyNotch()
-		}
-	})
-}
-
-func (a *perchApp) setNotchMonitor(label string) {
-	label = strings.TrimSpace(label)
-	a.mu.Lock()
-	a.winState.NotchMonitor = label
-	a.persistStateLocked()
-	a.mu.Unlock()
-	mygo.RunOnMain(func() {
-		if a.notch != nil {
-			a.notch.hasLastBnds = false
-			a.notch.lastInputKey = ""
-			a.applyNotch()
-			a.rebuildTrayMenu()
 		}
 	})
 }
@@ -3936,40 +3623,6 @@ func (a *perchApp) showNotchResetAlert(ev ResetAlert) {
 		Provider: ev.Provider, Title: ev.Title, Subtitle: ev.Subtitle,
 		Status: ev.Status, Next: ev.Next, Icon: icon, Glyph: glyph,
 	}, notchResetAlertDur, !soundOff)
-}
-
-// previewNotchResetAlert shows a sample reset card for the first account.
-func (a *perchApp) previewNotchResetAlert() {
-	rt := a.notch
-	if rt == nil || rt.win == nil || rt.win.IsDestroyed() {
-		return
-	}
-	a.mu.Lock()
-	docked := a.winState.Docked
-	a.mu.Unlock()
-	if !docked || a.taskbarActive() || a.currentSurface() != "notch" {
-		return
-	}
-	snap := a.buildNotchSnapshot()
-	provider, title, icon, glyph := "codex", "Codex", (*providerIconAsset)(nil), "C"
-	for _, c := range snap.Cells {
-		if c.Key == "__empty" {
-			continue
-		}
-		provider, title, icon, glyph = c.Provider, c.Title, c.Icon, c.Glyph
-		break
-	}
-	if strings.TrimSpace(title) == "" {
-		title = "Codex"
-	}
-	a.showNotchAlertCard(&notchResetAlert{
-		Provider: provider,
-		Title:    tr(snap.Lang, title+" 已重置", title+" renewed"),
-		Subtitle: tr(snap.Lang, "5h 限额已重置", "5h limit renewed"),
-		Status:   tr(snap.Lang, "额度可用 · 0%", "Quota available · 0%"),
-		Next:     tr(snap.Lang, "下次重置 · 2h", "Next reset · 2h"),
-		Icon:     icon, Glyph: glyph,
-	}, 4*time.Second, false)
 }
 
 func notchAlertIcon(cells []notchCell, provider string) (*providerIconAsset, string) {

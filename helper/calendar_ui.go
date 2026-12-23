@@ -326,10 +326,6 @@ func bindCalendarCycleTooltip(el ui.Element, m RenderModel, cw CalendarWindow) {
 	})
 }
 
-func calendarGridLineColor() s.Color {
-	return tokenLine.color()
-}
-
 // calendarLayout is the vertical size of the cycle lanes in one week. Fewer
 // lanes get taller bars and wider gaps; every week keeps the same height.
 type calendarLayout struct {
@@ -365,12 +361,8 @@ func calendarLayoutFor(cal CalendarMonth) calendarLayout {
 	return calendarLayout{Lanes: lanes, Height: height, Gap: gap, Font: font}
 }
 
-// calendarProviderAccent and calendarProviderFill share providerAccentPalette
-// with the HUD so one provider keeps the same colour on every surface.
-func calendarProviderAccent(provider string) s.Color {
-	return providerAccentColor(provider)
-}
-
+// calendarProviderFill tints the provider accent used by the HUD so one
+// provider keeps the same colour on every surface.
 func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Color {
 	light, dark := providerAccentPalette(provider)
 	return s.LightDark(
@@ -664,7 +656,7 @@ func renderCalendarGrid(m RenderModel, cal CalendarMonth, st CalendarViewState, 
 		s.Width(s.Fill),
 		s.Radius(10),
 		s.BorderWidth(1),
-		s.BorderColor(calendarGridLineColor()),
+		s.BorderColor(tokenLine.color()),
 		s.Overflow(s.Clip),
 		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.35), s.RGBA(255, 255, 255, 0.018))),
 	).Children(func() {
@@ -760,7 +752,7 @@ func renderCalendarDayCell(m RenderModel, day CalendarDay, selected bool, lastCo
 	if selected {
 		el.Style(s.Hover(s.Background(accentTintColor(m.Accent))))
 	}
-	line := calendarGridLineColor()
+	line := tokenLine.color()
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		if !lastCol {
 			p.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, line)
@@ -988,7 +980,7 @@ func renderCalendarSegment(m RenderModel, seg calendarSegment, layout calendarLa
 
 	fillFuture := calendarProviderFill(cw.Provider, 0.26, 0.32)
 	fillPast := calendarProviderFill(cw.Provider, 0.11, 0.13)
-	accent := calendarProviderAccent(cw.Provider)
+	accent := providerAccentColor(cw.Provider)
 	if cw.Stale {
 		fillFuture = calendarProviderFill(cw.Provider, 0.13, 0.16)
 		fillPast = calendarProviderFill(cw.Provider, 0.06, 0.07)
@@ -1219,7 +1211,7 @@ func calendarLegendText(text string) {
 }
 
 func renderCalendarLegend(m RenderModel) {
-	staleCol := calendarProviderAccent("agy-tui")
+	staleCol := providerAccentColor("agy-tui")
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.Padding(1, 2, 0, 2)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 			ui.Box().Style(s.Width(s.Px(12)), s.Height(s.Px(8)), s.Radius(2), s.Background(calendarProviderFill("codex", 0.10, 0.12)))
@@ -1270,7 +1262,7 @@ func calendarSortedWindows(list []CalendarWindow) []CalendarWindow {
 
 func renderCalendarFilterButton(label string, active bool, onClick func()) ui.Element {
 	bg := s.LightDark(s.RGBA(15, 23, 42, 0.05), s.RGBA(255, 255, 255, 0.06))
-	border := calendarGridLineColor()
+	border := tokenLine.color()
 	col := secondaryInkColor()
 	if active {
 		bg = s.LightDark(s.RGBA(15, 23, 42, 0.10), s.RGBA(255, 255, 255, 0.12))
@@ -1319,7 +1311,7 @@ func renderCalendarProviderOption(label, provider string, checked bool, onClick 
 			s.BorderColor(s.LightDark(s.RGBA(15, 23, 42, 0.30), s.RGBA(255, 255, 255, 0.32))),
 		)
 		if checked {
-			box.Style(s.Background(calendarProviderAccent(providerOrDefault(provider))), s.BorderColor(s.Transparent))
+			box.Style(s.Background(providerAccentColor(providerOrDefault(provider))), s.BorderColor(s.Transparent))
 		}
 		box.Children(func() {
 			if checked {
@@ -1332,7 +1324,7 @@ func renderCalendarProviderOption(label, provider string, checked bool, onClick 
 				s.Height(s.Px(8)),
 				s.Radius(4),
 				s.NoShrink(true),
-				s.Background(calendarProviderAccent(provider)),
+				s.Background(providerAccentColor(provider)),
 			)
 		}
 		ui.Text(label).Style(
@@ -1399,7 +1391,7 @@ func renderCalendarFilters(m RenderModel, all CalendarMonth, filter CalendarFilt
 				s.Padding(5),
 				s.Gap(1),
 				s.Background(s.LightDark(s.RGB(250, 251, 253), s.RGB(32, 36, 44))),
-				s.BorderColor(calendarGridLineColor()),
+				s.BorderColor(tokenLine.color()),
 			)
 			ui.Dynamic(func() {
 				current := filterSig.Get()
@@ -1435,7 +1427,7 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 		s.Radius(10),
 		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.45), s.RGBA(255, 255, 255, 0.03))),
 		s.BorderWidth(1),
-		s.BorderColor(calendarGridLineColor()),
+		s.BorderColor(tokenLine.color()),
 	).Children(func() {
 		if !cal.HasData {
 			ui.Text(tr(m.Lang, "本月没有当前周期", "No current cycles in this month")).Style(
@@ -1533,7 +1525,7 @@ func calendarCycleSpanText(cw CalendarWindow, m RenderModel) string {
 func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, divider bool) {
 	row := ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 8, 2), s.Gap(4))
 	if divider {
-		line := calendarGridLineColor()
+		line := tokenLine.color()
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Line(r.X, r.Y, r.X+r.W, r.Y, 1, line)
 		})
@@ -1597,7 +1589,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(0, 0, 0, 21)).Children(func() {
 			iconCol := secondaryInkColor()
 			if resetsToday {
-				iconCol = calendarProviderAccent(cw.Provider)
+				iconCol = providerAccentColor(cw.Provider)
 			}
 			renderResetIcon(11, iconCol)
 			ui.Text(calendarResetText(cw.ResetsAt, m.Now, m.Lang)).Style(

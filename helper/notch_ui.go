@@ -15,11 +15,11 @@ type notchCallbacks struct {
 }
 
 type notchPalette struct {
-	pill, edge, restEdge     s.Color
-	card, cardLine, cardRule s.Color
-	hole, bar, track         s.Color
-	ample, watch, crit       s.Color
-	ink, ink2, ink3, inkDim  s.Color
+	pill, edge, restEdge s.Color
+	card, cardLine       s.Color
+	hole, bar, track     s.Color
+	ample, watch, crit   s.Color
+	ink, ink3, inkDim    s.Color
 }
 
 func notchPal() notchPalette {
@@ -29,7 +29,6 @@ func notchPal() notchPalette {
 		restEdge: s.LightDark(s.Hex("#86868b"), s.Hex("#5c5c5c")),
 		card:     s.LightDark(s.Hex("#ffffff"), s.Hex("#0a0a0a")),
 		cardLine: tokenLine.color(),
-		cardRule: tokenLine.color(),
 		hole:     s.LightDark(s.Hex("#ffffff"), s.Hex("#2a2a2a")),
 		bar:      s.LightDark(s.RGBA(0, 0, 0, 0.15), s.Hex("#2d2d2d")),
 		track:    s.LightDark(s.RGBA(0, 0, 0, 0.16), s.Hex("#303030")),
@@ -37,7 +36,6 @@ func notchPal() notchPalette {
 		watch:    tokenWarn.color(),
 		crit:     tokenCrit.color(),
 		ink:      tokenInkPrimary.color(),
-		ink2:     tokenInkPrimary.color(),
 		ink3:     tokenInkSecondary.color(),
 		inkDim:   tokenInkMuted.color(),
 	}
@@ -588,7 +586,7 @@ func drawNotchCell(rt *notchRuntime, index int, cell notchCell, rx, ry, px, py, 
 			s.Width(s.Fill), s.Height(s.Fill),
 			s.Align(s.Center), s.Justify(s.Center), s.Opacity(glyphDim),
 		).Children(func() {
-			notchGlyphEl(cell.Icon, cell.Glyph, notchRingGlyph*scale, pal.ink2)
+			notchGlyphEl(cell.Icon, cell.Glyph, notchRingGlyph*scale, pal.ink)
 		})
 	})
 	// Percentage under the ring.
@@ -642,7 +640,7 @@ func drawNotchCard(rt *notchRuntime, snap NotchSnapshot, pal notchPalette) {
 	).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 4, 0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				notchGlyphEl(card.Icon, card.Glyph, 16, pal.ink2)
+				notchGlyphEl(card.Icon, card.Glyph, 16, pal.ink)
 				ui.Text(card.Title).Style(
 					s.FontSize(fontSizeXL), s.FontWeight(s.Semibold), s.TextColor(pal.ink), s.SingleLine(true),
 				)
@@ -714,7 +712,7 @@ func drawNotchCardWindows(rows []notchCardWindow, pal notchPalette) {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				ui.Box().Style(s.Width(s.Fill), s.Padding(12, 0, 0, 0)).Children(func() {
 					ui.Text(notchGroupHeading(grp)).Style(
-						s.FontSize(fontSizeLG), s.FontWeight(s.Bold), s.TextColor(pal.ink2), s.SingleLine(true),
+						s.FontSize(fontSizeLG), s.FontWeight(s.Semibold), s.TextColor(pal.ink), s.SingleLine(true),
 					)
 				})
 				ui.Box().Style(s.Width(s.Fill), s.Padding(6, 0, 0, 0)).Children(func() {
@@ -739,7 +737,7 @@ func drawNotchCardRow(row notchCardWindow, pal notchPalette, barW float32) {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 				ui.Text(row.Label).Style(
-					s.FontSize(fontSizeLG), s.FontWeight(s.Semibold), s.TextColor(pal.ink2), s.SingleLine(true),
+					s.FontSize(fontSizeLG), s.FontWeight(s.Semibold), s.TextColor(pal.ink), s.SingleLine(true),
 				)
 				if strings.TrimSpace(row.ResetText) != "" {
 					ui.Text(row.ResetText).Style(s.FontSize(fontSizeMD), s.TextColor(pal.inkDim), s.SingleLine(true))

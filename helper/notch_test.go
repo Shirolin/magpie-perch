@@ -874,40 +874,6 @@ func TestNotchEffectiveStyleAndBorderFocus(t *testing.T) {
 	}
 }
 
-func TestSeedNotchStyleSnapshotsEffectiveConfig(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.UpdatedAt = 2000
-	cfg.NotchScale = 1.25
-	cfg.NotchBorderWidth = 2.5
-	cfg.NotchBorderOpacity = 0.15
-	cfg.NotchBorderColor = "#aabbcc"
-	cfg.NotchWeeklyRing = "inside"
-	cfg.NotchAA = "ultra"
-	cfg.NotchColorMode = "ramp"
-	cfg.NotchWatchPct = 65
-	cfg.NotchCriticalPct = 90
-	cfg.NotchResetAlerts = false
-	cfg.NotchResetSound = false
-	cfg.Normalize()
-	app := &perchApp{cfg: cfg}
-	app.seedNotchStyleLocalLocked()
-	if app.winState.NotchScale != 1.25 || app.winState.NotchWeeklyRing != "inside" || app.winState.NotchAA != "ultra" {
-		t.Fatalf("seed snapshot = scale %v weekly %q aa %q", app.winState.NotchScale, app.winState.NotchWeeklyRing, app.winState.NotchAA)
-	}
-	if app.winState.NotchColorTransition != "ramp" || app.winState.NotchWatchPct != 65 || app.winState.NotchCriticalPct != 90 {
-		t.Fatalf("seed tone = %q %d/%d", app.winState.NotchColorTransition, app.winState.NotchWatchPct, app.winState.NotchCriticalPct)
-	}
-	if !app.winState.NotchResetAlertsOff || !app.winState.NotchResetSoundOff {
-		t.Fatalf("seed reset alerts/sound off = %v/%v", app.winState.NotchResetAlertsOff, app.winState.NotchResetSoundOff)
-	}
-	if app.winState.NotchBorderWidth == nil || *app.winState.NotchBorderWidth != 2.5 || app.winState.NotchBorderOpacity == nil || *app.winState.NotchBorderOpacity != 0.15 {
-		t.Fatalf("seed border = %v/%v", app.winState.NotchBorderWidth, app.winState.NotchBorderOpacity)
-	}
-	if app.winState.NotchBorderColor != "#aabbcc" || app.winState.NotchStyleAt == 0 {
-		t.Fatalf("seed border color/timestamp = %q %d", app.winState.NotchBorderColor, app.winState.NotchStyleAt)
-	}
-}
-
 func TestNormalizeNotchStyleFields(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.NotchWeeklyRing = "around"

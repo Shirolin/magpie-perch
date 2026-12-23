@@ -599,7 +599,6 @@ func (a *perchApp) createWindow() {
 	cb := uiCallbacks{
 		OnRefresh:           a.triggerManualRefresh,
 		OnSetStyle:          a.setStyle,
-		OnToggleStyle:       a.toggleStyle,
 		OnSetBarColorMode:   a.setBarColorMode,
 		OnSetOpacity:        a.setLocalOpacity,
 		OnTogglePercentMode: a.togglePercentMode,
@@ -1070,27 +1069,6 @@ func (a *perchApp) setStyle(style string) {
 	a.emitEffectiveOptionsPatch()
 }
 
-func (a *perchApp) toggleStyle() {
-	a.mu.Lock()
-	cur := EffectiveStyle(a.cfg, a.winState)
-	var next string
-	switch cur {
-	case "glass":
-		next = "rings"
-	case "rings":
-		next = "numbers"
-	case "numbers":
-		next = "tabs"
-	default:
-		next = "glass"
-	}
-	a.winState.StyleOverride = next
-	a.winState.OverrideAt = time.Now().UnixMilli()
-	a.persistStateLocked()
-	a.mu.Unlock()
-	a.pushModel(true)
-	a.emitEffectiveOptionsPatch()
-}
 
 func (a *perchApp) togglePercentMode() {
 	a.mu.Lock()

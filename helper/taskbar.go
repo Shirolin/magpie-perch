@@ -75,10 +75,6 @@ type taskbarRect struct {
 func (r taskbarRect) width() int  { return r.Right - r.Left }
 func (r taskbarRect) height() int { return r.Bottom - r.Top }
 
-func (r taskbarRect) contains(x, y int) bool {
-	return x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom
-}
-
 func (a *perchApp) taskbarActiveLocked() bool {
 	return EffectiveTaskbarMode(a.cfg, a.winState) != "off"
 }

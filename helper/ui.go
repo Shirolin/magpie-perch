@@ -321,24 +321,6 @@ func accentBorderColor(hex string) s.Color {
 	return s.LightDark(s.RGBA(r, g, b, 0.14), s.RGBA(r, g, b, 0.18))
 }
 
-// quotaBarColor preserves compatibility for legacy callers; uses calm desaturated tones.
-func quotaBarColor(used float64, warnPct int, credits bool) s.Color {
-	if warnPct <= 0 {
-		warnPct = 80
-	}
-	if credits && used >= 100 {
-		return tokenInfo.color()
-	}
-	switch {
-	case used >= 100:
-		return tokenCrit.color()
-	case used >= float64(warnPct):
-		return tokenWarn.color()
-	default:
-		return tokenOK.color()
-	}
-}
-
 // glassVeilColor maps user opacity slider (0.30..1.00) to the background veil alpha
 // painted over Windows 11 Acrylic while keeping window-level Opacity = 1.0.
 func glassVeilColor(styleMode string, opacity float64) s.Color {
@@ -364,7 +346,6 @@ func glassVeilColor(styleMode string, opacity float64) s.Color {
 type uiCallbacks struct {
 	OnRefresh           func()
 	OnSetStyle          func(string)
-	OnToggleStyle       func()
 	OnSetBarColorMode   func(string)
 	OnSetOpacity        func(float64)
 	OnTogglePercentMode func()
