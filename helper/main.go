@@ -273,6 +273,7 @@ type helperOptionsPatch struct {
 	HiddenAccounts        []string `json:"hiddenAccounts"`
 	AccountOrder          []string `json:"accountOrder"`
 	Style                 string   `json:"style"`
+	Opacity               float64  `json:"opacity"`
 	Surface               string   `json:"surface"`
 	TaskbarMode           string   `json:"taskbarMode"`
 	NotchShow             string   `json:"notchShow"`
@@ -320,6 +321,7 @@ func (a *perchApp) optionsPatchLocked(updatedAt int64) helperOptionsPatch {
 		HiddenAccounts:        nonNilStrings(append([]string(nil), a.cfg.HiddenAccounts...)),
 		AccountOrder:          nonNilStrings(append([]string(nil), a.cfg.AccountOrder...)),
 		Style:                 EffectiveStyle(a.cfg, a.winState),
+		Opacity:               EffectiveOpacity(a.cfg, a.winState),
 		Surface:               surface,
 		TaskbarMode:           taskbarMode,
 		NotchShow:             EffectiveNotchShow(a.cfg, a.winState),
@@ -1150,6 +1152,7 @@ func (a *perchApp) setLocalOpacity(v float64) {
 	a.persistStateLocked()
 	a.mu.Unlock()
 	a.pushModel(false)
+	a.emitEffectiveOptionsPatch()
 }
 
 func (a *perchApp) toggleLock() {

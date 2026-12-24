@@ -571,6 +571,7 @@ export function patchPluginOptions(
   const has = (key: string) => Object.prototype.hasOwnProperty.call(src, key);
   if (has("theme")) clean.theme = normalized.theme;
   if (has("style")) clean.style = normalized.style;
+  if (has("opacity")) clean.opacity = normalized.opacity;
   if (has("surface")) clean.surface = normalized.surface;
   if (has("taskbarMode")) clean.taskbarMode = normalized.taskbarMode;
   if (has("notchShow")) clean.notchShow = normalized.notchShow;

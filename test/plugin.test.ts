@@ -764,6 +764,7 @@ describe("HelperSupervisor quick-action patches", () => {
 
       const patch = {
         accountsFollow: false,
+        opacity: 0.45,
         hiddenAccounts: ["openrouter/demo-1"],
         accountOrder: ["cursor/demo-1", "codex/demo-1"],
         updatedAt: 777000,
@@ -774,11 +775,13 @@ describe("HelperSupervisor quick-action patches", () => {
       const savedPlugins = JSON.parse(readFileSync(pluginsPath, "utf8"));
       const opts = savedPlugins.plugins[0].options;
       expect(opts.accountsFollow).toBe(false);
+      expect(opts.opacity).toBe(0.45);
       expect(opts.hiddenAccounts).toEqual(["openrouter/demo-1"]);
       expect(opts.accountOrder).toEqual(["cursor/demo-1", "codex/demo-1"]);
 
       const helperCfg = JSON.parse(readFileSync(join(stateDir, "config.json"), "utf8"));
       expect(helperCfg.accountsFollow).toBe(false);
+      expect(helperCfg.opacity).toBe(0.45);
       expect(helperCfg.hiddenAccounts).toEqual(["openrouter/demo-1"]);
       expect(helperCfg.accountOrder).toEqual(["cursor/demo-1", "codex/demo-1"]);
       expect(helperCfg.providerIconMode).toBe("logo");

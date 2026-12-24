@@ -355,12 +355,12 @@ func glassVeilColor(styleMode string, opacity float64) s.Color {
 	}
 	if styleMode == "numbers" {
 		return s.LightDark(
-			s.RGBA(246, 248, 252, 0.76+0.20*t),
+			s.RGBA(246, 248, 252, 0.44+0.52*t),
 			s.RGBA(16, 19, 26, 0.42+0.48*t),
 		)
 	}
 	return s.LightDark(
-		s.RGBA(244, 247, 251, 0.72+0.23*t),
+		s.RGBA(244, 247, 251, 0.38+0.57*t),
 		s.RGBA(16, 19, 26, 0.34+0.48*t),
 	)
 }
@@ -913,12 +913,27 @@ func renderWindowTimeSlot(w QuotaWindow, pace WindowPace, m RenderModel, stale b
 // cardSurfaceStyle implements de-boxed surface elevation:
 // whisper-light frosted cards on light glass, soft translucent lift on dark glass, subtle hairline when expanded.
 func cardSurfaceStyle(m RenderModel, expanded bool) []s.Attr {
-	bg := s.LightDark(s.RGBA(255, 255, 255, 0.76), s.RGBA(255, 255, 255, 0.045))
-	hoverBg := s.LightDark(s.RGBA(255, 255, 255, 0.90), s.RGBA(255, 255, 255, 0.072))
+	lightBgA := float32(0.76)
+	lightHoverA := float32(0.90)
+	lightExpA := float32(0.94)
+	if hudMaterialActive() {
+		t := float32((m.Opacity - 0.30) / 0.70)
+		if t < 0 {
+			t = 0
+		}
+		if t > 1 {
+			t = 1
+		}
+		lightBgA = 0.26 + 0.50*t
+		lightHoverA = 0.42 + 0.48*t
+		lightExpA = 0.56 + 0.38*t
+	}
+	bg := s.LightDark(s.RGBA(255, 255, 255, lightBgA), s.RGBA(255, 255, 255, 0.045))
+	hoverBg := s.LightDark(s.RGBA(255, 255, 255, lightHoverA), s.RGBA(255, 255, 255, 0.072))
 	border := s.LightDark(s.RGBA(15, 23, 42, 0.05), s.Transparent)
 	borderW := float32(1)
 	if expanded {
-		bg = s.LightDark(s.RGBA(255, 255, 255, 0.94), s.RGBA(255, 255, 255, 0.078))
+		bg = s.LightDark(s.RGBA(255, 255, 255, lightExpA), s.RGBA(255, 255, 255, 0.078))
 		hoverBg = bg
 		border = s.LightDark(s.RGBA(15, 23, 42, 0.11), s.RGBA(255, 255, 255, 0.12))
 	}
