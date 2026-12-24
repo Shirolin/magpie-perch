@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Sync local right-click `opacity` changes back through `options-patch` so subsequent quick actions no longer revert HUD opacity to the settings page value.
+- Scale light-theme HUD veil and inner card alpha with the opacity slider when system vibrancy is active, while keeping high-opacity fallback on Linux and non-vibrant hosts.
+
 ## 0.4.1
 
 - Cache downloaded platform helpers per version (`bin/release/v<version>/`) with atomic writes, fetch timeouts and old-version cleanup so subsequent launches and restarts work completely offline without double-copying.
