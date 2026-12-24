@@ -572,7 +572,8 @@ describe("HelperSupervisor restart", () => {
     const magpieDir = join(tmp, "magpie");
     mkdirSync(join(pluginRoot, "bin"), { recursive: true });
     mkdirSync(magpieDir, { recursive: true });
-    writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe");
+    const binName = helperBinaryName()!;
+    writeFileSync(join(pluginRoot, "bin", binName), "fake-helper-exe");
     writeFileSync(join(magpieDir, "plugins.json"), JSON.stringify({
       plugins: [{ spec: pluginRoot, options: { style: "glass" } }],
     }));
@@ -599,7 +600,7 @@ describe("HelperSupervisor restart", () => {
       expect(children.length).toBe(1);
 
       // A rebuilt bundled helper must be staged by a plain user restart, without a plugin reload.
-      writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe-v2");
+      writeFileSync(join(pluginRoot, "bin", binName), "fake-helper-exe-v2");
       children[0].exitCode = 4;
       children[0].emit("exit", 4, null);
       await new Promise((r) => setTimeout(r, 80));
@@ -628,7 +629,8 @@ describe("HelperSupervisor quick-action patches", () => {
     const magpieDir = join(tmp, "magpie");
     mkdirSync(join(pluginRoot, "bin"), { recursive: true });
     mkdirSync(magpieDir, { recursive: true });
-    writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe");
+    const binName = helperBinaryName()!;
+    writeFileSync(join(pluginRoot, "bin", binName), "fake-helper-exe");
     const pluginsPath = join(magpieDir, "plugins.json");
     writeFileSync(pluginsPath, JSON.stringify({
       plugins: [{
