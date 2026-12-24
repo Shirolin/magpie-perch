@@ -1134,6 +1134,37 @@ h2 {
   box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12);
 }
 
+.helper-error-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--danger);
+  background: rgba(248, 113, 113, 0.08);
+  color: var(--fg);
+}
+
+.helper-error-banner[hidden] {
+  display: none;
+}
+
+.helper-error-banner strong {
+  color: var(--danger);
+  font-size: var(--fs-lg);
+}
+
+.helper-error-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  color: var(--fg);
+  user-select: text;
+}
+
 @media (max-width: 560px) {
   body {
     padding: 14px 12px 24px;

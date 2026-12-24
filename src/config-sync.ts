@@ -124,6 +124,7 @@ export interface PluginOptions {
   notchBorderOpacity?: number;
   notchBorderColor?: string;
   knownAccounts?: KnownAccount[];
+  helperError?: string;
   updatedAt?: number;
   [key: string]: unknown;
 }
@@ -614,6 +615,46 @@ export function patchPluginOptions(
     return false;
   }
   entry.options = next;
+  writeJsonAtomic(pluginsFile, pluginsDoc);
+  return true;
+}
+
+/**
+ * Persists or clears a fatal helper startup diagnostic in plugins.json so the
+ * sandboxed settings page can explain why no floating window appeared.
+ * No-ops (zero disk writes) when the stored value is already up to date.
+ */
+export function syncHelperErrorToPluginsJson(
+  errorMessage: string | null,
+  pluginRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const next = typeof errorMessage === "string" ? errorMessage.trim().slice(0, 600) : "";
+  const pluginsFile = join(resolveMagpieConfigDir(env), "plugins.json");
+  let pluginsDoc: { plugins?: Array<{ spec?: unknown; off?: boolean; options?: PluginOptions }>; [k: string]: unknown };
+  try {
+    pluginsDoc = JSON.parse(readFileSync(pluginsFile, "utf8"));
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(pluginsDoc?.plugins)) return false;
+
+  const entry = pluginsDoc.plugins.find((e) => e?.off !== true && matchesPluginSpec(e?.spec, pluginRoot, env));
+  if (!entry) return false;
+
+  const previous = entry.options && typeof entry.options === "object" ? entry.options : {};
+  const existing = typeof previous.helperError === "string" ? previous.helperError.trim() : "";
+  if (existing === next) {
+    return false;
+  }
+
+  const updated: PluginOptions = { ...previous };
+  if (next) {
+    updated.helperError = next;
+  } else {
+    delete updated.helperError;
+  }
+  entry.options = updated;
   writeJsonAtomic(pluginsFile, pluginsDoc);
   return true;
 }

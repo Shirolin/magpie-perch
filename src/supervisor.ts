@@ -14,13 +14,18 @@ import {
   normalizeHelperConfig,
   patchPluginOptions,
   readPluginEntry,
+  syncHelperErrorToPluginsJson,
   syncKnownAccountsToPluginsJson,
   writeJsonAtomic,
   type HelperConfig,
   type PluginEntrySnapshot,
   type PluginOptions,
 } from "./config-sync.ts";
-import { ensureDownloadedHelper, type FetchLike } from "./helper-fetch.ts";
+import {
+  ensureDownloadedHelper,
+  isCachedReleaseHelper,
+  type FetchLike,
+} from "./helper-fetch.ts";
 import {
   getPluginRoot,
   resolveBundledHelperPath,
@@ -141,6 +146,40 @@ function readPluginVersion(pluginRoot: string): string {
   }
 }
 
+export function diagnoseFatalHelperExit(opts: {
+  platform?: NodeJS.Platform;
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  runMs: number;
+  stderr: string;
+  exePath?: string;
+}): string | null {
+  const platform = opts.platform ?? process.platform;
+  const err = opts.stderr.toLowerCase();
+  if (platform === "linux") {
+    if (/libgtk-4|gtk-4\.so/.test(err)) {
+      return [
+        "Missing GTK 4 runtime (libgtk-4.so.1). Install it and re-enable the plugin:",
+        "Ubuntu/Debian: sudo apt install libgtk-4-1",
+        "Fedora: sudo dnf install gtk4",
+        "Arch: sudo pacman -S gtk4",
+      ].join("\n");
+    }
+    if (/cannot open display|failed to initialize gtk|no display/.test(err)) {
+      return "No X11/XWayland display found (DISPLAY is unavailable). Run inside a desktop session with X11 or XWayland.";
+    }
+  }
+  if (platform === "darwin" && opts.signal === "SIGKILL" && opts.runMs < 3000) {
+    const target = opts.exePath || "magpie-perch-darwin";
+    return [
+      "macOS blocked the helper binary (SIGKILL). If it was quarantined, run:",
+      `xattr -d com.apple.quarantine "${target}"`,
+      "or allow it in System Settings → Privacy & Security.",
+    ].join("\n");
+  }
+  return null;
+}
+
 export interface SupervisorOptions {
   pluginRoot?: string;
   env?: NodeJS.ProcessEnv;
@@ -175,6 +214,7 @@ export class HelperSupervisor {
   private stopped = false;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private lastConfigJson = "";
   private stagedExe: string | null = null;
@@ -233,11 +273,39 @@ export class HelperSupervisor {
       return await ensureDownloadedHelper({
         stateDir: this.stateDir,
         version,
+        env: this.env,
         fetchFn: this.fetchFn,
       });
     } catch (err) {
-      this.logFn(`Failed to download helper: ${(err as Error).message}`);
+      const msg = (err as Error).message;
+      this.logFn(`Failed to download helper: ${msg}`);
+      this.reportHelperError(
+        `Failed to download helper for ${process.platform}/${process.arch} (v${version}): ${msg}. Check network/proxy access to GitHub Releases.`,
+      );
       return null;
+    }
+  }
+
+  private resolveLaunchBinary(resolved: string): string {
+    if (isCachedReleaseHelper(resolved, this.stateDir)) {
+      return resolved;
+    }
+    return stageHelperBinary(resolved, this.stateDir);
+  }
+
+  private reportHelperError(message: string): void {
+    try {
+      syncHelperErrorToPluginsJson(message, this.pluginRoot, this.env);
+    } catch {
+      /* best effort */
+    }
+  }
+
+  private clearHelperError(): void {
+    try {
+      syncHelperErrorToPluginsJson(null, this.pluginRoot, this.env);
+    } catch {
+      /* best effort */
     }
   }
 
@@ -260,7 +328,7 @@ export class HelperSupervisor {
     this.writeConfigIfChanged(normalizeHelperConfig(snap.options, Date.now()));
 
     try {
-      this.stagedExe = stageHelperBinary(bundled, this.stateDir);
+      this.stagedExe = this.resolveLaunchBinary(bundled);
     } catch (err) {
       this.logFn(`Failed to stage helper binary: ${(err as Error).message}`);
       return;
@@ -306,7 +374,7 @@ export class HelperSupervisor {
     const bundled = await this.resolveHelperPath();
     if (bundled) {
       try {
-        this.stagedExe = stageHelperBinary(bundled, this.stateDir);
+        this.stagedExe = this.resolveLaunchBinary(bundled);
       } catch (err) {
         this.logFn(`Failed to stage helper binary: ${(err as Error).message}`);
       }
@@ -350,16 +418,33 @@ export class HelperSupervisor {
       }
     });
 
+    let stderrTail = "";
     child.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trim();
-      if (text) this.logFn(`helper: ${text}`);
+      if (text) {
+        stderrTail = (stderrTail ? `${stderrTail}\n${text}` : text).slice(-4096);
+        this.logFn(`helper: ${text}`);
+      }
     });
+
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = null;
+      if (!this.stopped && this.child === child && child.exitCode === null) {
+        this.clearHelperError();
+      }
+    }, 3000);
+    this.stableTimer.unref?.();
 
     child.on("error", (err) => {
       this.logFn(`helper spawn error: ${err.message}`);
     });
 
     child.on("exit", (code, signal) => {
+      if (this.stableTimer) {
+        clearTimeout(this.stableTimer);
+        this.stableTimer = null;
+      }
       if (this.child === child) {
         this.child = null;
       }
@@ -388,9 +473,24 @@ export class HelperSupervisor {
       }
 
       const runMs = Date.now() - this.startedAt;
+      const fatal = diagnoseFatalHelperExit({
+        code,
+        signal,
+        runMs,
+        stderr: stderrTail,
+        exePath: this.stagedExe ?? undefined,
+      });
+      if (fatal) {
+        this.logFn(`fatal helper environment error; stopping restart attempts:\n${fatal}`);
+        this.reportHelperError(fatal);
+        return;
+      }
+
       const delay = this.guard.recordExit(Date.now(), runMs);
       if (delay === null) {
         this.logFn(`helper crashed repeatedly (last code=${code ?? signal}); stopping restart attempts.`);
+        const detail = stderrTail ? ` (${stderrTail.split("\n").pop()})` : "";
+        this.reportHelperError(`Helper exited repeatedly (code=${code ?? signal})${detail}.`);
         return;
       }
       this.logFn(`helper exited abnormally (code=${code ?? signal}); restarting in ${delay}ms.`);
@@ -411,6 +511,7 @@ export class HelperSupervisor {
       return;
     }
     if (msg?.type !== "options-patch") return;
+    this.clearHelperError();
     try {
       const changed = patchPluginOptions(this.pluginRoot, msg.patch, this.env);
       if (changed) {
@@ -457,6 +558,10 @@ export class HelperSupervisor {
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
+    }
+    if (this.stableTimer) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
     }
     if (this.pollTimer) {
       clearInterval(this.pollTimer);

@@ -109,6 +109,8 @@
   const MIN_SAVE_GAP_MS = 1100; // Magpie enforces at most 1 options.set() call per second.
 
   const statusEl = document.getElementById("save-status");
+  const helperErrorBanner = document.getElementById("helper-error-banner");
+  const helperErrorText = document.getElementById("helper-error-text");
   const opacityInput = document.getElementById("opacity");
   const opacityVal = document.getElementById("opacity-val");
   const warnInput = document.getElementById("warn-threshold");
@@ -463,6 +465,9 @@
     }
     if (styleCard) styleCard.classList.toggle("surface-inactive", state.surface !== "hud");
     setHidden(styleInactiveNote, state.surface === "hud");
+    const helperErr = rawOptions && typeof rawOptions.helperError === "string" ? rawOptions.helperError.trim() : "";
+    setHidden(helperErrorBanner, !helperErr);
+    setText(helperErrorText, helperErr);
     setHidden(taskbarBlock, !IS_WINDOWS || state.surface !== "taskbar");
     for (const btn of surfaceBtns) {
       if (btn.dataset.windowsOnly === "true") setHidden(btn, !IS_WINDOWS);

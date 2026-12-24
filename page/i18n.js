@@ -7,6 +7,7 @@
     "Magpie Perch · Quota HUD": "栖木 · 额度悬浮窗",
     "Native floating quota HUD; changes apply live": "原生额度悬浮窗，配置修改后自动热生效",
     "Reading settings…": "正在读取设置…",
+    "Floating helper could not start": "悬浮窗未能启动",
     "Perch": "栖木",
 
     "Appearance": "外观样式",

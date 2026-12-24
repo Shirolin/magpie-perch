@@ -11,11 +11,17 @@ import {
   normalizeHelperConfig,
   patchPluginOptions,
   readPluginEntry,
+  syncHelperErrorToPluginsJson,
   syncKnownAccountsToPluginsJson,
 } from "../src/config-sync.ts";
-import { ensureDownloadedHelper, parseSha256Sums } from "../src/helper-fetch.ts";
+import { ensureDownloadedHelper, isCachedReleaseHelper, parseSha256Sums } from "../src/helper-fetch.ts";
 import { helperBinaryName, resolveBundledHelperPath } from "../src/paths.ts";
-import { HelperSupervisor, RestartGuard, stageHelperBinary } from "../src/supervisor.ts";
+import {
+  diagnoseFatalHelperExit,
+  HelperSupervisor,
+  RestartGuard,
+  stageHelperBinary,
+} from "../src/supervisor.ts";
 
 const PLUGIN_ROOT = resolve(import.meta.dir, "..");
 
@@ -515,18 +521,26 @@ describe("RestartGuard & binary staging", () => {
     }
   });
 
-  test("ensureDownloadedHelper verifies SHA256SUMS and caches the binary", async () => {
+  test("ensureDownloadedHelper verifies SHA256SUMS, reuses versioned cache offline, and cleans older versions", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "perch-dl-"));
     const payload = Buffer.from("fake-darwin-helper");
     const digest = createHash("sha256").update(payload).digest("hex");
     const name = "magpie-perch-darwin-arm64";
+    let calls = 0;
     try {
+      const oldDir = join(tmp, "bin", "release", "v0.3.0");
+      mkdirSync(oldDir, { recursive: true });
+      writeFileSync(join(oldDir, name), "stale-old-helper");
+
       const staged = await ensureDownloadedHelper({
         stateDir: tmp,
-        version: "0.3.0",
+        version: "0.4.0",
         platform: "darwin",
         arch: "arm64",
+        env: { MAGPIE_PERCH_RELEASE_BASE: "https://mirror.example.test/releases/download/" },
         fetchFn: async (url: string) => {
+          calls++;
+          expect(url.startsWith("https://mirror.example.test/releases/download/v0.4.0/")).toBe(true);
           if (url.endsWith("/SHA256SUMS")) {
             return {
               ok: true,
@@ -543,8 +557,94 @@ describe("RestartGuard & binary staging", () => {
           };
         },
       });
+      expect(calls).toBe(2);
+      expect(isCachedReleaseHelper(staged, tmp)).toBe(true);
       expect(readFileSync(staged, "utf8")).toBe("fake-darwin-helper");
+      expect(existsSync(oldDir)).toBe(false);
       expect(parseSha256Sums(`${digest}  ${name}\n`).get(name)).toBe(digest);
+
+      // Subsequent launches must use the cached binary offline without hitting fetchFn.
+      const offline = await ensureDownloadedHelper({
+        stateDir: tmp,
+        version: "0.4.0",
+        platform: "darwin",
+        arch: "arm64",
+        fetchFn: async () => {
+          throw new Error("should not fetch when versioned cache exists");
+        },
+      });
+      expect(offline).toBe(staged);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("diagnoseFatalHelperExit identifies missing GTK 4, missing display, and macOS SIGKILL", () => {
+    const gtk = diagnoseFatalHelperExit({
+      platform: "linux",
+      code: 1,
+      signal: null,
+      runMs: 120,
+      stderr: "[magpie-perch] fatal: dlopen libgtk-4.so.1: cannot open shared object file",
+    });
+    expect(gtk).toContain("libgtk-4-1");
+    expect(gtk).toContain("sudo apt install libgtk-4-1");
+
+    const noDisplay = diagnoseFatalHelperExit({
+      platform: "linux",
+      code: 1,
+      signal: null,
+      runMs: 120,
+      stderr: "Gtk-WARNING: cannot open display:",
+    });
+    expect(noDisplay).toContain("X11/XWayland");
+
+    const macSigkill = diagnoseFatalHelperExit({
+      platform: "darwin",
+      code: null,
+      signal: "SIGKILL",
+      runMs: 80,
+      stderr: "",
+      exePath: "/tmp/magpie-perch-darwin-arm64",
+    });
+    expect(macSigkill).toContain("xattr -d com.apple.quarantine");
+
+    expect(
+      diagnoseFatalHelperExit({
+        platform: "darwin",
+        code: null,
+        signal: "SIGKILL",
+        runMs: 10_000,
+        stderr: "",
+      }),
+    ).toBeNull();
+  });
+
+  test("syncHelperErrorToPluginsJson writes only on change and clears cleanly", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "perch-err-sync-"));
+    const pluginRoot = join(tmp, "plugin");
+    const magpieDir = join(tmp, "magpie");
+    mkdirSync(magpieDir, { recursive: true });
+    const pluginsPath = join(magpieDir, "plugins.json");
+    writeFileSync(
+      pluginsPath,
+      JSON.stringify({ plugins: [{ spec: pluginRoot, options: { style: "glass" } }] }),
+    );
+    const env = { XDG_CONFIG_HOME: tmp } as NodeJS.ProcessEnv;
+    try {
+      // Clearing when absent is a no-op (zero writes).
+      expect(syncHelperErrorToPluginsJson(null, pluginRoot, env)).toBe(false);
+
+      expect(syncHelperErrorToPluginsJson("Missing GTK 4", pluginRoot, env)).toBe(true);
+      expect(syncHelperErrorToPluginsJson("Missing GTK 4", pluginRoot, env)).toBe(false);
+      let saved = JSON.parse(readFileSync(pluginsPath, "utf8"));
+      expect(saved.plugins[0].options.helperError).toBe("Missing GTK 4");
+      expect(saved.plugins[0].options.style).toBe("glass");
+
+      expect(syncHelperErrorToPluginsJson(null, pluginRoot, env)).toBe(true);
+      expect(syncHelperErrorToPluginsJson(null, pluginRoot, env)).toBe(false);
+      saved = JSON.parse(readFileSync(pluginsPath, "utf8"));
+      expect("helperError" in saved.plugins[0].options).toBe(false);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
