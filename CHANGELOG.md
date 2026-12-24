@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- New icon family: colour app icon, monochrome `currentColor` page icon, template tray PNG and a multi-size Windows icon embedded into the helper exe at build time.
+- The HUD and settings headers show the monochrome perch mark; the HUD mark takes the connection state colour (accent / refreshing / offline) instead of a separate status dot.
+- HUD and taskbar typography follow Magpie's configured UI font family.
+
 ## 0.2.0
 
 - Unified design tokens and typography across the HUD, notch, taskbar, calendar and settings page, with one font family and an 8–18 px size ramp.
