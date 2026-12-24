@@ -62,6 +62,17 @@ describe("Magpie plugin contract", () => {
     expect(i18nJs).toContain("magpie.theme.lang");
     expect(i18nJs).toContain("onTheme");
   });
+
+  test("settings hero inlines page/icon.svg so the mark works under sandbox CSP", () => {
+    const html = readFileSync(join(PLUGIN_ROOT, "page/index.html"), "utf8");
+    const icon = readFileSync(join(PLUGIN_ROOT, "page/icon.svg"), "utf8");
+    const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+    const source = icon.match(/<g\b[\s\S]*<\/g>/)?.[0];
+    const inline = html.match(/<svg class="brand-mark"[\s\S]*?<\/svg>/)?.[0];
+    expect(source).toBeTruthy();
+    expect(inline).toBeTruthy();
+    expect(squash(inline!)).toContain(squash(source!));
+  });
 });
 
 describe("config-sync & plugins.json lifecycle", () => {

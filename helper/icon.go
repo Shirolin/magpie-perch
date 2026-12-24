@@ -7,10 +7,22 @@ import (
 	"image/draw"
 	"image/png"
 	"sync"
+
+	"github.com/egoist/mygo/ui"
 )
 
 //go:embed tray.png
 var trayIconSource []byte
+
+// page_icon.svg mirrors page/icon.svg (enforced by TestPerchMarkMatchesPageIcon)
+// so the HUD can embed the same monochrome currentColor mark.
+//
+//go:embed page_icon.svg
+var perchIconSVG []byte
+
+var perchMarkSVG = sync.OnceValue(func() *ui.SVG {
+	return ui.MustParseSVG(perchIconSVG)
+})
 
 var (
 	trayIconOnce     sync.Once

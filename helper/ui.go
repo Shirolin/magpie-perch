@@ -615,7 +615,14 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 		s.Justify(s.SpaceBetween),
 		s.Gap(6),
 	).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+			ink := s.LightDark(s.RGBA(20, 24, 34, 0.84), s.RGBA(236, 240, 248, 0.86))
+			ui.Icon(perchMarkSVG()).Style(
+				s.Width(s.Px(14)),
+				s.Height(s.Px(14)),
+				s.NoShrink(true),
+				s.TextColor(ink),
+			)
 			dotColor := accentColor(m.Accent)
 			if !m.Connected {
 				dotColor = tokenCrit.color()
@@ -635,7 +642,7 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 			ui.Text(title).Style(
 				s.FontSize(fontSizeMD),
 				s.FontWeight(s.Semibold),
-				s.TextColor(s.LightDark(s.RGBA(20, 24, 34, 0.84), s.RGBA(236, 240, 248, 0.86))),
+				s.TextColor(ink),
 			)
 			if m.Locked {
 				ui.Text(tr(m.Lang, "锁", "Lock")).Style(

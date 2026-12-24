@@ -4,8 +4,24 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"os"
 	"testing"
 )
+
+// TestPerchMarkMatchesPageIcon keeps the embedded copy in step with the
+// monochrome mark Magpie shows in its sidebar.
+func TestPerchMarkMatchesPageIcon(t *testing.T) {
+	pageIcon, err := os.ReadFile("../page/icon.svg")
+	if err != nil {
+		t.Fatalf("read page/icon.svg: %v", err)
+	}
+	if !bytes.Equal(pageIcon, perchIconSVG) {
+		t.Fatal("helper/page_icon.svg differs from page/icon.svg; copy it over")
+	}
+	if unsupported := perchMarkSVG().Unsupported(); len(unsupported) > 0 {
+		t.Fatalf("page/icon.svg uses unsupported SVG features: %v", unsupported)
+	}
+}
 
 // TestTrayIconTemplateBlackAlpha guards the template contract mygo relies on:
 // light taskbars show the PNG as-is, dark ones whiten its alpha only.

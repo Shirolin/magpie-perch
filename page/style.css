@@ -78,13 +78,11 @@ body {
   gap: 11px;
 }
 
-.brand-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 12px var(--accent);
+.brand-mark {
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
+  color: var(--accent);
 }
 
 h1 {
