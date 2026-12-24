@@ -128,6 +128,7 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 	if themeFlag == "light" || themeFlag == "dark" {
 		prefs.Theme = themeFlag
 	}
+	setUIFontFamily(prefs.UIFontFamily)
 	historyPath := filepath.Join(stateDir, "history.json")
 	if fixturePath != "" {
 		historyPath = "" // keep fixture runs hermetic without touching real history
@@ -1404,6 +1405,7 @@ func (a *perchApp) reloadMagpiePrefsIfChanged() {
 	if newTheme != oldTheme {
 		mygo.Theme.SetSource(themeSourceFor(newTheme))
 	}
+	setUIFontFamily(prefs.UIFontFamily)
 	if newLang != oldLang {
 		mygo.RunOnMain(a.updateTrayLabels)
 	}

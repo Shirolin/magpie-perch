@@ -243,7 +243,7 @@ func calendarTipPredictionColor(cw CalendarWindow) s.Color {
 
 func styleCalendarTip(tip ui.Element, minWidth float32) {
 	tip.Style(
-		s.Font(uiFontFamily),
+		s.Font(uiFontFamily()),
 		s.Direction(s.Vertical),
 		s.MinWidth(s.Px(minWidth)),
 		s.MaxWidth(s.Px(300)),
@@ -375,7 +375,7 @@ func calendarProviderFill(provider string, alphaLight, alphaDark float32) s.Colo
 func renderCalendarView(modelSig *ui.Signal[RenderModel], calSig *ui.Signal[CalendarViewState], filterSig *ui.Signal[CalendarFilter], onClose, onRefresh func()) {
 	ctx := ui.Current()
 	applyPerchTooltipStyle()
-	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Font(uiFontFamily))
+	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr { return s.Font(uiFontFamily()) }))
 	ui.Dynamic(func() {
 		m := modelSig.Get()
 		st := calSig.Get()

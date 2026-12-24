@@ -1,22 +1,78 @@
 package main
 
-import s "github.com/egoist/mygo/style"
+import (
+	"strings"
+	"sync/atomic"
+
+	s "github.com/egoist/mygo/style"
+)
 
 // Typography tokens: one family and one size ramp shared by the HUD, notch,
 // taskbar, calendar and the plugin page (mirrored as --fs-* in page/style.css).
 const (
-	// uiFontFamily is what mygo draws with. Segoe UI Variable Text is
-	// Windows 11's optical-size UI face and stays legible at the ramp's small
-	// sizes; Windows 10 falls back to Segoe UI, and Chinese to Microsoft
-	// YaHei UI.
-	uiFontFamily = `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif`
+	// defaultUIFontFamily is the mygo stack when Magpie's uiFont.family is
+	// unset. Segoe UI Variable Text is Windows 11's optical-size UI face and
+	// stays legible at the ramp's small sizes; Windows 10 falls back to Segoe
+	// UI, and Chinese to Microsoft YaHei UI. A configured Magpie font is
+	// prepended to this stack so missing families still fall back safely.
+	defaultUIFontFamily = `"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif`
 
 	// The taskbar canvas draws through GDI CreateFontW, which cannot drive
-	// a variable font's weight axis: it keeps static Segoe UI and picks
-	// semibold by face name.
-	taskbarFontFace         = "Segoe UI"
-	taskbarFontFaceSemibold = "Segoe UI Semibold"
+	// a variable font's weight axis: by default it keeps static Segoe UI and
+	// picks semibold by face name.
+	defaultTaskbarFontFace         = "Segoe UI"
+	defaultTaskbarFontFaceSemibold = "Segoe UI Semibold"
 )
+
+type uiFonts struct {
+	stack               string
+	taskbarFace         string
+	taskbarFaceSemibold string
+}
+
+// activeUIFonts is published by the preference loader; readers (mygo draw and
+// the taskbar render thread) call the getters below without locking.
+var activeUIFonts atomic.Pointer[uiFonts]
+
+// setUIFontFamily applies Magpie's uiFont.family. An empty or unusable family
+// restores the built-in stack and GDI faces.
+func setUIFontFamily(family string) {
+	family = strings.TrimSpace(family)
+	if family == "" || strings.ContainsAny(family, "\",\n\r") {
+		activeUIFonts.Store(&uiFonts{
+			stack:               defaultUIFontFamily,
+			taskbarFace:         defaultTaskbarFontFace,
+			taskbarFaceSemibold: defaultTaskbarFontFaceSemibold,
+		})
+		return
+	}
+	activeUIFonts.Store(&uiFonts{
+		stack:               `"` + family + `", ` + defaultUIFontFamily,
+		taskbarFace:         family,
+		taskbarFaceSemibold: family,
+	})
+}
+
+func uiFontFamily() string {
+	if f := activeUIFonts.Load(); f != nil {
+		return f.stack
+	}
+	return defaultUIFontFamily
+}
+
+func taskbarFontFace() string {
+	if f := activeUIFonts.Load(); f != nil {
+		return f.taskbarFace
+	}
+	return defaultTaskbarFontFace
+}
+
+func taskbarFontFaceSemibold() string {
+	if f := activeUIFonts.Load(); f != nil {
+		return f.taskbarFaceSemibold
+	}
+	return defaultTaskbarFontFaceSemibold
+}
 
 // The size ramp, in DIPs. Surfaces pick the rungs that fit their density:
 // the compact HUD reads from 2XS to LG, the settings page from LG to 3XL.

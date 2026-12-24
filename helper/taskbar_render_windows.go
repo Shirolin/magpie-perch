@@ -879,7 +879,7 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 				rt.text.draw(c,
 					letter,
 					int(math.Round(cx-half)), 0, int(math.Round(2*half)), h,
-					fontPx, 700, taskbarFontFace, 1, false, ink, glyphAlpha)
+					fontPx, 700, taskbarFontFace(), 1, false, ink, glyphAlpha)
 			}
 		}
 		// Percentage figure to the right of the ring.
@@ -890,7 +890,7 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 			if tw < 1 {
 				tw = 1
 			}
-			rt.text.draw(c, text, tx, 0, tw, h, float64(slot.Font), 600, taskbarFontFaceSemibold, 0, false, ink, 1)
+			rt.text.draw(c, text, tx, 0, tw, h, float64(slot.Font), 600, taskbarFontFaceSemibold(), 0, false, ink, 1)
 		}
 	}
 }
@@ -1242,7 +1242,7 @@ func tbCardHeaderHeight(title string, innerW, cs float64, te *tbTextEngine) floa
 	if titleW < 1 {
 		titleW = 1
 	}
-	n := len(tbWrapLines(title, titleW, fontSizeXL*cs, 600, taskbarFontFaceSemibold, te))
+	n := len(tbWrapLines(title, titleW, fontSizeXL*cs, 600, taskbarFontFaceSemibold(), te))
 	if n < 1 {
 		n = 1
 	}
@@ -1264,8 +1264,8 @@ func tbRowHeadWraps(label, reset string, width, cs float64, te *tbTextEngine) bo
 	if label == "" || reset == "" || te == nil {
 		return false
 	}
-	lw := float64(te.measure(label, fontSizeLG*cs, 600, taskbarFontFaceSemibold))
-	rw := float64(te.measure(reset, fontSizeMD*cs, 400, taskbarFontFace))
+	lw := float64(te.measure(label, fontSizeLG*cs, 600, taskbarFontFaceSemibold()))
+	rw := float64(te.measure(reset, fontSizeMD*cs, 400, taskbarFontFace()))
 	return lw+8*cs+rw > width
 }
 
@@ -1288,10 +1288,10 @@ func tbCardRowHeight(row notchCardWindow, width, cs float64, te *tbTextEngine) f
 	if row.HasBar {
 		h += 6*cs + 4*cs + 4*cs
 		if used := strings.TrimSpace(row.UsedText); used != "" {
-			h += float64(tbWrappedCount(used, width, fontSizeMD*cs, 400, taskbarFontFace, te)) * tbLineH(fontSizeMD*cs)
+			h += float64(tbWrappedCount(used, width, fontSizeMD*cs, 400, taskbarFontFace(), te)) * tbLineH(fontSizeMD*cs)
 		}
 	} else if txt := strings.TrimSpace(row.PctText); txt != "" {
-		h += 2*cs + float64(tbWrappedCount(txt, width, fontSizeMD*cs, 400, taskbarFontFace, te))*tbLineH(fontSizeMD*cs)
+		h += 2*cs + float64(tbWrappedCount(txt, width, fontSizeMD*cs, 400, taskbarFontFace(), te))*tbLineH(fontSizeMD*cs)
 	}
 	return h
 }
@@ -1325,18 +1325,18 @@ func tbCardRowsHeight(rows []notchCardWindow, width, cs float64, te *tbTextEngin
 
 func tbCardContentHeight(cell notchCell, width, cs float64, te *tbTextEngine) float64 {
 	h := 2*notchCardPad*cs + tbCardHeaderHeight(cell.Title, width, cs, te) + 4*cs
-	if n := len(tbWrapLines(cell.Subtitle, width, fontSizeMD*cs, 400, taskbarFontFace, te)); n > 0 {
+	if n := len(tbWrapLines(cell.Subtitle, width, fontSizeMD*cs, 400, taskbarFontFace(), te)); n > 0 {
 		h += float64(n)*tbLineH(fontSizeMD*cs) + 10*cs
 	}
-	if n := len(tbWrapLines(cell.StaleText, width, fontSizeMD*cs, 400, taskbarFontFace, te)); n > 0 {
+	if n := len(tbWrapLines(cell.StaleText, width, fontSizeMD*cs, 400, taskbarFontFace(), te)); n > 0 {
 		h += float64(n)*tbLineH(fontSizeMD*cs) + 10*cs
 	}
-	if n := len(tbWrapLines(cell.ErrorText, width, fontSizeMD*cs, 400, taskbarFontFace, te)); n > 0 {
+	if n := len(tbWrapLines(cell.ErrorText, width, fontSizeMD*cs, 400, taskbarFontFace(), te)); n > 0 {
 		h += float64(n)*tbLineH(fontSizeMD*cs) + 10*cs
 	}
 	noteLH := tbNoteLineH(cs)
 	for _, note := range cell.Notes {
-		if n := len(tbWrapLines(note, width, fontSizeLG*cs, 400, taskbarFontFace, te)); n > 0 {
+		if n := len(tbWrapLines(note, width, fontSizeLG*cs, 400, taskbarFontFace(), te)); n > 0 {
 			h += 6*cs + float64(n)*noteLH
 		}
 	}
@@ -1375,15 +1375,15 @@ func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row not
 		return y + lh
 	}
 	if tbRowHeadWraps(label, reset, innerW, cs, te) {
-		te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink, 1)
+		te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold(), 0, true, pal.ink, 1)
 		y += lh
 		rh := tbLineH(fontSizeMD * cs)
-		te.draw(c, reset, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(rh)), fontSizeMD*cs, 400, taskbarFontFace, 2, true, pal.inkDim, 1)
+		te.draw(c, reset, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(rh)), fontSizeMD*cs, 400, taskbarFontFace(), 2, true, pal.inkDim, 1)
 		y += rh
 	} else {
 		resetW := 0.0
 		if reset != "" {
-			resetW = float64(te.measure(reset, fontSizeMD*cs, 400, taskbarFontFace)) + 8*cs
+			resetW = float64(te.measure(reset, fontSizeMD*cs, 400, taskbarFontFace())) + 8*cs
 			if resetW > innerW/2 {
 				resetW = innerW / 2
 			}
@@ -1391,11 +1391,11 @@ func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row not
 		if label != "" {
 			lw := innerW - resetW
 			if lw > 0 {
-				te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(lw)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink, 1)
+				te.draw(c, label, int(math.Round(x)), int(math.Round(y)), int(math.Round(lw)), int(math.Round(lh)), fontSizeLG*cs, 600, taskbarFontFaceSemibold(), 0, true, pal.ink, 1)
 			}
 		}
 		if reset != "" {
-			te.draw(c, reset, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), fontSizeMD*cs, 400, taskbarFontFace, 2, true, pal.inkDim, 1)
+			te.draw(c, reset, int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(lh)), fontSizeMD*cs, 400, taskbarFontFace(), 2, true, pal.inkDim, 1)
 		}
 		y += lh
 	}
@@ -1415,11 +1415,11 @@ func tbDrawCardRow(c *tbCanvas, snap taskbarSnapshot, pal tbCardPalette, row not
 		}
 		y += barH + 4*cs
 		if used := strings.TrimSpace(row.UsedText); used != "" {
-			y = tbDrawWrapped(te, c, used, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace, pal.inkDim, 1, tbLineH(fontSizeMD*cs))
+			y = tbDrawWrapped(te, c, used, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
 		}
 	} else if txt := strings.TrimSpace(row.PctText); txt != "" {
 		y += 2 * cs
-		y = tbDrawWrapped(te, c, txt, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace, pal.inkDim, 1, tbLineH(fontSizeMD*cs))
+		y = tbDrawWrapped(te, c, txt, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
 	}
 	return y
 }
@@ -1509,17 +1509,17 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 		if g == "" {
 			g = "?"
 		}
-		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), fontSize2XL*cs*0.82, 700, taskbarFontFace, 1, false, pal.ink, 1)
+		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), fontSize2XL*cs*0.82, 700, taskbarFontFace(), 1, false, pal.ink, 1)
 	}
 	if title := strings.TrimSpace(cell.Title); title != "" {
 		titleW := x + innerW - titleX
 		if titleW > 0 {
-			lines := tbWrapLines(title, titleW, fontSizeXL*cs, 600, taskbarFontFaceSemibold, te)
+			lines := tbWrapLines(title, titleW, fontSizeXL*cs, 600, taskbarFontFaceSemibold(), te)
 			lh := tbLineH(fontSizeXL * cs)
 			ty := y + (headH-float64(len(lines))*lh)/2
 			for _, line := range lines {
 				if strings.TrimSpace(line) != "" {
-					te.draw(c, line, int(math.Round(titleX)), int(math.Round(ty)), int(math.Round(titleW)), int(math.Round(lh)), fontSizeXL*cs, 600, taskbarFontFaceSemibold, 0, false, pal.ink, 1)
+					te.draw(c, line, int(math.Round(titleX)), int(math.Round(ty)), int(math.Round(titleW)), int(math.Round(lh)), fontSizeXL*cs, 600, taskbarFontFaceSemibold(), 0, false, pal.ink, 1)
 				}
 				ty += lh
 			}
@@ -1527,15 +1527,15 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 	}
 	y += headH + 4*cs
 	if strings.TrimSpace(cell.Subtitle) != "" {
-		y = tbDrawWrapped(te, c, cell.Subtitle, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace, pal.inkDim, 1, tbLineH(fontSizeMD*cs))
+		y = tbDrawWrapped(te, c, cell.Subtitle, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
 		y += 10 * cs
 	}
 	if strings.TrimSpace(cell.StaleText) != "" {
-		y = tbDrawWrapped(te, c, cell.StaleText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace, pal.inkDim, 1, tbLineH(fontSizeMD*cs))
+		y = tbDrawWrapped(te, c, cell.StaleText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
 		y += 10 * cs
 	}
 	if strings.TrimSpace(cell.ErrorText) != "" {
-		y = tbDrawWrapped(te, c, cell.ErrorText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace, tbColorOf(tokenCrit, dark), 1, tbLineH(fontSizeMD*cs))
+		y = tbDrawWrapped(te, c, cell.ErrorText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), tbColorOf(tokenCrit, dark), 1, tbLineH(fontSizeMD*cs))
 		y += 10 * cs
 	}
 	noteLH := tbNoteLineH(cs)
@@ -1544,7 +1544,7 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 			continue
 		}
 		y += 6 * cs
-		y = tbDrawWrapped(te, c, note, x, y, innerW, fontSizeLG*cs, 400, taskbarFontFace, pal.ink3, 1, noteLH)
+		y = tbDrawWrapped(te, c, note, x, y, innerW, fontSizeLG*cs, 400, taskbarFontFace(), pal.ink3, 1, noteLH)
 	}
 	// Quota windows, wrapping grouped rows in a bordered box.
 	rows := cell.Windows
@@ -1563,7 +1563,7 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 			}
 		} else {
 			y += 12 * cs
-			te.draw(c, notchGroupHeading(grp), int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(tbLineH(fontSizeLG*cs))), fontSizeLG*cs, 600, taskbarFontFaceSemibold, 0, true, pal.ink, 1)
+			te.draw(c, notchGroupHeading(grp), int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(tbLineH(fontSizeLG*cs))), fontSizeLG*cs, 600, taskbarFontFaceSemibold(), 0, true, pal.ink, 1)
 			y += tbLineH(fontSizeLG * cs)
 			y += 6 * cs
 			boxTop := y

@@ -82,9 +82,9 @@ func TestLoadMagpiePrefsAndResolvedModes(t *testing.T) {
 		t.Fatalf("missing settings should yield defaults, got %+v", def)
 	}
 
-	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"quotaLeft":true,"theme":"dark","lang":"zh","accent":"#0D9488","trayUsageEvery":5,"usageAlert":85,"usageOrder":["codex","cursor"],"panelUsageHidden":["openrouter"]}`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"quotaLeft":true,"theme":"dark","lang":"zh","accent":"#0D9488","uiFont":{"family":"LXGW Neo XiHei Plus","weight":400},"trayUsageEvery":5,"usageAlert":85,"usageOrder":["codex","cursor"],"panelUsageHidden":["openrouter"]}`), 0o644)
 	prefs := LoadMagpiePrefs(envEmpty, homeFn)
-	if !prefs.QuotaLeft || prefs.Theme != "dark" || prefs.Lang != "zh" || prefs.Accent != "#0d9488" {
+	if !prefs.QuotaLeft || prefs.Theme != "dark" || prefs.Lang != "zh" || prefs.Accent != "#0d9488" || prefs.UIFontFamily != "LXGW Neo XiHei Plus" {
 		t.Fatalf("unexpected loaded prefs: %+v", prefs)
 	}
 	if prefs.TrayUsageEvery != 5 || len(prefs.UsageOrder) != 2 || len(prefs.PanelUsageHidden) != 1 || prefs.PanelUsageHidden[0] != "openrouter" {
@@ -92,9 +92,9 @@ func TestLoadMagpiePrefsAndResolvedModes(t *testing.T) {
 	}
 
 	// Invalid theme/accent fall back safely
-	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"quotaLeft":false,"theme":"neon","lang":"fr","accent":"red"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"quotaLeft":false,"theme":"neon","lang":"fr","accent":"red","uiFont":{"family":"  \"bad,name\"  "}}`), 0o644)
 	bad := LoadMagpiePrefs(envEmpty, homeFn)
-	if bad.QuotaLeft || bad.Theme != "system" || bad.Lang != "system" || bad.Accent != "" || bad.TrayUsageEvery != 3 {
+	if bad.QuotaLeft || bad.Theme != "system" || bad.Lang != "system" || bad.Accent != "" || bad.UIFontFamily != "" || bad.TrayUsageEvery != 3 {
 		t.Fatalf("invalid prefs should normalize: %+v", bad)
 	}
 
@@ -482,6 +482,21 @@ func TestThemeResolution(t *testing.T) {
 	cfg.Normalize()
 	if cfg.Theme != "follow" {
 		t.Fatalf("normalize should coerce unknown theme to follow, got %q", cfg.Theme)
+	}
+}
+
+func TestUIFontFollowsMagpie(t *testing.T) {
+	defer setUIFontFamily("")
+	setUIFontFamily("LXGW Neo XiHei Plus")
+	if got := uiFontFamily(); !strings.HasPrefix(got, `"LXGW Neo XiHei Plus", "Segoe UI Variable Text"`) {
+		t.Fatalf("font stack should prepend the Magpie family and keep fallbacks, got %q", got)
+	}
+	if taskbarFontFace() != "LXGW Neo XiHei Plus" || taskbarFontFaceSemibold() != "LXGW Neo XiHei Plus" {
+		t.Fatalf("taskbar faces should follow the Magpie family, got %q / %q", taskbarFontFace(), taskbarFontFaceSemibold())
+	}
+	setUIFontFamily("")
+	if uiFontFamily() != defaultUIFontFamily || taskbarFontFace() != defaultTaskbarFontFace || taskbarFontFaceSemibold() != defaultTaskbarFontFaceSemibold {
+		t.Fatalf("empty family should restore defaults")
 	}
 }
 

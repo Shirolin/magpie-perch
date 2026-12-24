@@ -418,7 +418,7 @@ func buildAccountCardMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks, a Accoun
 // applyPerchTooltipStyle paints hover tips with the window's own surface and ink.
 func applyPerchTooltipStyle() {
 	ui.Current().SetTooltipStyle(s.Of(
-		s.Font(uiFontFamily),
+		s.Font(uiFontFamily()),
 		s.MaxWidth(320),
 		s.Padding(6, 10),
 		s.Radius(8),
@@ -433,7 +433,7 @@ func applyPerchTooltipStyle() {
 func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 	ctx := ui.Current()
 	applyPerchTooltipStyle()
-	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Font(uiFontFamily))
+	ctx.Root().Style(s.Background(s.Transparent), s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr { return s.Font(uiFontFamily()) }))
 
 	container := ui.Column().Style(
 		s.Width(s.Fill),
@@ -1441,7 +1441,13 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 						labelRow.Tooltip(a.DisplayTitle())
 					}
 
-					ui.Row().Style(s.Align(s.Center), s.Gap(7), s.NoShrink(true)).Children(func() {
+					colWidth := float32(48)
+					rightGap := float32(7)
+					if len(PrimaryWindows(a, 3)) >= 3 {
+						// 3-window rows use short labels ("5h", "7d"); keep columns narrow so names fit.
+						colWidth = 44
+					}
+					ui.Row().Style(s.Align(s.Center), s.Gap(rightGap), s.NoShrink(true)).Children(func() {
 						if strings.TrimSpace(a.Error) != "" {
 							ui.Text(tr(m.Lang, "未知", "Unknown")).Style(
 								s.FontSize(fontSizeSM),
@@ -1514,7 +1520,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 								if winItem.Credits && winItem.ClampedUsed() >= 100 {
 									txt = tr(m.Lang, "赠", "+")
 								}
-								ui.Column().Style(s.Width(s.Px(44)), s.Align(s.Center), s.Gap(1.5), s.NoShrink(true)).Children(func() {
+								ui.Column().Style(s.Width(s.Px(colWidth)), s.Align(s.Center), s.Gap(1.5), s.NoShrink(true)).Children(func() {
 									ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(2)).Children(func() {
 										ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 											ui.Text(MicroWindowLabel(winItem.Name, m.Lang)).Style(
@@ -1537,6 +1543,7 @@ func renderNumbersList(m RenderModel, cb uiCallbacks) {
 											s.FontWeight(s.Semibold),
 											s.FontFeatures("tnum"),
 											s.SingleLine(true),
+											s.NoShrink(true),
 											s.TextColor(numCol),
 										)
 									})

@@ -16,6 +16,7 @@ type MagpiePrefs struct {
 	Theme            string   // "system" | "light" | "dark"
 	Lang             string   // raw pref: "system" | "en" | "zh"
 	Accent           string   // "#rrggbb" or "" for Magpie's default accent
+	UIFontFamily     string   // Magpie uiFont.family; "" keeps the built-in font stack
 	TrayUsageEvery   int      // minutes between Magpie tray usage refreshes (default 3)
 	UsageOrder       []string // Usage page provider order
 	PanelUsageHidden []string // provider ids hidden from Magpie's tray panel Allowances tab
@@ -31,6 +32,7 @@ func (p MagpiePrefs) sameAs(q MagpiePrefs) bool {
 		p.Theme == q.Theme &&
 		p.Lang == q.Lang &&
 		p.Accent == q.Accent &&
+		p.UIFontFamily == q.UIFontFamily &&
 		p.TrayUsageEvery == q.TrayUsageEvery &&
 		slices.Equal(p.UsageOrder, q.UsageOrder) &&
 		slices.Equal(p.PanelUsageHidden, q.PanelUsageHidden)
@@ -60,6 +62,14 @@ func magpieConfigDirs(lookupEnv func(string) string, userHome func() (string, er
 		}
 	}
 	return dirs
+}
+
+func normalizeUIFontFamily(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.ContainsAny(v, "\",\n\r") {
+		return ""
+	}
+	return v
 }
 
 func normalizeThemePref(v string) string {
@@ -151,10 +161,13 @@ func LoadMagpiePrefs(lookupEnv func(string) string, userHome func() (string, err
 			continue
 		}
 		var s struct {
-			QuotaLeft        bool     `json:"quotaLeft"`
-			Theme            string   `json:"theme"`
-			Lang             string   `json:"lang"`
-			Accent           string   `json:"accent"`
+			QuotaLeft bool   `json:"quotaLeft"`
+			Theme     string `json:"theme"`
+			Lang      string `json:"lang"`
+			Accent    string `json:"accent"`
+			UIFont    struct {
+				Family string `json:"family"`
+			} `json:"uiFont"`
 			TrayUsageEvery   int      `json:"trayUsageEvery"`
 			UsageOrder       []string `json:"usageOrder"`
 			PanelUsageHidden []string `json:"panelUsageHidden"`
@@ -166,6 +179,7 @@ func LoadMagpiePrefs(lookupEnv func(string) string, userHome func() (string, err
 		prefs.Theme = normalizeThemePref(s.Theme)
 		prefs.Lang = normalizeLangPref(s.Lang)
 		prefs.Accent = normalizeAccentPref(s.Accent)
+		prefs.UIFontFamily = normalizeUIFontFamily(s.UIFont.Family)
 		if s.TrayUsageEvery > 0 {
 			prefs.TrayUsageEvery = s.TrayUsageEvery
 		}
