@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Cache downloaded platform helpers per version (`bin/release/v<version>/`) with atomic writes, fetch timeouts and old-version cleanup so subsequent launches and restarts work completely offline without double-copying.
+- Stop crash-loop retries immediately on deterministic environment failures (Linux missing GTK 4 / missing display, macOS instant `SIGKILL`) and show an actionable diagnostic banner in the settings page until the helper starts cleanly.
+
 ## 0.4.0
 
 - Helper runs on macOS and Linux (X11 / XWayland) as well as Windows. The settings page hides the Windows-only taskbar surface off Windows.

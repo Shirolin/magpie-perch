@@ -1,6 +1,6 @@
 {
   "name": "magpie-perch",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Native floating quota HUD for Magpie on Windows, macOS and Linux — glass & minimal numbers styles, tray, multi-monitor, zero WebView. 栖木：Magpie 的原生额度悬浮窗插件",
   "type": "module",
   "main": "./index.ts",
