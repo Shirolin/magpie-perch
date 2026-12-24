@@ -2,61 +2,44 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"image"
-	"image/color"
+	"image/draw"
 	"image/png"
-	"math"
+	"sync"
 )
 
-// makeTrayIconPNG generates a crisp 32x32 monochrome template PNG (a minimalist bird-on-perch mark)
-// so Windows dark/light taskbars tint it cleanly via IconIsTemplate: true.
-func makeTrayIconPNG() []byte {
-	const size = 32
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+//go:embed tray.png
+var trayIconSource []byte
 
-	set := func(x, y int, a uint8) {
-		if x < 0 || x >= size || y < 0 || y >= size {
+var (
+	trayIconOnce     sync.Once
+	trayIconTemplate []byte
+)
+
+// makeTrayIconPNG returns the 32x32 monochrome template tray icon as a black
+// PNG carrying the shape in its alpha channel. mygo shows it as-is on a light
+// taskbar (black stands out) and whitens it on a dark one (alpha only), which
+// matches IconIsTemplate: true; tray.png itself has a white foreground.
+func makeTrayIconPNG() []byte {
+	trayIconOnce.Do(func() {
+		src, err := png.Decode(bytes.NewReader(trayIconSource))
+		if err != nil {
+			trayIconTemplate = trayIconSource
 			return
 		}
-		cur := img.NRGBAAt(x, y)
-		if a > cur.A {
-			img.SetNRGBA(x, y, color.NRGBA{R: 0, G: 0, B: 0, A: a})
+		b := src.Bounds()
+		img := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		draw.Draw(img, img.Bounds(), src, b.Min, draw.Src)
+		for i := 3; i < len(img.Pix); i += 4 {
+			img.Pix[i-3], img.Pix[i-2], img.Pix[i-1] = 0, 0, 0
 		}
-	}
-
-	// Draw horizontal perch bar near bottom (y = 22..25, x = 4..27) with rounded ends.
-	for y := 22; y <= 25; y++ {
-		for x := 4; x <= 27; x++ {
-			set(x, y, 240)
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			trayIconTemplate = trayIconSource
+			return
 		}
-	}
-	// Draw stylized ring/gauge arc above the perch representing quota perch.
-	cx, cy := 16.0, 14.0
-	for y := 2; y < 24; y++ {
-		for x := 2; x < 30; x++ {
-			dx := float64(x) + 0.5 - cx
-			dy := float64(y) + 0.5 - cy
-			dist := math.Hypot(dx, dy)
-			// Outer ring r in [6.2, 9.2]
-			if dist >= 6.0 && dist <= 9.5 {
-				alpha := 1.0
-				if dist < 6.8 {
-					alpha = (dist - 6.0) / 0.8
-				} else if dist > 8.7 {
-					alpha = (9.5 - dist) / 0.8
-				}
-				if alpha > 0 {
-					set(x, y, uint8(math.Min(255, alpha*255)))
-				}
-			}
-			// Center dot r <= 2.5
-			if dist <= 2.6 {
-				set(x, y, 245)
-			}
-		}
-	}
-
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
+		trayIconTemplate = buf.Bytes()
+	})
+	return trayIconTemplate
 }
