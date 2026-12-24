@@ -617,23 +617,18 @@ func renderHeader(m RenderModel, cb uiCallbacks) {
 	).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 			ink := s.LightDark(s.RGBA(20, 24, 34, 0.84), s.RGBA(236, 240, 248, 0.86))
+			// The mark itself carries connection state via its currentColor tint.
+			markColor := accentColor(m.Accent)
+			if !m.Connected {
+				markColor = tokenCrit.color()
+			} else if m.Refreshing {
+				markColor = tokenWarn.color()
+			}
 			ui.Icon(perchMarkSVG()).Style(
 				s.Width(s.Px(14)),
 				s.Height(s.Px(14)),
 				s.NoShrink(true),
-				s.TextColor(ink),
-			)
-			dotColor := accentColor(m.Accent)
-			if !m.Connected {
-				dotColor = tokenCrit.color()
-			} else if m.Refreshing {
-				dotColor = tokenWarn.color()
-			}
-			ui.Box().Style(
-				s.Width(s.Px(5.5)),
-				s.Height(s.Px(5.5)),
-				s.Radius(3),
-				s.Background(dotColor),
+				s.TextColor(markColor),
 			)
 			title := tr(m.Lang, "栖木", "Perch")
 			if m.Style != "numbers" {
