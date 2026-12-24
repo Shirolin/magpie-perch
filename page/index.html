@@ -22,7 +22,7 @@
         </svg>
         <div>
           <h1 data-i18n="Magpie Perch · Quota HUD">Magpie Perch · Quota HUD</h1>
-          <p class="subtitle" data-i18n="Native Windows Acrylic floating HUD; changes apply live">Native Windows Acrylic floating HUD; changes apply live</p>
+          <p class="subtitle" data-i18n="Native floating quota HUD; changes apply live">Native floating quota HUD; changes apply live</p>
         </div>
       </div>
       <div id="save-status" class="status-pill" aria-live="polite" data-i18n="Reading settings…">Reading settings…</div>
@@ -47,7 +47,7 @@
         <div class="control-row">
           <div class="control-label">
             <span data-i18n="Display surface">Display surface</span>
-            <span class="hint" data-i18n="Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.">Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.</span>
+            <span class="hint" data-i18n="Choose where Perch lives: free HUD or edge notch. On Windows you can also dock a taskbar strip. Switching away from the taskbar remembers your notch position.">Choose where Perch lives: free HUD or edge notch. On Windows you can also dock a taskbar strip. Switching away from the taskbar remembers your notch position.</span>
           </div>
         </div>
         <div class="surface-grid" id="surface-group" role="radiogroup" aria-label="Display surface" data-i18n-aria-label="Display surface">
@@ -59,7 +59,7 @@
             <strong data-i18n="Edge notch">Edge notch</strong>
             <span data-i18n="Thin docked strip with quota rings and hover cards">Thin docked strip with quota rings and hover cards</span>
           </button>
-          <button type="button" class="surface-option" data-surface="taskbar" role="radio">
+          <button type="button" class="surface-option" data-surface="taskbar" data-windows-only="true" role="radio">
             <strong data-i18n="Taskbar">Taskbar</strong>
             <span data-i18n="Native strip placed in a free gap on the Windows taskbar">Native strip placed in a free gap on the Windows taskbar</span>
           </button>
@@ -123,7 +123,7 @@
         <div class="control-row">
           <div class="control-label">
             <span data-i18n="Quota alert notifications">Quota alert notifications</span>
-            <span class="hint" data-i18n="Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications">Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications</span>
+            <span class="hint" data-i18n="Shows a system notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications">Shows a system notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications</span>
           </div>
           <div class="seg-group" id="alert-group" role="group" aria-label="Quota alerts" data-i18n-aria-label="Quota alerts">
             <button type="button" class="seg-btn" data-alert="follow" data-i18n="Follow Magpie">Follow Magpie</button>

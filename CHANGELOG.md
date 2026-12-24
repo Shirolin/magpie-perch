@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Helper runs on macOS and Linux (X11 / XWayland) as well as Windows. The settings page hides the Windows-only taskbar surface off Windows.
+- Missing platform helpers download from the matching GitHub Release and are checked against `SHA256SUMS`. The npm package still ships the Windows x64 exe.
+- HUD glass falls back to a nearly opaque veil when MyGo reports no vibrancy. macOS helpers run as accessory apps (no Dock icon).
+
 ## 0.3.0
 
 - New icon family: colour app icon, monochrome `currentColor` page icon, template tray PNG and a multi-size Windows icon embedded into the helper exe at build time.

@@ -321,8 +321,18 @@ func accentBorderColor(hex string) s.Color {
 	return s.LightDark(s.RGBA(r, g, b, 0.14), s.RGBA(r, g, b, 0.18))
 }
 
+func hudMaterialActive() bool {
+	ctx := ui.Current()
+	if ctx == nil {
+		return true
+	}
+	return ctx.Vibrancy().Get()
+}
+
 // glassVeilColor maps user opacity slider (0.30..1.00) to the background veil alpha
-// painted over Windows 11 Acrylic while keeping window-level Opacity = 1.0.
+// painted over the system material while keeping window-level Opacity = 1.0.
+// When MyGo reports no vibrancy (Linux, or transparency turned off), the veil
+// becomes nearly opaque so text stays readable.
 func glassVeilColor(styleMode string, opacity float64) s.Color {
 	t := float32((opacity - 0.30) / 0.70)
 	if t < 0 {
@@ -330,6 +340,18 @@ func glassVeilColor(styleMode string, opacity float64) s.Color {
 	}
 	if t > 1 {
 		t = 1
+	}
+	if !hudMaterialActive() {
+		if styleMode == "numbers" {
+			return s.LightDark(
+				s.RGBA(246, 248, 252, 0.94+0.05*t),
+				s.RGBA(16, 19, 26, 0.90+0.08*t),
+			)
+		}
+		return s.LightDark(
+			s.RGBA(244, 247, 251, 0.94+0.05*t),
+			s.RGBA(16, 19, 26, 0.90+0.08*t),
+		)
 	}
 	if styleMode == "numbers" {
 		return s.LightDark(
@@ -1146,7 +1168,8 @@ func renderGlassCards(m RenderModel, cb uiCallbacks) {
 							renderPaceBar(fillPct, barCol, pace, m.PercentMode, m.ShowPaceMarks, stale, 5.0, s.Grow(1))
 
 							ui.Text(pctText).Style(
-								s.Width(s.Px(33)),
+								s.Width(s.Px(40)),
+								s.MaxLines(1),
 								s.NoShrink(true),
 								s.TextAlign(s.End),
 								s.FontSize(fontSizeMD),

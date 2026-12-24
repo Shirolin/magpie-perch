@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -19,6 +20,7 @@ import {
   type PluginEntrySnapshot,
   type PluginOptions,
 } from "./config-sync.ts";
+import { ensureDownloadedHelper, type FetchLike } from "./helper-fetch.ts";
 import {
   getPluginRoot,
   resolveBundledHelperPath,
@@ -72,15 +74,25 @@ export class RestartGuard {
   }
 }
 
+function stagedHelperName(hash: string, bundledPath: string): string {
+  return bundledPath.toLowerCase().endsWith(".exe")
+    ? `magpie-perch-${hash}.exe`
+    : `magpie-perch-${hash}`;
+}
+
+function isStagedHelperName(file: string): boolean {
+  return file.startsWith("magpie-perch-") && !file.includes(".tmp") && (file.endsWith(".exe") || !file.includes("."));
+}
+
 /**
- * Copies the bundled Windows .exe into the user state dir keyed by SHA-256 so running the
+ * Copies the bundled helper into the user state dir keyed by SHA-256 so running the
  * helper never locks files inside Magpie's plugin install directory during updates/removal.
  */
 export function stageHelperBinary(bundledExe: string, stateDir: string): string {
   const hash = createHash("sha256").update(readFileSync(bundledExe)).digest("hex").slice(0, 12);
   const binCacheDir = join(stateDir, "bin");
   mkdirSync(binCacheDir, { recursive: true });
-  const targetName = `magpie-perch-${hash}.exe`;
+  const targetName = stagedHelperName(hash, bundledExe);
   const targetPath = join(binCacheDir, targetName);
 
   if (!existsSync(targetPath)) {
@@ -94,11 +106,18 @@ export function stageHelperBinary(bundledExe: string, stateDir: string): string 
     copyFileSync(tmpPath, targetPath);
     rmSync(tmpPath, { force: true });
   }
+  if (process.platform !== "win32") {
+    try {
+      chmodSync(targetPath, 0o755);
+    } catch {
+      /* ignore */
+    }
+  }
 
   // Best-effort cleanup of older staged binaries
   try {
     for (const file of readdirSync(binCacheDir)) {
-      if (file !== targetName && file.startsWith("magpie-perch-") && file.endsWith(".exe")) {
+      if (file !== targetName && isStagedHelperName(file)) {
         try {
           rmSync(join(binCacheDir, file), { force: true });
         } catch {
@@ -113,6 +132,15 @@ export function stageHelperBinary(bundledExe: string, stateDir: string): string 
   return targetPath;
 }
 
+function readPluginVersion(pluginRoot: string): string {
+  try {
+    const pkg = JSON.parse(readFileSync(join(pluginRoot, "package.json"), "utf8")) as { version?: string };
+    return typeof pkg.version === "string" ? pkg.version.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 export interface SupervisorOptions {
   pluginRoot?: string;
   env?: NodeJS.ProcessEnv;
@@ -123,6 +151,8 @@ export interface SupervisorOptions {
   spawnFn?: typeof spawn;
   readEntryFn?: (root: string, env: NodeJS.ProcessEnv) => PluginEntrySnapshot;
   logFn?: (msg: string) => void;
+  fetchFn?: FetchLike;
+  ensureHelperFn?: (pluginRoot: string, stateDir: string) => Promise<string | null>;
 }
 
 export class HelperSupervisor {
@@ -137,6 +167,8 @@ export class HelperSupervisor {
   private readonly spawnFn: typeof spawn;
   private readonly readEntryFn: (root: string, env: NodeJS.ProcessEnv) => PluginEntrySnapshot;
   private readonly logFn: (msg: string) => void;
+  private readonly fetchFn?: FetchLike;
+  private readonly ensureHelperFn?: (pluginRoot: string, stateDir: string) => Promise<string | null>;
 
   private child: ChildProcess | null = null;
   private startedAt = 0;
@@ -146,6 +178,7 @@ export class HelperSupervisor {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private lastConfigJson = "";
   private stagedExe: string | null = null;
+  private launching = false;
 
   constructor(opts: SupervisorOptions = {}) {
     this.pluginRoot = opts.pluginRoot ?? getPluginRoot();
@@ -159,6 +192,8 @@ export class HelperSupervisor {
     this.spawnFn = opts.spawnFn ?? spawn;
     this.readEntryFn = opts.readEntryFn ?? readPluginEntry;
     this.logFn = opts.logFn ?? ((m) => console.error(`[magpie-perch] ${m}`));
+    this.fetchFn = opts.fetchFn;
+    this.ensureHelperFn = opts.ensureHelperFn;
 
     if (opts.initialOptions) {
       this.writeConfigIfChanged(normalizeHelperConfig(opts.initialOptions, Date.now()));
@@ -179,10 +214,40 @@ export class HelperSupervisor {
 
   start(): void {
     if (this.stopped) return;
+    void this.beginStart();
+  }
 
+  private async resolveHelperPath(): Promise<string | null> {
+    if (this.ensureHelperFn) {
+      return this.ensureHelperFn(this.pluginRoot, this.stateDir);
+    }
     const bundled = resolveBundledHelperPath(this.pluginRoot);
+    if (bundled) return bundled;
+    const version = readPluginVersion(this.pluginRoot);
+    if (!version) {
+      this.logFn("package.json version missing; cannot download helper.");
+      return null;
+    }
+    try {
+      this.logFn(`Downloading helper for ${process.platform}/${process.arch} from GitHub Release v${version}…`);
+      return await ensureDownloadedHelper({
+        stateDir: this.stateDir,
+        version,
+        fetchFn: this.fetchFn,
+      });
+    } catch (err) {
+      this.logFn(`Failed to download helper: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  private async beginStart(): Promise<void> {
+    if (this.stopped) return;
+
+    const bundled = await this.resolveHelperPath();
+    if (this.stopped) return;
     if (!bundled) {
-      this.logFn(`No precompiled Windows helper found for ${process.platform}/${process.arch}; settings page remains active.`);
+      this.logFn(`No helper binary found for ${process.platform}/${process.arch}; settings page remains active.`);
       return;
     }
 
@@ -223,8 +288,22 @@ export class HelperSupervisor {
   }
 
   private launchHelper(): void {
+    void this.launchHelperAsync();
+  }
+
+  private async launchHelperAsync(): Promise<void> {
+    if (this.launching) return;
+    this.launching = true;
+    try {
+      await this.launchHelperLocked();
+    } finally {
+      this.launching = false;
+    }
+  }
+
+  private async launchHelperLocked(): Promise<void> {
     // Re-stage on every launch so a rebuilt bundled helper is picked up by a plain helper restart.
-    const bundled = resolveBundledHelperPath(this.pluginRoot);
+    const bundled = await this.resolveHelperPath();
     if (bundled) {
       try {
         this.stagedExe = stageHelperBinary(bundled, this.stateDir);
@@ -243,11 +322,16 @@ export class HelperSupervisor {
       "--stdin-eof-exit",
     ];
 
+    const env = { ...this.env };
+    if (process.platform === "linux" && !String(env.GDK_BACKEND || "").trim()) {
+      env.GDK_BACKEND = "x11";
+    }
+
     this.startedAt = Date.now();
     const child = this.spawnFn(this.stagedExe, args, {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      env: this.env,
+      env,
     });
     this.child = child;
 

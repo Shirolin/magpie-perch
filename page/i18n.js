@@ -5,7 +5,7 @@
 
   const ZH = {
     "Magpie Perch · Quota HUD": "栖木 · 额度悬浮窗",
-    "Native Windows Acrylic floating HUD; changes apply live": "Windows 原生毛玻璃桌面悬浮窗，配置修改后自动热生效",
+    "Native floating quota HUD; changes apply live": "原生额度悬浮窗，配置修改后自动热生效",
     "Reading settings…": "正在读取设置…",
     "Perch": "栖木",
 
@@ -117,7 +117,7 @@
     "Reset sound": "重置提示音",
     "Plays a short chime with the reset notification": "重置提醒出现时播放提示音",
     "Display surface": "显示表面",
-    "Choose where Perch lives: free HUD, edge notch, or the Windows taskbar strip. Switching away from the taskbar remembers your notch position.": "选择栖木的显示位置：自由 HUD、贴边 Notch 或 Windows 任务栏条。从任务栏切走时会记住贴边 Notch 的位置。",
+    "Choose where Perch lives: free HUD or edge notch. On Windows you can also dock a taskbar strip. Switching away from the taskbar remembers your notch position.": "选择栖木的显示位置：自由 HUD 或贴边 Notch。Windows 上还可以停靠任务栏条。从任务栏切走时会记住贴边 Notch 的位置。",
     "Free HUD": "自由 HUD",
     "Draggable floating cards on the desktop": "可拖动的桌面悬浮卡片",
     "Thin docked strip with quota rings and hover cards": "贴边的细长额度圆环条与悬停卡片",
@@ -151,7 +151,7 @@
     "Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)": "留空或 0 表示自动读取 Magpie 的 gateway.json / settings.json（默认 3425）",
     "Auto (3425)": "自动 (3425)",
     "Quota alert notifications": "额度提醒通知",
-    "Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications": "用量首次越过警戒阈值或耗尽时弹出 Windows 系统通知，不会重复打扰；仅对已显示的账号生效。选择「跟随 Magpie」则完全由 Magpie 按自己的 usageAlert 规则提醒，悬浮窗不再重复弹通知",
+    "Shows a system notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications": "用量首次越过警戒阈值或耗尽时弹出系统通知，不会重复打扰；仅对已显示的账号生效。选择「跟随 Magpie」则完全由 Magpie 按自己的 usageAlert 规则提醒，悬浮窗不再重复弹通知",
     "Shows a Windows notification when a visible account first crosses the warn threshold or is exhausted, without repeats": "用量首次越过警戒阈值或耗尽时弹出 Windows 系统通知，不会重复打扰；仅对已显示的账号生效",
     "Quota alerts": "额度提醒通知",
     "Off": "关闭",

@@ -3,8 +3,8 @@
 
   <h1>Magpie Perch</h1>
 
-  <p><b>A native Windows Acrylic floating quota HUD plugin for <a href="https://usemagpie.ai">Magpie</a></b></p>
-  <p>Keeps every subscription, coding plan and balance key on your desktop — never steals focus, zero WebView, one self-contained exe.</p>
+  <p><b>A native floating quota HUD plugin for <a href="https://usemagpie.ai">Magpie</a></b></p>
+  <p>Keeps every subscription, coding plan and balance key on your desktop — never steals focus, zero WebView. Runs on Windows, macOS and Linux (X11 / XWayland).</p>
 
   <p>
     <a href="README.md">简体中文</a> | <b>English</b>
@@ -14,7 +14,7 @@
     <a href="https://www.npmjs.com/package/magpie-perch"><img src="https://img.shields.io/npm/v/magpie-perch?style=flat-square&label=version&color=blue" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/magpie-perch"><img src="https://img.shields.io/npm/dm/magpie-perch?style=flat-square&label=downloads%2Fmonth" alt="npm downloads" /></a>
     <img src="https://img.shields.io/badge/Magpie-plugin-8b5cf6?style=flat-square" alt="Magpie plugin" />
-    <img src="https://img.shields.io/badge/Platform-Windows%2011-0078d7?style=flat-square&logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d7?style=flat-square" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27-00add8?style=flat-square&logo=go&logoColor=white" alt="Go" />
     <img src="https://img.shields.io/badge/UI-MyGo%20(no%20WebView)-34e094?style=flat-square" alt="MyGo" />
     <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="License" />
@@ -221,7 +221,7 @@ Two layers with separate responsibilities:
 Requirements: `Go >= 1.27` (pure Go, no CGO / MSVC), `Bun >= 1.2`.
 
 ```powershell
-# 1. Build the native Windows helper (windows/amd64 by default, --arch arm64 supported)
+# 1. Build the helper for this machine (optional --os windows|darwin|linux and --arch amd64|arm64)
 bun run build:helper
 
 # 2. Run all unit tests (Bun plugin contract tests + Go helper logic tests)
@@ -246,7 +246,7 @@ git tag v0.2.1
 git push origin v0.2.1
 ```
 
-`.github/workflows/release.yml` runs on a Windows runner to verify the version, test, rebuild the exe, publish to npm (Trusted Publishing; bind this repository and `release.yml` in the npm package settings) and create the GitHub Release.
+`.github/workflows/release.yml` verifies the version and runs tests on Windows, builds helpers on Windows / macOS / Linux runners, packs the Windows exe into npm (Trusted Publishing; bind this repository and `release.yml` in the npm package settings) and uploads every platform binary plus `SHA256SUMS` to the GitHub Release.
 
 ## Project layout
 
@@ -270,7 +270,9 @@ magpie-perch/
 
 ## Known limitations
 
-- **Platform**: the first release ships and runs a native Windows (`win32/x64`) HUD only; the code is split into `win32_windows.go` / `win32_other.go` so macOS / Linux can be added later.
+- **Platform**: the npm package still ships the Windows (`win32/x64`) exe. macOS (arm64 / x64) and Linux (x64 / arm64) helpers are published on the matching GitHub Release; if `bin/` has no binary for the current platform, the plugin downloads it and checks `SHA256SUMS`.
+- **Linux**: needs GTK 4 (uses Vulkan when a GPU is available and falls back to Cairo/CPU rendering otherwise). X11 / XWayland is the supported path; the plugin sets `GDK_BACKEND=x11` when that variable is unset. Native Wayland cannot reliably provide global pointer position, always-on-top or edge docking (GNOME has no layer-shell) and is unsupported. Linux has no system vibrancy, so the HUD falls back to a nearly opaque card.
+- **macOS**: the helper runs as an accessory app (no Dock icon). CI applies an ad-hoc signature; Gatekeeper may block a downloaded binary that carries a quarantine flag until it is allowed or later notarized.
 - **Windows 10 and RDP**: Windows 10 lacks `DWMWA_SYSTEMBACKDROP_TYPE`, and Windows 11 disables Acrylic by policy in RDP sessions or when transparency effects are off; the HUD gracefully falls back to translucent matte rounded cards.
 - **Account list sync timing**: the sandboxed page cannot reach the gateway, so the helper syncs the sanitized account list back into plugin options after first launch; if the list is empty when the page opens, reopen it after 1–2 seconds.
 - **Write throttling**: Magpie allows one `magpie.options.set()` per second; slider drags are coalesced and saved every 1.1 s.

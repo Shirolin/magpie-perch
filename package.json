@@ -1,7 +1,7 @@
 {
   "name": "magpie-perch",
   "version": "0.3.0",
-  "description": "Native Windows Acrylic floating quota HUD for Magpie — glass & minimal numbers styles, tray, multi-monitor, zero WebView. 栖木：Magpie 的 Windows 原生额度悬浮窗插件",
+  "description": "Native floating quota HUD for Magpie on Windows, macOS and Linux — glass & minimal numbers styles, tray, multi-monitor, zero WebView. 栖木：Magpie 的原生额度悬浮窗插件",
   "type": "module",
   "main": "./index.ts",
   "exports": {
@@ -39,6 +39,8 @@
     "hud",
     "usage",
     "windows",
+    "macos",
+    "linux",
     "acrylic",
     "mygo",
     "native",
@@ -51,14 +53,15 @@
     "build:helper": "bun scripts/build-helper.mjs",
     "test:helper": "cd helper && go test -v -tags \"mygo_nowebview,mygo_noinspector\" ./...",
     "test:plugin": "bun test",
-    "test": "bun run test:plugin && bun run test:helper"
+    "test": "bun run test:plugin && bun run test:helper",
+    "verify:linux": "bun scripts/verify-linux-wsl.mjs"
   },
   "magpie": {
     "name": "栖木 · Magpie Perch",
     "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/main/docs/icon.svg",
     "summary": {
-      "zh": "Windows 原生毛玻璃额度悬浮窗（玻璃 / 圆环 / 数值 / 单账号卡，透明度可调，托盘与多屏位置记忆）",
-      "en": "Native Windows glass floating quota HUD for Magpie with glass, rings, numbers, and single-account tab styles"
+      "zh": "原生额度悬浮窗（玻璃 / 圆环 / 数值 / 单账号卡，透明度可调，托盘与多屏位置记忆；支持 Windows、macOS 与 Linux X11）",
+      "en": "Native floating quota HUD for Magpie with glass, rings, numbers, and single-account tab styles on Windows, macOS and Linux"
     },
     "permissions": [
       "providers:list"

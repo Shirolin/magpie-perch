@@ -54,6 +54,7 @@
   const NOTCH_SHOWS = ["show", "hover", "hide"];
   const NOTCH_EDGES = ["right", "left", "top", "bottom"];
   const DISPLAY_SURFACES = ["hud", "notch", "taskbar"];
+  const IS_WINDOWS = /Win/i.test(navigator.platform || "") || /Windows/i.test(navigator.userAgent || "");
   const TASKBAR_MODES = ["off", "left", "right"];
   const NOTCH_WEEKLY = ["off", "inside", "outside"];
   const NOTCH_AAS = ["off", "subpixel", "vector", "ssaa", "ssaa8x", "ultra"];
@@ -274,7 +275,8 @@
     const rawTaskbarMode = typeof src.taskbarMode === "string" ? src.taskbarMode.trim().toLowerCase() : "";
     const parsedTaskbarMode = TASKBAR_MODES.includes(rawTaskbarMode) ? rawTaskbarMode : "off";
     const rawSurface = typeof src.surface === "string" ? src.surface.trim().toLowerCase() : "";
-    const surface = DISPLAY_SURFACES.includes(rawSurface) ? rawSurface : parsedTaskbarMode !== "off" ? "taskbar" : "hud";
+    let surface = DISPLAY_SURFACES.includes(rawSurface) ? rawSurface : parsedTaskbarMode !== "off" ? "taskbar" : "hud";
+    if (!IS_WINDOWS && surface === "taskbar") surface = "hud";
     const taskbarMode = surface === "taskbar" && parsedTaskbarMode === "off" ? "left" : parsedTaskbarMode;
     let notchRecentreAt = Number(src.notchRecentreAt);
     if (!Number.isFinite(notchRecentreAt) || notchRecentreAt < 0) notchRecentreAt = 0;
@@ -461,7 +463,10 @@
     }
     if (styleCard) styleCard.classList.toggle("surface-inactive", state.surface !== "hud");
     setHidden(styleInactiveNote, state.surface === "hud");
-    setHidden(taskbarBlock, state.surface !== "taskbar");
+    setHidden(taskbarBlock, !IS_WINDOWS || state.surface !== "taskbar");
+    for (const btn of surfaceBtns) {
+      if (btn.dataset.windowsOnly === "true") setHidden(btn, !IS_WINDOWS);
+    }
 
     for (const btn of taskbarModeBtns) {
       btn.classList.toggle("active", btn.dataset.taskbarMode === state.taskbarMode);

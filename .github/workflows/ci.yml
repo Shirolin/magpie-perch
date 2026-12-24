@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-latest }
+          - { name: Linux, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: helper/go.mod
+          cache-dependency-path: helper/go.sum
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Linux GTK4 and Xvfb runtime
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-1 xvfb dbus-x11
+
+      - name: Plugin tests
+        run: bun test
+
+      - name: Helper tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" \
+              bash -c 'cd helper && go test -count=1 -tags "mygo_nowebview,mygo_noinspector" ./...'
+          else
+            (cd helper && go test -count=1 -tags "mygo_nowebview,mygo_noinspector" ./...)
+          fi
+
+      - name: Build current-platform helper
+        run: bun scripts/build-helper.mjs
+
+      - name: Verify macOS ad-hoc signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --strict bin/magpie-perch-darwin-*
+
+      - name: Smoke capture and probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-artifacts
+          bin="$(bun -e 'import { helperBinaryName } from "./src/paths.ts"; console.log("bin/" + helperBinaryName());')"
+          echo "Using binary: $bin"
+
+          run_helper() {
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" "$bin" "$@"
+            else
+              "$bin" "$@"
+            fi
+          }
+
+          run_helper \
+            --fixture fixtures/quotas.sample.json \
+            --state-dir smoke-artifacts/state-hud \
+            --style glass \
+            --probe-out smoke-artifacts/probe.json \
+            --capture-out smoke-artifacts/hud.png \
+            --auto-exit 8
+
+          run_helper \
+            --fixture fixtures/quotas.sample.json \
+            --state-dir smoke-artifacts/state-cal \
+            --calendar-open \
+            --capture-out smoke-artifacts/calendar.png \
+            --auto-exit 8
+
+          test -s smoke-artifacts/hud.png
+          test -s smoke-artifacts/calendar.png
+          test -s smoke-artifacts/probe.json
+          cat smoke-artifacts/probe.json
+
+          bun -e '
+            const p = await Bun.file("smoke-artifacts/probe.json").json();
+            if (!p.connected || !(p.accounts > 0) || !(p.bounds?.Width > 0) || !(p.bounds?.Height > 0)) {
+              console.error("Invalid probe payload:", p);
+              process.exit(1);
+            }
+          '
+
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.name }}
+          path: |
+            smoke-artifacts/hud.png
+            smoke-artifacts/calendar.png
+            smoke-artifacts/probe.json
+          retention-days: 14
+          if-no-files-found: ignore

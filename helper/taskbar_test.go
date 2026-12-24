@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,11 +210,19 @@ func TestTaskbarModeNormalizationAndOverride(t *testing.T) {
 	if got := EffectiveTaskbarMode(Config{Surface: "hud", TaskbarMode: "left", UpdatedAt: 200}, WindowState{}); got != "off" {
 		t.Fatalf("hud surface taskbar mode = %q, want off", got)
 	}
-	if got := EffectiveTaskbarMode(Config{Surface: "taskbar", TaskbarMode: "off", UpdatedAt: 200}, WindowState{}); got != "left" {
-		t.Fatalf("taskbar surface default side = %q, want left", got)
+	wantTaskbarSide := "left"
+	if runtime.GOOS != "windows" {
+		wantTaskbarSide = "off"
 	}
-	if got := EffectiveSurface(Config{Surface: "taskbar", UpdatedAt: 200}, WindowState{Docked: true}); got != "taskbar" {
-		t.Fatalf("taskbar surface with remembered notch = %q, want taskbar", got)
+	if got := EffectiveTaskbarMode(Config{Surface: "taskbar", TaskbarMode: "off", UpdatedAt: 200}, WindowState{}); got != wantTaskbarSide {
+		t.Fatalf("taskbar surface default side = %q, want %s", got, wantTaskbarSide)
+	}
+	wantTaskbar := "taskbar"
+	if runtime.GOOS != "windows" {
+		wantTaskbar = "notch"
+	}
+	if got := EffectiveSurface(Config{Surface: "taskbar", UpdatedAt: 200}, WindowState{Docked: true}); got != wantTaskbar {
+		t.Fatalf("taskbar surface with remembered notch = %q, want %s", got, wantTaskbar)
 	}
 	if got := EffectiveSurface(Config{TaskbarMode: "off", UpdatedAt: 200}, WindowState{Docked: true}); got != "notch" {
 		t.Fatalf("legacy docked surface = %q, want notch", got)

@@ -1,5 +1,3 @@
-//go:build windows
-
 package main
 
 import (
@@ -16,6 +14,7 @@ import (
 // checks that the month arrows and the close icon sit on the vertical center of
 // the header controls. Text glyphs for ‹, › and × used to draw below that center.
 func TestCalendarHeaderIconsAreVerticallyCentered(t *testing.T) {
+	requireGUIDisplay(t)
 	dir := t.TempDir()
 	exe := helperTestExe(t)
 
@@ -32,6 +31,7 @@ func TestCalendarHeaderIconsAreVerticallyCentered(t *testing.T) {
 				"--capture-out", shot,
 				"--auto-exit", "5",
 			)
+			run.Env = helperTestEnv()
 			if out, err := run.CombinedOutput(); err != nil {
 				t.Fatalf("capture calendar: %v\n%s", err, out)
 			}

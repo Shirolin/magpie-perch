@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/egoist/mygo"
 )
 
 var (
@@ -89,6 +91,10 @@ func setHudMoveHooks(start, end func()) {
 	hudMoveHooks.end = end
 	hudMoveHooks.mu.Unlock()
 }
+
+func bindHudMoveWindow(_ *mygo.Window) {}
+
+func setHudMoveIgnore(_ func() bool) {}
 
 func fireHudMoveHook(start bool) {
 	hudMoveHooks.mu.RLock()

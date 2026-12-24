@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,6 +13,8 @@ import {
   readPluginEntry,
   syncKnownAccountsToPluginsJson,
 } from "../src/config-sync.ts";
+import { ensureDownloadedHelper, parseSha256Sums } from "../src/helper-fetch.ts";
+import { helperBinaryName, resolveBundledHelperPath } from "../src/paths.ts";
 import { HelperSupervisor, RestartGuard, stageHelperBinary } from "../src/supervisor.ts";
 
 const PLUGIN_ROOT = resolve(import.meta.dir, "..");
@@ -493,6 +496,59 @@ describe("RestartGuard & binary staging", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("helperBinaryName covers Windows, macOS and Linux", () => {
+    expect(helperBinaryName("win32", "x64")).toBe("magpie-perch-win32-x64.exe");
+    expect(helperBinaryName("darwin", "arm64")).toBe("magpie-perch-darwin-arm64");
+    expect(helperBinaryName("linux", "x64")).toBe("magpie-perch-linux-x64");
+    expect(helperBinaryName("aix", "x64")).toBeNull();
+  });
+
+  test("resolveBundledHelperPath finds a local darwin helper when present", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "perch-bin-"));
+    try {
+      mkdirSync(join(tmp, "bin"), { recursive: true });
+      writeFileSync(join(tmp, "bin", "magpie-perch-darwin-arm64"), "darwin-helper");
+      expect(resolveBundledHelperPath(tmp, "darwin", "arm64")).toBe(join(tmp, "bin", "magpie-perch-darwin-arm64"));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("ensureDownloadedHelper verifies SHA256SUMS and caches the binary", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "perch-dl-"));
+    const payload = Buffer.from("fake-darwin-helper");
+    const digest = createHash("sha256").update(payload).digest("hex");
+    const name = "magpie-perch-darwin-arm64";
+    try {
+      const staged = await ensureDownloadedHelper({
+        stateDir: tmp,
+        version: "0.3.0",
+        platform: "darwin",
+        arch: "arm64",
+        fetchFn: async (url: string) => {
+          if (url.endsWith("/SHA256SUMS")) {
+            return {
+              ok: true,
+              status: 200,
+              arrayBuffer: async () => new ArrayBuffer(0),
+              text: async () => `${digest}  ${name}\n`,
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            arrayBuffer: async () => payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength),
+            text: async () => payload.toString("utf8"),
+          };
+        },
+      });
+      expect(readFileSync(staged, "utf8")).toBe("fake-darwin-helper");
+      expect(parseSha256Sums(`${digest}  ${name}\n`).get(name)).toBe(digest);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 function fakeHelperChild() {
@@ -539,14 +595,14 @@ describe("HelperSupervisor restart", () => {
 
     try {
       supervisor.start();
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 80));
       expect(children.length).toBe(1);
 
       // A rebuilt bundled helper must be staged by a plain user restart, without a plugin reload.
       writeFileSync(join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"), "fake-helper-exe-v2");
       children[0].exitCode = 4;
       children[0].emit("exit", 4, null);
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 80));
       expect(children.length).toBe(2);
       expect(spawnedPaths[1]).not.toBe(spawnedPaths[0]);
       expect(readFileSync(spawnedPaths[1], "utf8")).toBe("fake-helper-exe-v2");
@@ -554,7 +610,7 @@ describe("HelperSupervisor restart", () => {
 
       children[1].exitCode = 0;
       children[1].emit("exit", 0, null);
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 80));
       expect(children.length).toBe(2);
       expect(supervisor.isRunning()).toBe(false);
     } finally {
@@ -602,7 +658,7 @@ describe("HelperSupervisor quick-action patches", () => {
 
     try {
       supervisor.start();
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 80));
 
       const patch = {
         accountsFollow: false,

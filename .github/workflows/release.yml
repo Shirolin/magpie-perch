@@ -14,7 +14,7 @@ permissions:
   id-token: write
 
 jobs:
-  release:
+  test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,14 +36,6 @@ jobs:
         with:
           bun-version: latest
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Build helper
-        run: bun run build:helper
-
       - name: Plugin tests
         run: bun test
 
@@ -51,11 +43,87 @@ jobs:
         working-directory: helper
         run: go test -count=1 -tags "mygo_nowebview,mygo_noinspector" ./...
 
+  build:
+    needs: test
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, targets: "win32/x64" }
+          - { name: macOS, os: macos-latest, targets: "darwin/arm64 darwin/x64" }
+          - { name: Linux, os: ubuntu-latest, targets: "linux/x64 linux/arm64" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: helper/go.mod
+          cache-dependency-path: helper/go.sum
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build helpers
+        shell: bash
+        run: |
+          for target in ${{ matrix.targets }}; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            bun scripts/build-helper.mjs --os "$os" --arch "$arch"
+          done
+
+      - name: Upload helper binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: helpers-${{ matrix.name }}
+          path: |
+            bin/magpie-perch-win32-*
+            bin/magpie-perch-darwin-*
+            bin/magpie-perch-linux-*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Download helper binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: helpers-*
+          path: dist-helpers
+          merge-multiple: true
+
+      - name: Stage Windows helper and checksums
+        shell: bash
+        run: |
+          mkdir -p bin release-assets
+          cp dist-helpers/magpie-perch-* release-assets/
+          cp dist-helpers/magpie-perch-win32-x64.exe bin/magpie-perch-win32-x64.exe
+          (
+            cd release-assets
+            sha256sum magpie-perch-* > SHA256SUMS
+          )
+          cat release-assets/SHA256SUMS
+
       - name: Publish to npm
         run: npm publish --access public --provenance
 
       - name: Create GitHub Release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "Magpie Perch ${GITHUB_REF_NAME#v} · 栖木" --generate-notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Magpie Perch ${GITHUB_REF_NAME#v} · 栖木" \
+            --generate-notes \
+            release-assets/magpie-perch-* \
+            release-assets/SHA256SUMS

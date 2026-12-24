@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -575,28 +576,29 @@ func EffectiveOpacity(cfg Config, st WindowState) float64 {
 // Newer local tray/notch commands win over the settings page; when no explicit surface
 // exists it derives one from legacy taskbarMode / docked state for backward compatibility.
 func EffectiveSurface(cfg Config, st WindowState) string {
+	surface := "hud"
 	if st.SurfaceLocal != "" && st.SurfaceOverrideAt >= cfg.UpdatedAt {
-		return normalizeSurface(st.SurfaceLocal)
-	}
-	if st.SurfaceLocal == "" && st.TaskbarModeLocal != "" && st.TaskbarOverrideAt >= cfg.UpdatedAt {
+		surface = normalizeSurface(st.SurfaceLocal)
+	} else if st.SurfaceLocal == "" && st.TaskbarModeLocal != "" && st.TaskbarOverrideAt >= cfg.UpdatedAt {
 		if normalizeTaskbarMode(st.TaskbarModeLocal) != "off" {
-			return "taskbar"
+			surface = "taskbar"
+		} else if st.Docked {
+			surface = "notch"
 		}
+	} else if strings.TrimSpace(cfg.Surface) != "" {
+		surface = normalizeSurface(cfg.Surface)
+	} else if normalizeTaskbarMode(cfg.TaskbarMode) != "off" {
+		surface = "taskbar"
+	} else if st.Docked {
+		surface = "notch"
+	}
+	if surface == "taskbar" && runtime.GOOS != "windows" {
 		if st.Docked {
 			return "notch"
 		}
 		return "hud"
 	}
-	if strings.TrimSpace(cfg.Surface) != "" {
-		return normalizeSurface(cfg.Surface)
-	}
-	if normalizeTaskbarMode(cfg.TaskbarMode) != "off" {
-		return "taskbar"
-	}
-	if st.Docked {
-		return "notch"
-	}
-	return "hud"
+	return surface
 }
 
 // effectiveTaskbarSide is the remembered left/right taskbar gap preference.

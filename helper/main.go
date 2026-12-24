@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -644,6 +645,8 @@ func (a *perchApp) createWindow() {
 	win.SetActiveAppearance(true)
 	installActiveBackdropSubclass(win.NativeHandle())
 	setHudMoveHooks(a.onFreeHudMoveStart, a.onFreeHudMoveEnd)
+	setHudMoveIgnore(func() bool { return a.suppressMv.Load() })
+	bindHudMoveWindow(win)
 
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting.Load() {
@@ -1671,6 +1674,7 @@ func main() {
 	)
 
 	mygo.Theme.SetSource(themeSourceFor(app.effectiveTheme()))
+	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
@@ -1847,8 +1851,10 @@ func main() {
 						m := app.snapshotModelLocked(time.Now())
 						app.mu.Unlock()
 						payload := map[string]any{
+							"platform":    runtime.GOOS + "/" + runtime.GOARCH,
 							"win32":       p,
 							"bounds":      target.Bounds(),
+							"surface":     m.Surface,
 							"docked":      app.isDocked(),
 							"connected":   m.Connected,
 							"accounts":    len(m.Accounts),

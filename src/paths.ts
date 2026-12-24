@@ -47,19 +47,37 @@ export function resolveStateDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(home, ".config", PACKAGE_NAME);
 }
 
+export function helperNodeArch(arch: string = process.arch): "arm64" | "x64" {
+  return arch === "arm64" ? "arm64" : "x64";
+}
+
+export function helperBinaryName(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string | null {
+  if (platform !== "win32" && platform !== "darwin" && platform !== "linux") {
+    return null;
+  }
+  const ext = platform === "win32" ? ".exe" : "";
+  return `magpie-perch-${platform}-${helperNodeArch(arch)}${ext}`;
+}
+
 export function resolveBundledHelperPath(
   pluginRoot: string = getPluginRoot(),
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): string | null {
-  if (platform !== "win32") {
+  const exact = helperBinaryName(platform, arch);
+  if (!exact) {
     return null;
   }
-  const candidates = [
-    join(pluginRoot, "bin", `magpie-perch-win32-${arch}.exe`),
-    join(pluginRoot, "bin", "magpie-perch-win32-x64.exe"),
-  ];
-  for (const p of candidates) {
+  const fallback = helperBinaryName(platform, "x64");
+  const candidates = [exact];
+  if (fallback && fallback !== exact) {
+    candidates.push(fallback);
+  }
+  for (const name of candidates) {
+    const p = join(pluginRoot, "bin", name);
     if (existsSync(p)) {
       return p;
     }

@@ -34,8 +34,8 @@ function registerShutdownHooks(): void {
 export default {
   id: "magpie-perch",
   async server(_input: unknown, options: PluginOptions = {}) {
-    if (process.platform !== "win32") {
-      console.error("[magpie-perch] Windows floating helper is inactive on non-Windows hosts.");
+    if (process.platform !== "win32" && process.platform !== "darwin" && process.platform !== "linux") {
+      console.error(`[magpie-perch] floating helper is inactive on ${process.platform}.`);
       return {};
     }
 
