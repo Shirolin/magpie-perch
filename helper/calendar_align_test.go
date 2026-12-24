@@ -42,6 +42,7 @@ func TestCalendarHeaderIconsAreVerticallyCentered(t *testing.T) {
 
 type alignBox struct {
 	minX, minY, maxX, maxY int
+	area                   int
 }
 
 func (b alignBox) centerY() float64 { return float64(b.minY+b.maxY) / 2 }
@@ -88,7 +89,9 @@ func checkCalendarHeaderAlignment(t *testing.T, path, theme string) {
 	fills := components(left, 0, w-1, top-1, fill)
 	var neutral []alignBox
 	for _, b := range fills {
-		if b.width() >= 20 && b.height() >= 20 {
+		// Buttons are filled rectangles; thin neutral frame/outline components
+		// (wider than the buttons but mostly empty) are not header buttons.
+		if b.width() >= 20 && b.height() >= 20 && b.area*2 >= b.width()*b.height() {
 			neutral = append(neutral, b)
 		}
 	}
@@ -183,12 +186,13 @@ func components(x0, y0, x1, y1 int, match func(x, y int) bool) []alignBox {
 			if seen[[2]int{x, y}] || !match(x, y) {
 				continue
 			}
-			box := alignBox{x, y, x, y}
+			box := alignBox{minX: x, minY: y, maxX: x, maxY: y}
 			stack := [][2]int{{x, y}}
 			seen[[2]int{x, y}] = true
 			for len(stack) > 0 {
 				p := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
+				box.area++
 				box.minX = min(box.minX, p[0])
 				box.maxX = max(box.maxX, p[0])
 				box.minY = min(box.minY, p[1])
