@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Helper runs on macOS and Linux (X11 / XWayland) as well as Windows. The settings page hides the Windows-only taskbar surface off Windows.
 - Missing platform helpers download from the matching GitHub Release and are checked against `SHA256SUMS`. The npm package still ships the Windows x64 exe.

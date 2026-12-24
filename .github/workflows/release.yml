@@ -51,9 +51,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, targets: "win32/x64" }
-          - { name: macOS, os: macos-latest, targets: "darwin/arm64 darwin/x64" }
-          - { name: Linux, os: ubuntu-latest, targets: "linux/x64 linux/arm64" }
+          - { name: Windows, os: windows-latest, targets: "win32/x64", artifact: "bin/magpie-perch-win32-*" }
+          - { name: macOS, os: macos-latest, targets: "darwin/arm64 darwin/x64", artifact: "bin/magpie-perch-darwin-*" }
+          - { name: Linux, os: ubuntu-latest, targets: "linux/x64 linux/arm64", artifact: "bin/magpie-perch-linux-*" }
     steps:
       - uses: actions/checkout@v4
 
@@ -79,10 +79,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: helpers-${{ matrix.name }}
-          path: |
-            bin/magpie-perch-win32-*
-            bin/magpie-perch-darwin-*
-            bin/magpie-perch-linux-*
+          path: ${{ matrix.artifact }}
           if-no-files-found: error
 
   publish:
