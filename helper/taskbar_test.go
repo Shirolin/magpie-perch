@@ -512,21 +512,26 @@ func TestTaskbarSQLiteLocalStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.exec(`CREATE TABLE thread_turns (thread_id TEXT, started_at INTEGER, status TEXT)`); err != nil {
+	if err := db.exec(`CREATE TABLE thread_turns (thread_id TEXT, turn_id TEXT, started_at INTEGER, status TEXT)`); err != nil {
 		db.close()
 		t.Fatal(err)
 	}
-	if err := db.exec(`CREATE TABLE thread_items (thread_id TEXT, created_at_ms INTEGER, item_type TEXT)`); err != nil {
+	if err := db.exec(`CREATE TABLE thread_items (thread_id TEXT, turn_id TEXT, created_at_ms INTEGER, item_type TEXT)`); err != nil {
 		db.close()
 		t.Fatal(err)
 	}
 	now := time.UnixMilli(1_797_770_000_000)
 	started := now.Add(-30 * time.Second).Unix()
-	if err := db.exec(`INSERT INTO thread_turns VALUES ('t1', ` + strconv.FormatInt(started, 10) + `, 'inProgress')`); err != nil {
+	if err := db.exec(`INSERT INTO thread_turns VALUES ('t1', 'u-live', ` + strconv.FormatInt(started, 10) + `, 'inProgress')`); err != nil {
 		db.close()
 		t.Fatal(err)
 	}
-	if err := db.exec(`INSERT INTO thread_items VALUES ('t1', ` + strconv.FormatInt(now.Add(-time.Second).UnixMilli(), 10) + `, 'requestUserInput')`); err != nil {
+	if err := db.exec(`INSERT INTO thread_items VALUES ('t1', 'u-live', ` + strconv.FormatInt(now.Add(-time.Second).UnixMilli(), 10) + `, 'requestUserInput')`); err != nil {
+		db.close()
+		t.Fatal(err)
+	}
+	// A newer item on another turn of the same thread must not hide the live turn.
+	if err := db.exec(`INSERT INTO thread_items VALUES ('t1', 'u-old', ` + strconv.FormatInt(now.UnixMilli(), 10) + `, 'agentMessage')`); err != nil {
 		db.close()
 		t.Fatal(err)
 	}

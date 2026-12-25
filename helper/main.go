@@ -1648,6 +1648,7 @@ func main() {
 	probeOut := flag.String("probe-out", "", "optional diagnostic Win32 probe output JSON path")
 	captureOut := flag.String("capture-out", "", "optional CapturePage PNG output path")
 	notchOpen := flag.Int("notch-open", -1, "optional notch ring index to force hover/card open for testing")
+	taskbarOpen := flag.Int("taskbar-open", -1, "optional taskbar ring index to force hover/card open for testing")
 	calendarOpen := flag.Bool("calendar-open", false, "optional open the reset-calendar window for testing")
 	autoExitSec := flag.Float64("auto-exit", 0, "optional auto-exit timer in seconds for testing")
 	flag.Parse()
@@ -1828,6 +1829,26 @@ func main() {
 			}()
 		}
 
+		if *taskbarOpen >= 0 {
+			openIdx := *taskbarOpen
+			go func() {
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					ready := false
+					mygo.RunOnMain(func() {
+						if app.taskbarReadyForOpen(openIdx) {
+							app.forceTaskbarOpen(openIdx)
+							ready = app.taskbarCardOpen()
+						}
+					})
+					if ready {
+						return
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+			}()
+		}
+
 		if *calendarOpen {
 			go func() {
 				time.Sleep(700 * time.Millisecond)
@@ -1838,44 +1859,122 @@ func main() {
 		if *probeOut != "" || *captureOut != "" {
 			go func() {
 				time.Sleep(1400 * time.Millisecond)
-				mygo.RunOnMain(func() {
-					target := app.win
-					if app.calendarWin != nil && !app.calendarWin.IsDestroyed() && app.calendarWin.IsVisible() {
-						target = app.calendarWin
-					} else if app.isDocked() && app.notch != nil && app.notch.win != nil && !app.notch.win.IsDestroyed() {
-						target = app.notch.win
-					}
-					if target == nil || target.IsDestroyed() {
-						return
-					}
-					if *probeOut != "" {
-						p := probeWindow(target.NativeHandle())
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					done := false
+					mygo.RunOnMain(func() {
 						app.mu.Lock()
 						m := app.snapshotModelLocked(time.Now())
 						app.mu.Unlock()
-						payload := map[string]any{
-							"platform":    runtime.GOOS + "/" + runtime.GOARCH,
-							"win32":       p,
-							"bounds":      target.Bounds(),
-							"surface":     m.Surface,
-							"docked":      app.isDocked(),
-							"connected":   m.Connected,
-							"accounts":    len(m.Accounts),
-							"style":       m.Style,
-							"gatewayPort": m.GatewayPort,
-							"trayCreated": app.tray != nil,
-						}
-						_ = WriteJSONAtomic(*probeOut, payload)
-					}
-					if *captureOut != "" {
-						if pngBytes, err := target.CapturePage(); err == nil && len(pngBytes) > 0 {
-							if err := os.WriteFile(*captureOut, pngBytes, 0o644); err == nil && *autoExitSec > 0 {
-								// Capture tests only need the PNG; skip the remaining auto-exit wait.
-								go app.shutdown()
+						if app.taskbarActive() {
+							cardPath := ""
+							if *captureOut != "" && *taskbarOpen >= 0 {
+								cardPath = strings.TrimSuffix(*captureOut, filepath.Ext(*captureOut)) + "-card.png"
 							}
+							if *probeOut != "" {
+								payload := map[string]any{
+									"platform":    runtime.GOOS + "/" + runtime.GOARCH,
+									"surface":     m.Surface,
+									"docked":      app.isDocked(),
+									"connected":   m.Connected,
+									"accounts":    len(m.Accounts),
+									"style":       m.Style,
+									"gatewayPort": m.GatewayPort,
+									"trayCreated": app.tray != nil,
+									"taskbar":     app.taskbarProbe(),
+								}
+								_ = WriteJSONAtomic(*probeOut, payload)
+							}
+							if *captureOut == "" {
+								done = app.taskbarProbe() != nil
+								return
+							}
+							if err := app.captureTaskbarFiles(*captureOut, cardPath); err == nil {
+								if *taskbarOpen < 0 || (cardPath != "" && fileReady(cardPath)) {
+									done = true
+								}
+							}
+							return
 						}
+						target := app.win
+						if app.calendarWin != nil && !app.calendarWin.IsDestroyed() && app.calendarWin.IsVisible() {
+							target = app.calendarWin
+						} else if app.isDocked() && app.notch != nil && app.notch.win != nil && !app.notch.win.IsDestroyed() {
+							target = app.notch.win
+						}
+						if target == nil || target.IsDestroyed() {
+							return
+						}
+						if *probeOut != "" {
+							p := probeWindow(target.NativeHandle())
+							payload := map[string]any{
+								"platform":    runtime.GOOS + "/" + runtime.GOARCH,
+								"win32":       p,
+								"bounds":      target.Bounds(),
+								"surface":     m.Surface,
+								"docked":      app.isDocked(),
+								"connected":   m.Connected,
+								"accounts":    len(m.Accounts),
+								"style":       m.Style,
+								"gatewayPort": m.GatewayPort,
+								"trayCreated": app.tray != nil,
+							}
+							_ = WriteJSONAtomic(*probeOut, payload)
+						}
+						if *captureOut != "" {
+							if pngBytes, err := target.CapturePage(); err == nil && len(pngBytes) > 0 {
+								if err := os.WriteFile(*captureOut, pngBytes, 0o644); err == nil {
+									done = true
+								}
+							}
+						} else {
+							done = true
+						}
+					})
+					if done {
+						if *probeOut != "" && *captureOut == "" {
+							go func() {
+								t := time.NewTicker(time.Second)
+								defer t.Stop()
+								for {
+									select {
+									case <-app.ctx.Done():
+										return
+									case <-t.C:
+										mygo.RunOnMain(func() {
+											if !app.taskbarActive() {
+												return
+											}
+											app.mu.Lock()
+											m := app.snapshotModelLocked(time.Now())
+											app.mu.Unlock()
+											payload := map[string]any{
+												"platform":    runtime.GOOS + "/" + runtime.GOARCH,
+												"surface":     m.Surface,
+												"docked":      app.isDocked(),
+												"connected":   m.Connected,
+												"accounts":    len(m.Accounts),
+												"style":       m.Style,
+												"gatewayPort": m.GatewayPort,
+												"trayCreated": app.tray != nil,
+												"taskbar":     app.taskbarProbe(),
+											}
+											_ = WriteJSONAtomic(*probeOut, payload)
+										})
+									}
+								}
+							}()
+						}
+						if *captureOut != "" && *autoExitSec > 0 {
+							go app.shutdown()
+						}
+						return
 					}
-				})
+					if time.Now().After(deadline) {
+						return
+					}
+					time.Sleep(150 * time.Millisecond)
+				}
 			}()
 		}
 
@@ -1902,4 +2001,9 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+func fileReady(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Size() > 0
 }

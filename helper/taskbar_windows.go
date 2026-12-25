@@ -3,8 +3,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
 	"os"
 	"runtime"
@@ -765,6 +768,11 @@ type taskbarRuntime struct {
 	stripBasePx  []uint8
 
 	watchStatus atomic.Int32
+
+	holdUntil time.Time
+	holdIdx   int
+
+	occupiedScans atomic.Uint64
 }
 
 func (a *perchApp) startTaskbar() {
@@ -778,6 +786,7 @@ func (a *perchApp) startTaskbar() {
 		cardSurf:  newTbBitmapSurface(),
 		hover:     -1,
 		cardIdx:   -1,
+		holdIdx:   -1,
 	}
 	a.taskbar = rt
 	go rt.watch(a.ctx)
@@ -1311,9 +1320,50 @@ func (rt *taskbarRuntime) tick() {
 			changed = true
 		}
 	}
+	if rt.holding() {
+		if rt.hover != rt.holdIdx || !rt.cardVisible {
+			rt.hover = rt.holdIdx
+			rt.cardIdx = rt.holdIdx
+			rt.hideAt = time.Time{}
+			rt.showCard()
+			changed = true
+		}
+	}
 	if changed || rt.hasWorkActivity() {
 		rt.renderStrip()
 	}
+}
+
+func (rt *taskbarRuntime) holding() bool {
+	return rt != nil && rt.holdIdx >= 0 && timeNow().Before(rt.holdUntil)
+}
+
+func (a *perchApp) taskbarReadyForOpen(idx int) bool {
+	rt := a.taskbar
+	return rt != nil && !rt.stopped.Load() && rt.visible && idx >= 0 && idx < len(rt.snap.Cells)
+}
+
+func (a *perchApp) taskbarCardOpen() bool {
+	rt := a.taskbar
+	return rt != nil && rt.cardVisible
+}
+
+func (a *perchApp) forceTaskbarOpen(idx int) {
+	rt := a.taskbar
+	if rt == nil || rt.stopped.Load() || !rt.visible || idx < 0 {
+		return
+	}
+	if idx >= len(rt.snap.Cells) {
+		return
+	}
+	rt.holdIdx = idx
+	rt.holdUntil = timeNow().Add(30 * time.Second)
+	rt.hover = idx
+	rt.cardIdx = idx
+	rt.hideAt = time.Time{}
+	rt.hoverEpoch++
+	rt.showCard()
+	rt.renderStrip()
 }
 
 func (rt *taskbarRuntime) isRefreshing(key string, now time.Time) bool {
@@ -1332,6 +1382,9 @@ func tbMouseXY(lp uintptr) (int, int) {
 
 func (rt *taskbarRuntime) onMouseMove(x, y int) {
 	if !rt.visible || rt.stripHwnd == 0 {
+		return
+	}
+	if rt.holding() {
 		return
 	}
 	tme := tbTrackMouseEvent{Size: uint32(unsafe.Sizeof(tbTrackMouseEvent{})), Flags: tbTMELEAVE, HwndTrack: rt.stripHwnd}
@@ -1382,6 +1435,9 @@ func (rt *taskbarRuntime) scheduleHide() {
 }
 
 func (rt *taskbarRuntime) onMouseLeave() {
+	if rt.holding() {
+		return
+	}
 	wasDown := rt.input.pressed != "" || rt.input.rightDown
 	rt.input.reset()
 	if rt.hover == -1 && !rt.cardVisible && rt.hideAt.IsZero() && !wasDown {
@@ -1809,6 +1865,7 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 				nextRead = now
 			}
 			if !now.Before(nextRead) {
+				rt.occupiedScans.Add(1)
 				occupied, ok := tbOccupied(uia, bar, bounds, uintptr(rt.stripHwndAtomic.Load()))
 				if uia == nil {
 					reason = tbWatchUIAMissing
@@ -1890,5 +1947,74 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 			rt.sendLayout(msg)
 			lastMsg, hasLastMsg, sentAt = msg, true, now
 		}
+	}
+}
+
+func tbSurfacePNG(s *tbBitmapSurface) ([]byte, error) {
+	if s == nil || s.bits == nil || s.w <= 0 || s.h <= 0 {
+		return nil, fmt.Errorf("empty taskbar surface")
+	}
+	src := unsafe.Slice((*byte)(s.bits), s.w*s.h*4)
+	img := image.NewNRGBA(image.Rect(0, 0, s.w, s.h))
+	for i := 0; i < s.w*s.h; i++ {
+		b, g, r, a := src[i*4], src[i*4+1], src[i*4+2], src[i*4+3]
+		if a > 0 && a < 255 {
+			r = uint8(uint32(r) * 255 / uint32(a))
+			g = uint8(uint32(g) * 255 / uint32(a))
+			b = uint8(uint32(b) * 255 / uint32(a))
+		}
+		img.Pix[i*4] = r
+		img.Pix[i*4+1] = g
+		img.Pix[i*4+2] = b
+		img.Pix[i*4+3] = a
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (a *perchApp) captureTaskbarFiles(stripPath, cardPath string) error {
+	rt := a.taskbar
+	if rt == nil || rt.stopped.Load() || !rt.visible || rt.stripSurf == nil {
+		return fmt.Errorf("taskbar strip not ready")
+	}
+	if stripPath != "" {
+		pngBytes, err := tbSurfacePNG(rt.stripSurf)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(stripPath, pngBytes, 0o644); err != nil {
+			return err
+		}
+	}
+	if cardPath != "" && rt.cardVisible && rt.cardSurf != nil {
+		pngBytes, err := tbSurfacePNG(rt.cardSurf)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(cardPath, pngBytes, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *perchApp) taskbarProbe() map[string]any {
+	rt := a.taskbar
+	if rt == nil {
+		return nil
+	}
+	return map[string]any{
+		"visible":       rt.visible,
+		"hover":         rt.hover,
+		"cardVisible":   rt.cardVisible,
+		"cardIdx":       rt.cardIdx,
+		"holdIdx":       rt.holdIdx,
+		"strip":         []int{rt.stripScreen.Left, rt.stripScreen.Top, rt.stripScreen.Right, rt.stripScreen.Bottom},
+		"watchStatus":   rt.watchStatus.Load(),
+		"occupiedScans": rt.occupiedScans.Load(),
+		"cells":         len(rt.snap.Cells),
 	}
 }

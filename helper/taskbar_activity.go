@@ -393,9 +393,13 @@ func tbCodexWorkStates(path string, now time.Time) (map[string]string, error) {
 		return nil, err
 	}
 	defer db.close()
-	rows, err := db.query("SELECT thread_id, started_at FROM thread_turns WHERE status = 'inProgress' ORDER BY started_at DESC LIMIT 8")
+	rows, err := db.query("SELECT thread_id, turn_id, started_at FROM thread_turns WHERE status = 'inProgress' ORDER BY started_at DESC LIMIT 8")
+	scoped := err == nil
 	if err != nil {
-		return nil, err
+		rows, err = db.query("SELECT thread_id, started_at FROM thread_turns WHERE status = 'inProgress' ORDER BY started_at DESC LIMIT 8")
+		if err != nil {
+			return nil, err
+		}
 	}
 	nowMs := now.UnixMilli()
 	busy := false
@@ -407,13 +411,26 @@ func tbCodexWorkStates(path string, now time.Time) (map[string]string, error) {
 		if tid == "" {
 			continue
 		}
+		startedRaw := row[1]
+		turnID := ""
+		if scoped {
+			if len(row) < 3 {
+				continue
+			}
+			turnID = strings.TrimSpace(row[1])
+			startedRaw = row[2]
+		}
 		lastRaw, itemType := "", ""
 		escaped := strings.ReplaceAll(tid, "'", "''")
-		q := "SELECT created_at_ms, item_type FROM thread_items WHERE thread_id = '" + escaped + "' ORDER BY created_at_ms DESC LIMIT 1"
+		q := "SELECT created_at_ms, item_type FROM thread_items WHERE thread_id = '" + escaped + "'"
+		if scoped && turnID != "" {
+			q += " AND turn_id = '" + strings.ReplaceAll(turnID, "'", "''") + "'"
+		}
+		q += " ORDER BY created_at_ms DESC LIMIT 1"
 		if lr, err := db.query(q); err == nil && len(lr) > 0 && len(lr[0]) >= 2 {
 			lastRaw, itemType = lr[0][0], lr[0][1]
 		}
-		switch tbParseCodexTurnState(row[1], lastRaw, itemType, nowMs) {
+		switch tbParseCodexTurnState(startedRaw, lastRaw, itemType, nowMs) {
 		case "waiting":
 			return map[string]string{"codex": "waiting"}, nil
 		case "busy":
