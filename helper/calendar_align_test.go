@@ -72,7 +72,14 @@ func checkCalendarHeaderAlignment(t *testing.T, path, theme string) {
 		return (r*299 + g*587 + b*114) / 1000
 	}
 
-	top := min(60, h)
+	// Captures are in physical pixels (calendarWindowWidth logical px wide), so
+	// the scan height must scale with the display DPI or the header buttons get
+	// clipped at non-100% scaling.
+	scale := float64(w) / float64(calendarWindowWidth)
+	if scale <= 0 {
+		scale = 1
+	}
+	top := min(int(60*scale)+1, h)
 	left := w * 6 / 10
 	pageR, pageG, pageB := rgb(left, 28)
 
