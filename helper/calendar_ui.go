@@ -1423,17 +1423,19 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 		s.NoShrink(true),
 		s.Height(s.Fill),
 		s.Gap(6),
-		s.Padding(12, 12, 10, 12),
+		s.Padding(12, 0, 10, 0),
 		s.Radius(10),
 		s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.45), s.RGBA(255, 255, 255, 0.03))),
 		s.BorderWidth(1),
 		s.BorderColor(tokenLine.color()),
 	).Children(func() {
 		if !cal.HasData {
-			ui.Text(tr(m.Lang, "本月没有当前周期", "No current cycles in this month")).Style(
-				s.FontSize(fontSizeLG), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
-			ui.Text(tr(m.Lang, "日历只显示正在进行、且带重置时间的额度周期。切换到其他月份可以查看跨月的周期。", "The calendar only shows cycles in progress that have a reset time. Switch months to see cycles that cross into another month.")).Style(
-				s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 12), s.Gap(6)).Children(func() {
+				ui.Text(tr(m.Lang, "本月没有当前周期", "No current cycles in this month")).Style(
+					s.FontSize(fontSizeLG), s.FontWeight(s.Medium), s.TextColor(primaryInkColor()))
+				ui.Text(tr(m.Lang, "日历只显示正在进行、且带重置时间的额度周期。切换到其他月份可以查看跨月的周期。", "The calendar only shows cycles in progress that have a reset time. Switch months to see cycles that cross into another month.")).Style(
+					s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
+			})
 			return
 		}
 		title := tr(m.Lang, "选择日期", "Select a day")
@@ -1443,7 +1445,7 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 				title += tr(m.Lang, " · 今天", " · Today")
 			}
 		}
-		ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 0, 4, 0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 4, 12)).Children(func() {
 			ui.Text(title).Style(s.FontSize(fontSizeXL), s.FontWeight(s.Semibold), s.TextColor(primaryInkColor()))
 			summary := tr(m.Lang, "按重置时间排序", "Sorted by reset time")
 			if ok && len(day.Active) > 0 {
@@ -1459,29 +1461,44 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 				ui.Text(summary).Style(s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
 			}
 		})
-		renderCalendarFilters(m, all, filter, filterSig)
+		ui.Box().Style(s.Width(s.Fill), s.Padding(0, 12)).Children(func() {
+			renderCalendarFilters(m, all, filter, filterSig)
+		})
 		if !ok || len(day.Active) == 0 {
-			if filter.Providers != "" && len(unfilteredDay.Active) > 0 {
-				ui.Text(tr(m.Lang, "当前筛选下这一天没有周期", "No cycles on this day with the current filter")).Style(
-					s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
-				ui.Row().Style(s.Padding(4, 0, 0, 0)).Children(func() {
-					renderCalendarFilterButton(tr(m.Lang, "恢复默认筛选", "Reset filters"), false, func() {
-						filterSig.Set(CalendarFilter{})
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 12), s.Gap(4)).Children(func() {
+				if filter.Providers != "" && len(unfilteredDay.Active) > 0 {
+					ui.Text(tr(m.Lang, "当前筛选下这一天没有周期", "No cycles on this day with the current filter")).Style(
+						s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
+					ui.Row().Style(s.Padding(4, 0, 0, 0)).Children(func() {
+						renderCalendarFilterButton(tr(m.Lang, "恢复默认筛选", "Reset filters"), false, func() {
+							filterSig.Set(CalendarFilter{})
+						})
 					})
-				})
-				return
-			}
-			msg := tr(m.Lang, "这一天不在任何当前周期内", "No current cycle covers this day")
-			ui.Text(msg).Style(s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
-			if next, found := calendarNextReset(cal.Windows, day.Date, ok); found {
-				ui.Text(tr(m.Lang,
-					fmt.Sprintf("之后最近的重置：%s，%s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
-					fmt.Sprintf("Next reset after this day: %s, %s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
-				)).Style(s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
-			}
+					return
+				}
+				msg := tr(m.Lang, "这一天不在任何当前周期内", "No current cycle covers this day")
+				ui.Text(msg).Style(s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
+				if next, found := calendarNextReset(cal.Windows, day.Date, ok); found {
+					ui.Text(tr(m.Lang,
+						fmt.Sprintf("之后最近的重置：%s，%s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
+						fmt.Sprintf("Next reset after this day: %s, %s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
+					)).Style(s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
+				}
+			})
 			return
 		}
-		sv := ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).KeepScrollbars(true)
+		sv := ui.ScrollView().Style(
+			s.Width(s.Fill),
+			s.Grow(1),
+			s.Padding(2, 12, 0, 12),
+		).ScrollbarStyle(ui.ScrollbarStyle{
+			TrackWidth:     12,
+			ThumbWidth:     4,
+			MaxLengthRatio: 0.45,
+			Thumb:          s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(255, 255, 255, 0.18)),
+			Hover:          s.LightDark(s.RGBA(0, 0, 0, 0.28), s.RGBA(255, 255, 255, 0.30)),
+			Active:         s.LightDark(s.RGBA(0, 0, 0, 0.40), s.RGBA(255, 255, 255, 0.42)),
+		}).ScrollbarInsets(s.Pad(0, 0, 8, 0))
 		sv.Children(func() {
 			for i, cw := range calendarSortedWindows(day.Active) {
 				renderCalendarDetailRow(m, day, cw, i > 0)
@@ -1523,7 +1540,7 @@ func calendarCycleSpanText(cw CalendarWindow, m RenderModel) string {
 }
 
 func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, divider bool) {
-	row := ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 8, 2), s.Gap(4))
+	row := ui.Column().Style(s.Width(s.Fill), s.Padding(8, 0, 8, 0), s.Gap(4))
 	if divider {
 		line := tokenLine.color()
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -1566,7 +1583,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 			}
 		})
 
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(0, 0, 0, 21)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			fillPct := cw.Remaining
 			if m.PercentMode == "used" {
 				fillPct = cw.Used
@@ -1586,7 +1603,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 			)
 		})
 
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(0, 0, 0, 21)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 			iconCol := secondaryInkColor()
 			if resetsToday {
 				iconCol = providerAccentColor(cw.Provider)
@@ -1620,7 +1637,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 			}
 		})
 
-		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 0, 0, 21)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill)).Children(func() {
 			ui.Text(calendarCycleSpanText(cw, m)).Style(
 				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
