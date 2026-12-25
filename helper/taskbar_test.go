@@ -536,3 +536,208 @@ func TestTaskbarSQLiteLocalStores(t *testing.T) {
 		t.Fatalf("codex states = %#v err=%v, want waiting", states, err)
 	}
 }
+
+func tbMaxChannelDelta(a, b *tbCanvas) int {
+	maxd := 0
+	for i := range a.px {
+		d := int(a.px[i]) - int(b.px[i])
+		if d < 0 {
+			d = -d
+		}
+		if d > maxd {
+			maxd = d
+		}
+	}
+	return maxd
+}
+
+func tbSlowFillRoundRect(c *tbCanvas, x, y, w, h, radius float64, col tbColor, alpha float32) {
+	x0 := int(math.Floor(x - 1))
+	x1 := int(math.Ceil(x + w + 1))
+	y0 := int(math.Floor(y - 1))
+	y1 := int(math.Ceil(y + h + 1))
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 >= c.w {
+		x1 = c.w - 1
+	}
+	if y1 >= c.h {
+		y1 = c.h - 1
+	}
+	for py := y0; py <= y1; py++ {
+		fy := float64(py) + 0.5
+		for px := x0; px <= x1; px++ {
+			fx := float64(px) + 0.5
+			sdf := tbRoundRectSDF(fx, fy, x, y, w, h, radius)
+			if cov := tbClampF01(float32(0.5 - sdf)); cov > 0 {
+				c.blend(px, py, col, cov, alpha)
+			}
+		}
+	}
+}
+
+func tbSlowStrokeRoundRect(c *tbCanvas, x, y, w, h, radius, width float64, col tbColor, alpha float32) {
+	x0 := int(math.Floor(x - width - 1))
+	x1 := int(math.Ceil(x + w + width + 1))
+	y0 := int(math.Floor(y - width - 1))
+	y1 := int(math.Ceil(y + h + width + 1))
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 >= c.w {
+		x1 = c.w - 1
+	}
+	if y1 >= c.h {
+		y1 = c.h - 1
+	}
+	for py := y0; py <= y1; py++ {
+		fy := float64(py) + 0.5
+		for px := x0; px <= x1; px++ {
+			fx := float64(px) + 0.5
+			sdf := tbRoundRectSDF(fx, fy, x, y, w, h, radius)
+			if cov := tbClampF01(float32(width/2 - math.Abs(sdf) + 0.5)); cov > 0 {
+				c.blend(px, py, col, cov, alpha)
+			}
+		}
+	}
+}
+
+func tbSlowFillPolygon(c *tbCanvas, poly [][2]float64, col tbColor, alpha float32) {
+	minX, maxX := poly[0][0], poly[0][0]
+	minY, maxY := poly[0][1], poly[0][1]
+	for _, p := range poly[1:] {
+		if p[0] < minX {
+			minX = p[0]
+		}
+		if p[0] > maxX {
+			maxX = p[0]
+		}
+		if p[1] < minY {
+			minY = p[1]
+		}
+		if p[1] > maxY {
+			maxY = p[1]
+		}
+	}
+	x0 := int(math.Floor(minX))
+	x1 := int(math.Ceil(maxX))
+	y0 := int(math.Floor(minY))
+	y1 := int(math.Ceil(maxY))
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 >= c.w {
+		x1 = c.w - 1
+	}
+	if y1 >= c.h {
+		y1 = c.h - 1
+	}
+	const n = 3
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			hits := 0
+			for sy := 0; sy < n; sy++ {
+				py := float64(y) + (float64(sy)+0.5)/n
+				for sx := 0; sx < n; sx++ {
+					px := float64(x) + (float64(sx)+0.5)/n
+					if tbPointInPolygon(px, py, poly) {
+						hits++
+					}
+				}
+			}
+			if hits > 0 {
+				c.blend(x, y, col, float32(hits)/float32(n*n), alpha)
+			}
+		}
+	}
+}
+
+func TestTaskbarRasterMatchesSlowReference(t *testing.T) {
+	col := tbColor{40, 180, 90}
+	fast := newTbCanvas(120, 90)
+	slow := newTbCanvas(120, 90)
+	fast.fillRoundRect(8.5, 6.25, 70, 40, 9, col, 0.85)
+	tbSlowFillRoundRect(slow, 8.5, 6.25, 70, 40, 9, col, 0.85)
+	if d := tbMaxChannelDelta(fast, slow); d > 1 {
+		t.Fatalf("fillRoundRect delta %d", d)
+	}
+
+	fast = newTbCanvas(120, 90)
+	slow = newTbCanvas(120, 90)
+	fast.strokeRoundRect(10, 8, 80, 50, 10, 2.25, col, 1)
+	tbSlowStrokeRoundRect(slow, 10, 8, 80, 50, 10, 2.25, col, 1)
+	if d := tbMaxChannelDelta(fast, slow); d > 1 {
+		t.Fatalf("strokeRoundRect delta %d", d)
+	}
+
+	fast = newTbCanvas(90, 90)
+	slow = newTbCanvas(90, 90)
+	spans := tbDashedSpans(28, 1, 1)
+	fast.strokeArcs(45, 45, 28, 1.2, spans, false, col, 0.85)
+	// Slow arc path: same coverage math as the previous renderer, blended with
+	// the current integer canvas so the comparison isolates geometry.
+	cx, cy, radius, halfW := 45.0, 45.0, 28.0, 1.2
+	outer := radius + halfW + 1
+	x0 := int(math.Floor(cx - outer))
+	x1 := int(math.Ceil(cx + outer))
+	y0 := int(math.Floor(cy - outer))
+	y1 := int(math.Ceil(cy + outer))
+	for y := y0; y <= y1; y++ {
+		dy := float64(y) + 0.5 - cy
+		for x := x0; x <= x1; x++ {
+			dx := float64(x) + 0.5 - cx
+			d := math.Hypot(dx, dy)
+			radial := float32(halfW + 0.5 - math.Abs(d-radius))
+			if radial <= 0 {
+				continue
+			}
+			if radial > 1 {
+				radial = 1
+			}
+			ang := math.Atan2(dx, -dy) / (2 * math.Pi)
+			if ang < 0 {
+				ang += 1
+			}
+			cov := float32(0)
+			for _, a := range spans {
+				if a.Sweep <= 0 {
+					continue
+				}
+				off := math.Mod(ang-a.Start+1, 1)
+				if off > a.Sweep {
+					continue
+				}
+				dpx := math.Min(off, a.Sweep-off) * 2 * math.Pi * radius
+				ac := tbClampF01(float32(dpx + 0.5))
+				if v := radial * ac; v > cov {
+					cov = v
+				}
+			}
+			if cov > 0 {
+				slow.blend(x, y, col, cov, 0.85)
+			}
+		}
+	}
+	if d := tbMaxChannelDelta(fast, slow); d > 1 {
+		t.Fatalf("dashed strokeArcs delta %d", d)
+	}
+
+	fast = newTbCanvas(80, 70)
+	slow = newTbCanvas(80, 70)
+	poly := tbTailPolygon(40, 48, 1, 1)
+	fast.fillPolygon(poly, col, 1)
+	tbSlowFillPolygon(slow, poly, col, 1)
+	if d := tbMaxChannelDelta(fast, slow); d > 1 {
+		t.Fatalf("fillPolygon delta %d", d)
+	}
+}

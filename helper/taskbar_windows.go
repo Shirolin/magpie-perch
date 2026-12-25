@@ -759,6 +759,11 @@ type taskbarRuntime struct {
 	layoutKey   string
 	layoutSlots []taskbarSlot
 
+	stripBaseKey uint64
+	stripBaseW   int
+	stripBaseH   int
+	stripBasePx  []uint8
+
 	watchStatus atomic.Int32
 }
 

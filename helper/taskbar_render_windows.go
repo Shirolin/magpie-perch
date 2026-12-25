@@ -12,18 +12,19 @@ import (
 	"unsafe"
 )
 
-// --- software 2D canvas (premultiplied BGRA source for UpdateLayeredWindow) ---
+// --- software 2D canvas (premultiplied BGRA8 source for UpdateLayeredWindow) ---
 
 type tbColor struct{ R, G, B uint8 }
 
 type tbCanvas struct {
 	w, h       int
-	px         []float32 // premultiplied r,g,b,a in 0..1
-	clip       tbRect    // pixel bounds; zero value is replaced by the full canvas
-	dirty      tbRect    // pixels touched since the last writeTo (union with old area)
+	px         []uint8 // premultiplied B,G,R,A matching Windows 32-bit DIBSection
+	clip       tbRect  // pixel bounds; zero value is replaced by the full canvas
+	dirty      tbRect  // pixels touched since the last writeTo (union with old area)
 	dirtyValid bool
 	flushed    tbRect // dirty rect written to the surface on the previous frame
 	flushedOn  bool
+	spanBuf    []uint8 // scratch row for fast opaque span fills
 }
 
 func newTbCanvas(w, h int) *tbCanvas {
@@ -34,7 +35,7 @@ func newTbCanvas(w, h int) *tbCanvas {
 		h = 1
 	}
 	full := tbRect{0, 0, int32(w), int32(h)}
-	return &tbCanvas{w: w, h: h, px: make([]float32, w*h*4), clip: full, dirty: full, dirtyValid: true}
+	return &tbCanvas{w: w, h: h, px: make([]uint8, w*h*4), clip: full, dirty: full, dirtyValid: true}
 }
 
 // reset reuses the canvas buffer for another frame. The previous frame's dirty
@@ -53,7 +54,7 @@ func (c *tbCanvas) reset(w, h int) {
 		if cap(c.px) >= n {
 			c.px = c.px[:n]
 		} else {
-			c.px = make([]float32, n)
+			c.px = make([]uint8, n)
 		}
 		c.w, c.h = w, h
 		clear(c.px)
@@ -96,6 +97,101 @@ func (c *tbCanvas) setClip(x0, y0, x1, y1 int) {
 	c.clip = tbRect{int32(x0), int32(y0), int32(x1), int32(y1)}
 }
 
+// tbDiv255 computes (x + 127) / 255 exactly for all 0 <= x <= 65535 without division.
+func tbDiv255(x uint32) uint32 {
+	return (x + 1 + (x >> 8)) >> 8
+}
+
+func tbAlphaByte(v float32) uint32 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 255
+	}
+	return uint32(v*255 + 0.5)
+}
+
+func (c *tbCanvas) clipBounds(x0, y0, x1, y1 int) (int, int, int, int, bool) {
+	cx0, cy0, cx1, cy1 := 0, 0, c.w, c.h
+	if c.clip != (tbRect{}) {
+		if int(c.clip.Left) > cx0 {
+			cx0 = int(c.clip.Left)
+		}
+		if int(c.clip.Top) > cy0 {
+			cy0 = int(c.clip.Top)
+		}
+		if int(c.clip.Right) < cx1 {
+			cx1 = int(c.clip.Right)
+		}
+		if int(c.clip.Bottom) < cy1 {
+			cy1 = int(c.clip.Bottom)
+		}
+	}
+	if x0 < cx0 {
+		x0 = cx0
+	}
+	if y0 < cy0 {
+		y0 = cy0
+	}
+	if x1 > cx1 {
+		x1 = cx1
+	}
+	if y1 > cy1 {
+		y1 = cy1
+	}
+	if x0 >= x1 || y0 >= y1 {
+		return 0, 0, 0, 0, false
+	}
+	return x0, y0, x1, y1, true
+}
+
+func (c *tbCanvas) markDirty(x0, y0, x1, y1 int) {
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	if !c.dirtyValid {
+		c.dirty = tbRect{int32(x0), int32(y0), int32(x1), int32(y1)}
+		c.dirtyValid = true
+		return
+	}
+	if int32(x0) < c.dirty.Left {
+		c.dirty.Left = int32(x0)
+	}
+	if int32(y0) < c.dirty.Top {
+		c.dirty.Top = int32(y0)
+	}
+	if int32(x1) > c.dirty.Right {
+		c.dirty.Right = int32(x1)
+	}
+	if int32(y1) > c.dirty.Bottom {
+		c.dirty.Bottom = int32(y1)
+	}
+}
+
+func (c *tbCanvas) blendUnchecked(x, y int, col tbColor, a uint32) {
+	if a == 0 {
+		return
+	}
+	i := (y*c.w + x) * 4
+	px := c.px
+	if a == 255 {
+		px[i] = col.B
+		px[i+1] = col.G
+		px[i+2] = col.R
+		px[i+3] = 255
+		return
+	}
+	inv := 255 - a
+	sb := tbDiv255(uint32(col.B) * a)
+	sg := tbDiv255(uint32(col.G) * a)
+	sr := tbDiv255(uint32(col.R) * a)
+	px[i] = uint8(sb + tbDiv255(uint32(px[i])*inv))
+	px[i+1] = uint8(sg + tbDiv255(uint32(px[i+1])*inv))
+	px[i+2] = uint8(sr + tbDiv255(uint32(px[i+2])*inv))
+	px[i+3] = uint8(a + tbDiv255(uint32(px[i+3])*inv))
+}
+
 func (c *tbCanvas) blend(x, y int, col tbColor, cov, alpha float32) {
 	if x < 0 || y < 0 || x >= c.w || y >= c.h {
 		return
@@ -103,35 +199,63 @@ func (c *tbCanvas) blend(x, y int, col tbColor, cov, alpha float32) {
 	if c.clip != (tbRect{}) && (x < int(c.clip.Left) || y < int(c.clip.Top) || x >= int(c.clip.Right) || y >= int(c.clip.Bottom)) {
 		return
 	}
-	a := cov * alpha
-	if a <= 0 {
+	a := tbAlphaByte(cov * alpha)
+	if a == 0 {
 		return
 	}
-	if a > 1 {
-		a = 1
+	c.blendUnchecked(x, y, col, a)
+	c.markDirty(x, y, x+1, y+1)
+}
+
+func (c *tbCanvas) ensureOpaqueSpan(n int, col tbColor) []uint8 {
+	bytes := n * 4
+	if cap(c.spanBuf) < bytes {
+		c.spanBuf = make([]uint8, bytes)
 	}
-	i := (y*c.w + x) * 4
-	inv := 1 - a
-	c.px[i] = float32(col.R)/255*a + c.px[i]*inv
-	c.px[i+1] = float32(col.G)/255*a + c.px[i+1]*inv
-	c.px[i+2] = float32(col.B)/255*a + c.px[i+2]*inv
-	c.px[i+3] = a + c.px[i+3]*inv
-	if !c.dirtyValid {
-		c.dirty = tbRect{int32(x), int32(y), int32(x + 1), int32(y + 1)}
-		c.dirtyValid = true
-	} else {
-		if int32(x) < c.dirty.Left {
-			c.dirty.Left = int32(x)
+	buf := c.spanBuf[:bytes]
+	if bytes >= 4 {
+		buf[0] = col.B
+		buf[1] = col.G
+		buf[2] = col.R
+		buf[3] = 255
+		for filled := 4; filled < bytes; filled *= 2 {
+			copy(buf[filled:], buf[:filled])
 		}
-		if int32(y) < c.dirty.Top {
-			c.dirty.Top = int32(y)
+	}
+	return buf
+}
+
+// fillSpanUnchecked fills [x0, x1) on row y (already clipped and marked dirty).
+func (c *tbCanvas) fillSpanUnchecked(y, x0, x1 int, col tbColor, a uint32, opaqueRow []uint8) {
+	if x0 >= x1 || a == 0 {
+		return
+	}
+	off := (y*c.w + x0) * 4
+	n := x1 - x0
+	if a == 255 {
+		if len(opaqueRow) >= n*4 {
+			copy(c.px[off:off+n*4], opaqueRow[:n*4])
+			return
 		}
-		if int32(x+1) > c.dirty.Right {
-			c.dirty.Right = int32(x + 1)
+		px := c.px[off : off+n*4]
+		for i := 0; i < len(px); i += 4 {
+			px[i] = col.B
+			px[i+1] = col.G
+			px[i+2] = col.R
+			px[i+3] = 255
 		}
-		if int32(y+1) > c.dirty.Bottom {
-			c.dirty.Bottom = int32(y + 1)
-		}
+		return
+	}
+	inv := 255 - a
+	sb := tbDiv255(uint32(col.B) * a)
+	sg := tbDiv255(uint32(col.G) * a)
+	sr := tbDiv255(uint32(col.R) * a)
+	px := c.px[off : off+n*4]
+	for i := 0; i < len(px); i += 4 {
+		px[i] = uint8(sb + tbDiv255(uint32(px[i])*inv))
+		px[i+1] = uint8(sg + tbDiv255(uint32(px[i+1])*inv))
+		px[i+2] = uint8(sr + tbDiv255(uint32(px[i+2])*inv))
+		px[i+3] = uint8(a + tbDiv255(uint32(px[i+3])*inv))
 	}
 }
 
@@ -142,16 +266,6 @@ func (c *tbCanvas) writeTo(s *tbBitmapSurface) {
 	if !c.dirtyValid {
 		c.flushedOn = false
 		return
-	}
-	out := s.pixels()
-	toByte := func(v float32) uint32 {
-		if v <= 0 {
-			return 0
-		}
-		if v >= 1 {
-			return 255
-		}
-		return uint32(v*255 + 0.5)
 	}
 	x0, y0 := int(c.dirty.Left), int(c.dirty.Top)
 	x1, y1 := int(c.dirty.Right), int(c.dirty.Bottom)
@@ -167,26 +281,17 @@ func (c *tbCanvas) writeTo(s *tbBitmapSurface) {
 	if y1 > c.h {
 		y1 = c.h
 	}
-	for y := y0; y < y1; y++ {
-		row := y * c.w
-		for x := x0; x < x1; x++ {
-			i := row + x
-			j := i * 4
-			r, g, b, a := toByte(c.px[j]), toByte(c.px[j+1]), toByte(c.px[j+2]), toByte(c.px[j+3])
-			if a == 0 {
-				out[i] = 0
-				continue
+	if x0 < x1 && y0 < y1 {
+		dst := unsafe.Slice((*byte)(s.bits), s.w*s.h*4)
+		stride := c.w * 4
+		if x0 == 0 && x1 == c.w {
+			copy(dst[y0*stride:y1*stride], c.px[y0*stride:y1*stride])
+		} else {
+			rowBytes := (x1 - x0) * 4
+			for y := y0; y < y1; y++ {
+				off := y*stride + x0*4
+				copy(dst[off:off+rowBytes], c.px[off:off+rowBytes])
 			}
-			if r > a {
-				r = a
-			}
-			if g > a {
-				g = a
-			}
-			if b > a {
-				b = a
-			}
-			out[i] = a<<24 | r<<16 | g<<8 | b
 		}
 	}
 	c.flushed = c.dirty
@@ -204,33 +309,86 @@ func tbClampF01(v float32) float32 {
 }
 
 func (c *tbCanvas) fillCircle(cx, cy, r float64, col tbColor, alpha float32) {
-	if r <= 0 {
+	if r <= 0 || alpha <= 0 {
 		return
 	}
-	x0 := int(math.Floor(cx - r - 1))
-	x1 := int(math.Ceil(cx + r + 1))
-	y0 := int(math.Floor(cy - r - 1))
-	y1 := int(math.Ceil(cy + r + 1))
-	if x0 < 0 {
-		x0 = 0
+	baseA := tbAlphaByte(alpha)
+	if baseA == 0 {
+		return
 	}
-	if y0 < 0 {
-		y0 = 0
+	x0, y0, x1, y1, ok := c.clipBounds(
+		int(math.Floor(cx-r-1)),
+		int(math.Floor(cy-r-1)),
+		int(math.Ceil(cx+r+1))+1,
+		int(math.Ceil(cy+r+1))+1,
+	)
+	if !ok {
+		return
 	}
-	if x1 >= c.w {
-		x1 = c.w - 1
+	c.markDirty(x0, y0, x1, y1)
+	var opaqueRow []uint8
+	if baseA == 255 {
+		opaqueRow = c.ensureOpaqueSpan(x1-x0, col)
 	}
-	if y1 >= c.h {
-		y1 = c.h - 1
+	rOut := r + 0.5
+	rOut2 := rOut * rOut
+	rIn := r - 0.5
+	rIn2 := 0.0
+	if rIn > 0 {
+		rIn2 = rIn * rIn
 	}
-	for y := y0; y <= y1; y++ {
+	for y := y0; y < y1; y++ {
 		dy := float64(y) + 0.5 - cy
-		for x := x0; x <= x1; x++ {
-			dx := float64(x) + 0.5 - cx
-			d := math.Hypot(dx, dy)
-			cov := tbClampF01(float32(r - d + 0.5))
-			if cov > 0 {
-				c.blend(x, y, col, cov, alpha)
+		dy2 := dy * dy
+		if dy2 >= rOut2 {
+			continue
+		}
+		dxOut := math.Sqrt(rOut2 - dy2)
+		lx := int(math.Floor(cx - dxOut - 0.5))
+		rx := int(math.Ceil(cx + dxOut - 0.5)) + 1
+		if lx < x0 {
+			lx = x0
+		}
+		if rx > x1 {
+			rx = x1
+		}
+		if lx >= rx {
+			continue
+		}
+		if rIn > 0 && dy2 < rIn2 {
+			dxIn := math.Sqrt(rIn2 - dy2)
+			inL := int(math.Ceil(cx - dxIn - 0.5))
+			inR := int(math.Floor(cx + dxIn - 0.5)) + 1
+			if inL < lx {
+				inL = lx
+			}
+			if inR > rx {
+				inR = rx
+			}
+			for x := lx; x < inL; x++ {
+				dx := float64(x) + 0.5 - cx
+				d := math.Sqrt(dx*dx + dy2)
+				if cov := tbClampF01(float32(r - d + 0.5)); cov > 0 {
+					c.blendUnchecked(x, y, col, tbAlphaByte(cov*alpha))
+				}
+			}
+			if inL < inR {
+				c.fillSpanUnchecked(y, inL, inR, col, baseA, opaqueRow)
+			}
+			for x := inR; x < rx; x++ {
+				dx := float64(x) + 0.5 - cx
+				d := math.Sqrt(dx*dx + dy2)
+				if cov := tbClampF01(float32(r - d + 0.5)); cov > 0 {
+					c.blendUnchecked(x, y, col, tbAlphaByte(cov*alpha))
+				}
+			}
+		} else {
+			for x := lx; x < rx; x++ {
+				dx := float64(x) + 0.5 - cx
+				d := math.Sqrt(dx*dx + dy2)
+				if cov := tbClampF01(float32(r - d + 0.5)); cov > 0 {
+					c.blendUnchecked(x, y, col, tbAlphaByte(cov*alpha))
+				}
 			}
 		}
 	}
@@ -250,73 +408,262 @@ func tbRoundRectSDF(px, py, x, y, w, h, radius float64) float64 {
 	cy := y + h/2
 	qx := math.Abs(px-cx) - (w/2 - radius)
 	qy := math.Abs(py-cy) - (h/2 - radius)
-	ox := math.Max(qx, 0)
-	oy := math.Max(qy, 0)
-	return math.Hypot(ox, oy) + math.Min(math.Max(qx, qy), 0) - radius
+	ox := qx
+	if ox < 0 {
+		ox = 0
+	}
+	oy := qy
+	if oy < 0 {
+		oy = 0
+	}
+	inner := qx
+	if qy > inner {
+		inner = qy
+	}
+	if inner > 0 {
+		inner = 0
+	}
+	return math.Sqrt(ox*ox+oy*oy) + inner - radius
 }
 
 func (c *tbCanvas) fillRoundRect(x, y, w, h, radius float64, col tbColor, alpha float32) {
-	if w <= 0 || h <= 0 {
+	if w <= 0 || h <= 0 || alpha <= 0 {
 		return
 	}
-	x0 := int(math.Floor(x - 1))
-	x1 := int(math.Ceil(x + w + 1))
-	y0 := int(math.Floor(y - 1))
-	y1 := int(math.Ceil(y + h + 1))
-	if x0 < 0 {
-		x0 = 0
+	baseA := tbAlphaByte(alpha)
+	if baseA == 0 {
+		return
 	}
-	if y0 < 0 {
-		y0 = 0
+	if radius > w/2 {
+		radius = w / 2
 	}
-	if x1 >= c.w {
-		x1 = c.w - 1
+	if radius > h/2 {
+		radius = h / 2
 	}
-	if y1 >= c.h {
-		y1 = c.h - 1
+	if radius < 0 {
+		radius = 0
 	}
-	for py := y0; py <= y1; py++ {
+	x0, y0, x1, y1, ok := c.clipBounds(
+		int(math.Floor(x-1)),
+		int(math.Floor(y-1)),
+		int(math.Ceil(x+w+1))+1,
+		int(math.Ceil(y+h+1))+1,
+	)
+	if !ok {
+		return
+	}
+	c.markDirty(x0, y0, x1, y1)
+	var opaqueRow []uint8
+	if baseA == 255 {
+		opaqueRow = c.ensureOpaqueSpan(x1-x0, col)
+	}
+	cx := x + w/2
+	cy := y + h/2
+	hx := w/2 - radius
+	hy := h/2 - radius
+
+	// Straight interior X range for middle band (cov == 1).
+	midL := int(math.Ceil(x))
+	midR := int(math.Floor(x + w - 1)) + 1
+	if midL < x0 {
+		midL = x0
+	}
+	if midR > x1 {
+		midR = x1
+	}
+	// Straight interior X range for top/bottom corner bands (|fx-cx| <= hx).
+	corL := int(math.Ceil(cx - hx - 0.5))
+	corR := int(math.Floor(cx + hx - 0.5)) + 1
+	if corL < x0 {
+		corL = x0
+	}
+	if corR > x1 {
+		corR = x1
+	}
+
+	for py := y0; py < y1; py++ {
 		fy := float64(py) + 0.5
-		for px := x0; px <= x1; px++ {
-			fx := float64(px) + 0.5
-			sdf := tbRoundRectSDF(fx, fy, x, y, w, h, radius)
-			cov := tbClampF01(float32(0.5 - sdf))
-			if cov > 0 {
-				c.blend(px, py, col, cov, alpha)
+		qy := math.Abs(fy-cy) - hy
+		if qy <= 0 {
+			// Middle vertical band: purely horizontal distance.
+			for px := x0; px < midL; px++ {
+				fx := float64(px) + 0.5
+				sdf := math.Abs(fx-cx) - w/2
+				if cov := tbClampF01(float32(0.5 - sdf)); cov > 0 {
+					c.blendUnchecked(px, py, col, tbAlphaByte(cov*alpha))
+				}
+			}
+			if midL < midR {
+				c.fillSpanUnchecked(py, midL, midR, col, baseA, opaqueRow)
+			}
+			for px := midR; px < x1; px++ {
+				fx := float64(px) + 0.5
+				sdf := math.Abs(fx-cx) - w/2
+				if cov := tbClampF01(float32(0.5 - sdf)); cov > 0 {
+					c.blendUnchecked(px, py, col, tbAlphaByte(cov*alpha))
+				}
+			}
+			continue
+		}
+		// Top or bottom corner band (qy > 0).
+		if qy >= radius+0.5 {
+			continue
+		}
+		qy2 := qy * qy
+		// Left corner.
+		for px := x0; px < corL; px++ {
+			qx := math.Abs(float64(px)+0.5-cx) - hx
+			ox := qx
+			if ox < 0 {
+				ox = 0
+			}
+			sdf := math.Sqrt(ox*ox+qy2) - radius
+			if cov := tbClampF01(float32(0.5 - sdf)); cov > 0 {
+				c.blendUnchecked(px, py, col, tbAlphaByte(cov*alpha))
+			}
+		}
+		// Center straight span between corners: qx <= 0 so sdf == qy - radius.
+		if corL < corR {
+			if cov := tbClampF01(float32(0.5 - (qy - radius))); cov > 0 {
+				c.fillSpanUnchecked(py, corL, corR, col, tbAlphaByte(cov*alpha), opaqueRow)
+			}
+		}
+		// Right corner.
+		for px := corR; px < x1; px++ {
+			qx := math.Abs(float64(px)+0.5-cx) - hx
+			ox := qx
+			if ox < 0 {
+				ox = 0
+			}
+			sdf := math.Sqrt(ox*ox+qy2) - radius
+			if cov := tbClampF01(float32(0.5 - sdf)); cov > 0 {
+				c.blendUnchecked(px, py, col, tbAlphaByte(cov*alpha))
 			}
 		}
 	}
 }
 
 func (c *tbCanvas) strokeRoundRect(x, y, w, h, radius, width float64, col tbColor, alpha float32) {
-	if w <= 0 || h <= 0 || width <= 0 {
+	if w <= 0 || h <= 0 || width <= 0 || alpha <= 0 {
 		return
 	}
-	x0 := int(math.Floor(x - width - 1))
-	x1 := int(math.Ceil(x + w + width + 1))
-	y0 := int(math.Floor(y - width - 1))
-	y1 := int(math.Ceil(y + h + width + 1))
-	if x0 < 0 {
-		x0 = 0
+	baseA := tbAlphaByte(alpha)
+	if baseA == 0 {
+		return
 	}
-	if y0 < 0 {
-		y0 = 0
+	if radius > w/2 {
+		radius = w / 2
 	}
-	if x1 >= c.w {
-		x1 = c.w - 1
+	if radius > h/2 {
+		radius = h / 2
 	}
-	if y1 >= c.h {
-		y1 = c.h - 1
+	if radius < 0 {
+		radius = 0
 	}
-	for py := y0; py <= y1; py++ {
+	hw := width / 2
+	pad := hw + 0.5
+	x0, y0, x1, y1, ok := c.clipBounds(
+		int(math.Floor(x-width-1)),
+		int(math.Floor(y-width-1)),
+		int(math.Ceil(x+w+width+1))+1,
+		int(math.Ceil(y+h+width+1))+1,
+	)
+	if !ok {
+		return
+	}
+	c.markDirty(x0, y0, x1, y1)
+	var opaqueRow []uint8
+	if baseA == 255 {
+		opaqueRow = c.ensureOpaqueSpan(x1-x0, col)
+	}
+	cx := x + w/2
+	cy := y + h/2
+	hx := w/2 - radius
+	hy := h/2 - radius
+
+	// Left and right vertical border bands (skip hollow interior).
+	leftEnd := int(math.Ceil(x+pad)) + 1
+	rightStart := int(math.Floor(x+w-pad)) - 1
+	if leftEnd > x1 {
+		leftEnd = x1
+	}
+	if rightStart < x0 {
+		rightStart = x0
+	}
+	corL := int(math.Ceil(cx - hx - 0.5))
+	corR := int(math.Floor(cx + hx - 0.5)) + 1
+	if corL < x0 {
+		corL = x0
+	}
+	if corR > x1 {
+		corR = x1
+	}
+
+	evalStroke := func(px, py int, qy float64) {
+		qx := math.Abs(float64(px)+0.5-cx) - hx
+		ox := qx
+		if ox < 0 {
+			ox = 0
+		}
+		oy := qy
+		if oy < 0 {
+			oy = 0
+		}
+		inner := qx
+		if qy > inner {
+			inner = qy
+		}
+		if inner > 0 {
+			inner = 0
+		}
+		sdf := math.Sqrt(ox*ox+oy*oy) + inner - radius
+		if cov := tbClampF01(float32(pad - math.Abs(sdf))); cov > 0 {
+			c.blendUnchecked(px, py, col, tbAlphaByte(cov*alpha))
+		}
+	}
+
+	for py := y0; py < y1; py++ {
 		fy := float64(py) + 0.5
-		for px := x0; px <= x1; px++ {
-			fx := float64(px) + 0.5
-			sdf := tbRoundRectSDF(fx, fy, x, y, w, h, radius)
-			cov := tbClampF01(float32(width/2 - math.Abs(sdf) + 0.5))
-			if cov > 0 {
-				c.blend(px, py, col, cov, alpha)
+		qy := math.Abs(fy-cy) - hy
+		// Check whether the horizontal middle of this row is inside the hollow center.
+		distFromTopBot := math.Abs(math.Abs(fy-cy) - h/2)
+		if distFromTopBot >= pad {
+			// Only left & right vertical strokes (or corner arcs near left/right).
+			lMax := leftEnd
+			rMin := rightStart
+			if qy > 0 {
+				if corL > lMax {
+					lMax = corL
+				}
+				if corR < rMin {
+					rMin = corR
+				}
 			}
+			if lMax >= rMin {
+				for px := x0; px < x1; px++ {
+					evalStroke(px, py, qy)
+				}
+			} else {
+				for px := x0; px < lMax; px++ {
+					evalStroke(px, py, qy)
+				}
+				for px := rMin; px < x1; px++ {
+					evalStroke(px, py, qy)
+				}
+			}
+			continue
+		}
+		// Top or bottom border band: left corner, uniform center span, right corner.
+		for px := x0; px < corL; px++ {
+			evalStroke(px, py, qy)
+		}
+		if corL < corR {
+			if cov := tbClampF01(float32(pad - distFromTopBot)); cov > 0 {
+				c.fillSpanUnchecked(py, corL, corR, col, tbAlphaByte(cov*alpha), opaqueRow)
+			}
+		}
+		for px := corR; px < x1; px++ {
+			evalStroke(px, py, qy)
 		}
 	}
 }
@@ -326,100 +673,196 @@ type tbArcSpan struct {
 	Sweep float64 // turns
 }
 
+func tbNormTurn(t float64) float64 {
+	t -= math.Floor(t)
+	if t >= 1 {
+		t -= 1
+	}
+	return t
+}
+
 // strokeArcs strokes one or more arcs of a circle (turns from 12 o'clock
 // clockwise). Round caps are used for quota tracks; flat ends for dashed
 // weekly ticks, matching codenotch's dashedArc.
 func (c *tbCanvas) strokeArcs(cx, cy, radius, halfW float64, arcs []tbArcSpan, roundCaps bool, col tbColor, alpha float32) {
-	if radius <= 0 || halfW <= 0 || len(arcs) == 0 {
+	if radius <= 0 || halfW <= 0 || len(arcs) == 0 || alpha <= 0 {
+		return
+	}
+	if tbAlphaByte(alpha) == 0 {
 		return
 	}
 	outer := radius + halfW + 1
-	x0 := int(math.Floor(cx - outer))
-	x1 := int(math.Ceil(cx + outer))
-	y0 := int(math.Floor(cy - outer))
-	y1 := int(math.Ceil(cy + outer))
-	if x0 < 0 {
-		x0 = 0
+	x0, y0, x1, y1, ok := c.clipBounds(
+		int(math.Floor(cx-outer)),
+		int(math.Floor(cy-outer)),
+		int(math.Ceil(cx+outer))+1,
+		int(math.Ceil(cy+outer))+1,
+	)
+	if !ok {
+		return
 	}
-	if y0 < 0 {
-		y0 = 0
+	c.markDirty(x0, y0, x1, y1)
+
+	type normArc struct{ start, sweep float64 }
+	var stackArcs [24]normArc
+	var nArcs []normArc
+	if len(arcs) <= len(stackArcs) {
+		nArcs = stackArcs[:0]
+	} else {
+		nArcs = make([]normArc, 0, len(arcs))
 	}
-	if x1 >= c.w {
-		x1 = c.w - 1
+	for _, a := range arcs {
+		if a.Sweep <= 0 {
+			continue
+		}
+		nArcs = append(nArcs, normArc{start: tbNormTurn(a.Start), sweep: a.Sweep})
 	}
-	if y1 >= c.h {
-		y1 = c.h - 1
+	if len(nArcs) == 0 {
+		return
 	}
+
 	type capCircle struct{ x, y float64 }
+	var stackCaps [8]capCircle
 	var caps []capCircle
 	if roundCaps {
-		for _, a := range arcs {
-			if a.Sweep >= 0.999 {
+		caps = stackCaps[:0]
+		for _, a := range nArcs {
+			if a.sweep >= 0.999 {
 				continue
 			}
-			for _, t := range []float64{a.Start, a.Start + a.Sweep} {
+			for _, t := range [2]float64{a.start, a.start + a.sweep} {
 				ang := (t - 0.25) * 2 * math.Pi
 				caps = append(caps, capCircle{cx + radius*math.Cos(ang), cy + radius*math.Sin(ang)})
 			}
 		}
 	}
-	full := len(arcs) == 1 && arcs[0].Sweep >= 0.999
-	for y := y0; y <= y1; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := x0; x <= x1; x++ {
-			dx := float64(x) + 0.5 - cx
-			d := math.Hypot(dx, dy)
-			radial := float32(halfW + 0.5 - math.Abs(d-radius))
-			if radial <= 0 {
+
+	full := len(nArcs) == 1 && nArcs[0].sweep >= 0.999
+	rOut := radius + halfW + 0.5
+	rOut2 := rOut * rOut
+	rIn := radius - halfW - 0.5
+	rIn2 := 0.0
+	if rIn > 0 {
+		rIn2 = rIn * rIn
+	}
+	capR := halfW + 0.5
+	capR2 := capR * capR
+	circ := 2 * math.Pi * radius
+	invTwoPi := 1.0 / (2 * math.Pi)
+
+	evalArcs := func(ang float64, radial float32) float32 {
+		cov := float32(0)
+		for _, a := range nArcs {
+			if a.sweep >= 0.999 {
+				if radial > cov {
+					cov = radial
+				}
 				continue
 			}
-			if radial > 1 {
-				radial = 1
+			off := ang - a.start
+			if off < 0 {
+				off += 1
 			}
-			cov := float32(0)
-			if full {
-				cov = radial
+			if off > a.sweep {
+				continue
+			}
+			if roundCaps {
+				if radial > cov {
+					cov = radial
+				}
 			} else {
-				ang := math.Atan2(dx, -dy) / (2 * math.Pi)
-				if ang < 0 {
-					ang += 1
+				dpx := off
+				if a.sweep-off < dpx {
+					dpx = a.sweep - off
 				}
-				for _, a := range arcs {
-					if a.Sweep <= 0 {
-						continue
-					}
-					if a.Sweep >= 0.999 {
-						if radial > cov {
-							cov = radial
-						}
-						continue
-					}
-					off := math.Mod(ang-a.Start+1, 1)
-					if off > a.Sweep {
-						continue
-					}
-					if roundCaps {
-						if radial > cov {
-							cov = radial
-						}
-					} else {
-						dpx := math.Min(off, a.Sweep-off) * 2 * math.Pi * radius
-						ac := tbClampF01(float32(dpx + 0.5))
-						if v := radial * ac; v > cov {
-							cov = v
-						}
-					}
+				ac := tbClampF01(float32(dpx*circ + 0.5))
+				if v := radial * ac; v > cov {
+					cov = v
 				}
+			}
+		}
+		return cov
+	}
+
+	evalPixel := func(x, y int, dx, dy, dy2 float64) {
+		r2 := dx*dx + dy2
+		if r2 > rOut2 || r2 < rIn2 {
+			return
+		}
+		d := math.Sqrt(r2)
+		radial := float32(halfW + 0.5 - math.Abs(d-radius))
+		if radial <= 0 {
+			return
+		}
+		if radial > 1 {
+			radial = 1
+		}
+		cov := radial
+		if !full {
+			ang := math.Atan2(dx, -dy) * invTwoPi
+			if ang < 0 {
+				ang += 1
+			}
+			cov = evalArcs(ang, radial)
+			if len(caps) > 0 && cov < 1 {
+				px := float64(x) + 0.5
+				py := float64(y) + 0.5
 				for _, cp := range caps {
-					cd := math.Hypot(float64(x)+0.5-cp.x, float64(y)+0.5-cp.y)
-					cc := tbClampF01(float32(halfW + 0.5 - cd))
+					cdx := px - cp.x
+					cdy := py - cp.y
+					cd2 := cdx*cdx + cdy*cdy
+					if cd2 >= capR2 {
+						continue
+					}
+					cc := tbClampF01(float32(capR - math.Sqrt(cd2)))
 					if cc > cov {
 						cov = cc
 					}
 				}
 			}
-			if cov > 0 {
-				c.blend(x, y, col, cov, alpha)
+		}
+		if cov > 0 {
+			c.blendUnchecked(x, y, col, tbAlphaByte(cov*alpha))
+		}
+	}
+
+	for y := y0; y < y1; y++ {
+		dy := float64(y) + 0.5 - cy
+		dy2 := dy * dy
+		if dy2 >= rOut2 {
+			continue
+		}
+		dxOut := math.Sqrt(rOut2 - dy2)
+		lx := int(math.Floor(cx - dxOut - 0.5))
+		rx := int(math.Ceil(cx + dxOut - 0.5)) + 1
+		if lx < x0 {
+			lx = x0
+		}
+		if rx > x1 {
+			rx = x1
+		}
+		if lx >= rx {
+			continue
+		}
+		if rIn > 0 && dy2 < rIn2 {
+			dxIn := math.Sqrt(rIn2 - dy2)
+			inL := int(math.Ceil(cx - dxIn - 0.5))
+			inR := int(math.Floor(cx + dxIn - 0.5)) + 1
+			if inL < lx {
+				inL = lx
+			}
+			if inR > rx {
+				inR = rx
+			}
+			for x := lx; x < inL; x++ {
+				evalPixel(x, y, float64(x)+0.5-cx, dy, dy2)
+			}
+			for x := inR; x < rx; x++ {
+				evalPixel(x, y, float64(x)+0.5-cx, dy, dy2)
+			}
+		} else {
+			for x := lx; x < rx; x++ {
+				evalPixel(x, y, float64(x)+0.5-cx, dy, dy2)
 			}
 		}
 	}
@@ -433,15 +876,65 @@ type tbFontKey struct {
 	face   string
 }
 
+type tbMeasureKey struct {
+	text   string
+	size   int
+	weight int
+	face   string
+}
+
+type tbWrapKey struct {
+	text   string
+	maxW   int
+	size   int
+	weight int
+	face   string
+}
+
+type tbGlyphKey struct {
+	text     string
+	w, h     int
+	size     int
+	weight   int
+	face     string
+	align    int
+	ellipsis bool
+}
+
+type tbGlyphMask struct {
+	minX, minY int
+	w, h       int
+	cov        []uint8
+}
+
 type tbTextEngine struct {
 	dc, hbmp, oldBmp uintptr
 	bits             unsafe.Pointer
 	w, h             int
 	fonts            map[tbFontKey]uintptr
+	measureCache     map[tbMeasureKey]int
+	wrapCache        map[tbWrapKey][]string
+	glyphCache       map[tbGlyphKey]tbGlyphMask
 }
 
 func newTbTextEngine() *tbTextEngine {
-	return &tbTextEngine{fonts: map[tbFontKey]uintptr{}}
+	return &tbTextEngine{
+		fonts:        map[tbFontKey]uintptr{},
+		measureCache: map[tbMeasureKey]int{},
+		wrapCache:    map[tbWrapKey][]string{},
+		glyphCache:   map[tbGlyphKey]tbGlyphMask{},
+	}
+}
+
+func tbFontSizePx(sizePx float64) int {
+	px := int(math.Round(sizePx))
+	if px < 1 {
+		px = 1
+	}
+	if px > 400 {
+		px = 400
+	}
+	return px
 }
 
 func (te *tbTextEngine) ensureMask(w, h int) bool {
@@ -453,6 +946,12 @@ func (te *tbTextEngine) ensureMask(w, h int) bool {
 	}
 	if te.dc != 0 && te.hbmp != 0 && te.w >= w && te.h >= h {
 		return true
+	}
+	if te.w > w {
+		w = te.w
+	}
+	if te.h > h {
+		h = te.h
 	}
 	te.releaseMask()
 	dc, _, _ := tbProcCreateCompatibleDC.Call(0)
@@ -475,6 +974,8 @@ func (te *tbTextEngine) ensureMask(w, h int) bool {
 		return false
 	}
 	old, _, _ := tbProcSelectObject.Call(dc, hbmp)
+	tbProcSetBkMode.Call(dc, 1) // TRANSPARENT (persistent on DC)
+	tbProcSetTextColor.Call(dc, 0)
 	te.dc, te.hbmp, te.bits, te.oldBmp = dc, hbmp, bits, old
 	te.w, te.h = w, h
 	return true
@@ -500,16 +1001,13 @@ func (te *tbTextEngine) release() {
 		tbProcDeleteObject.Call(f)
 	}
 	te.fonts = map[tbFontKey]uintptr{}
+	te.measureCache = map[tbMeasureKey]int{}
+	te.wrapCache = map[tbWrapKey][]string{}
+	te.glyphCache = map[tbGlyphKey]tbGlyphMask{}
 }
 
 func (te *tbTextEngine) font(sizePx float64, weight int, face string) uintptr {
-	px := int(math.Round(sizePx))
-	if px < 1 {
-		px = 1
-	}
-	if px > 400 {
-		px = 400
-	}
+	px := tbFontSizePx(sizePx)
 	key := tbFontKey{size: px, weight: weight, face: face}
 	if f := te.fonts[key]; f != 0 {
 		return f
@@ -543,7 +1041,15 @@ func (te *tbTextEngine) font(sizePx float64, weight int, face string) uintptr {
 }
 
 func (te *tbTextEngine) measure(text string, sizePx float64, weight int, face string) int {
-	if text == "" || !te.ensureMask(1, 1) {
+	if text == "" {
+		return 0
+	}
+	px := tbFontSizePx(sizePx)
+	key := tbMeasureKey{text: text, size: px, weight: weight, face: face}
+	if w, ok := te.measureCache[key]; ok {
+		return w
+	}
+	if !te.ensureMask(1, 1) {
 		return 0
 	}
 	u16, err := syscall.UTF16FromString(text)
@@ -556,11 +1062,15 @@ func (te *tbTextEngine) measure(text string, sizePx float64, weight int, face st
 		return 0
 	}
 	old, _, _ := tbProcSelectObject.Call(te.dc, f)
-	tbProcSetBkMode.Call(te.dc, 1)
 	var sz tbSize
 	tbProcGetTextExtentPoint32W.Call(te.dc, uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)), uintptr(unsafe.Pointer(&sz)))
 	tbProcSelectObject.Call(te.dc, old)
-	return int(sz.W)
+	w := int(sz.W)
+	if len(te.measureCache) >= 2048 {
+		clear(te.measureCache)
+	}
+	te.measureCache[key] = w
+	return w
 }
 
 // wrap breaks text into lines no wider than maxW, preferring spaces and
@@ -572,6 +1082,11 @@ func (te *tbTextEngine) wrap(text string, maxW int, sizePx float64, weight int, 
 	}
 	if maxW < 1 {
 		maxW = 1
+	}
+	px := tbFontSizePx(sizePx)
+	key := tbWrapKey{text: text, maxW: maxW, size: px, weight: weight, face: face}
+	if cached, ok := te.wrapCache[key]; ok {
+		return cached
 	}
 	var out []string
 	for _, para := range strings.Split(text, "\n") {
@@ -626,6 +1141,10 @@ func (te *tbTextEngine) wrap(text string, maxW int, sizePx float64, weight int, 
 			}
 		}
 	}
+	if len(te.wrapCache) >= 512 {
+		clear(te.wrapCache)
+	}
+	te.wrapCache[key] = out
 	return out
 }
 
@@ -644,6 +1163,96 @@ func tbWrapLines(text string, maxW float64, sizePx float64, weight int, face str
 	return te.wrap(text, w, sizePx, weight, face)
 }
 
+func (te *tbTextEngine) rasterizeMask(text string, width, height int, sizePx float64, weight int, face string, align int, ellipsis bool) tbGlyphMask {
+	px := tbFontSizePx(sizePx)
+	key := tbGlyphKey{text: text, w: width, h: height, size: px, weight: weight, face: face, align: align, ellipsis: ellipsis}
+	if m, ok := te.glyphCache[key]; ok {
+		return m
+	}
+	if !te.ensureMask(width, height) {
+		return tbGlyphMask{}
+	}
+	u16, err := syscall.UTF16FromString(text)
+	if err != nil || len(u16) <= 1 {
+		return tbGlyphMask{}
+	}
+	u16 = u16[:len(u16)-1]
+	f := te.font(sizePx, weight, face)
+	if f == 0 {
+		return tbGlyphMask{}
+	}
+	// Clear the used mask region to white.
+	bits := unsafe.Slice((*uint32)(te.bits), te.w*te.h)
+	for row := 0; row < height; row++ {
+		off := row * te.w
+		rowSlice := bits[off : off+width]
+		for i := range rowSlice {
+			rowSlice[i] = 0x00FFFFFF
+		}
+	}
+	old, _, _ := tbProcSelectObject.Call(te.dc, f)
+	rect := tbRect{Left: 0, Top: 0, Right: int32(width), Bottom: int32(height)}
+	flags := uintptr(0x4 | 0x20 | 0x800 | align) // DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
+	if ellipsis {
+		flags |= 0x8000 // DT_END_ELLIPSIS
+	}
+	tbProcDrawTextW.Call(te.dc, uintptr(unsafe.Pointer(&u16[0])), ^uintptr(0), uintptr(unsafe.Pointer(&rect)), flags)
+	tbProcSelectObject.Call(te.dc, old)
+
+	// Find tight bounding box of non-white ink pixels so cache hits skip empty space.
+	minX, minY := width, height
+	maxX, maxY := -1, -1
+	for row := 0; row < height; row++ {
+		off := row * te.w
+		rowSlice := bits[off : off+width]
+		for i, p := range rowSlice {
+			if p&0x00FFFFFF == 0x00FFFFFF {
+				continue
+			}
+			if i < minX {
+				minX = i
+			}
+			if i > maxX {
+				maxX = i
+			}
+			if row < minY {
+				minY = row
+			}
+			if row > maxY {
+				maxY = row
+			}
+		}
+	}
+	var mask tbGlyphMask
+	if maxX >= minX && maxY >= minY {
+		bw := maxX - minX + 1
+		bh := maxY - minY + 1
+		cov := make([]uint8, bw*bh)
+		for row := 0; row < bh; row++ {
+			src := bits[(minY+row)*te.w+minX : (minY+row)*te.w+minX+bw]
+			dst := cov[row*bw : (row+1)*bw]
+			for i, p := range src {
+				if p&0x00FFFFFF == 0x00FFFFFF {
+					continue
+				}
+				r := (p >> 16) & 0xFF
+				g := (p >> 8) & 0xFF
+				b := p & 0xFF
+				lum := (r*299 + g*587 + b*114) / 1000
+				if lum < 254 {
+					dst[i] = uint8(255 - lum)
+				}
+			}
+		}
+		mask = tbGlyphMask{minX: minX, minY: minY, w: bw, h: bh, cov: cov}
+	}
+	if len(te.glyphCache) >= 512 {
+		clear(te.glyphCache)
+	}
+	te.glyphCache[key] = mask
+	return mask
+}
+
 // draw renders text (single line, vertically centred) and composites it onto c.
 // align: 0 left, 1 center, 2 right. ellipsis enables end ellipsis.
 func (te *tbTextEngine) draw(c *tbCanvas, text string, x, y, width, height int, sizePx float64, weight int, face string, align int, ellipsis bool, col tbColor, alpha float32) {
@@ -651,6 +1260,9 @@ func (te *tbTextEngine) draw(c *tbCanvas, text string, x, y, width, height int, 
 	if text == "" || alpha <= 0 {
 		return
 	}
+	// Match the previous GDI path: shrink the layout box to the canvas before
+	// DrawText so VCENTER / ellipsis stay identical when a line is partially
+	// off the top or side (card scroll, strip edges).
 	if x < 0 {
 		width += x
 		x = 0
@@ -671,54 +1283,52 @@ func (te *tbTextEngine) draw(c *tbCanvas, text string, x, y, width, height int, 
 	if width <= 0 || height <= 0 {
 		return
 	}
-	if !te.ensureMask(width, height) {
+	baseA := tbAlphaByte(alpha)
+	if baseA == 0 {
 		return
 	}
-	u16, err := syscall.UTF16FromString(text)
-	if err != nil || len(u16) <= 1 {
+	if _, _, _, _, ok := c.clipBounds(x, y, x+width, y+height); !ok {
 		return
 	}
-	u16 = u16[:len(u16)-1]
-	f := te.font(sizePx, weight, face)
-	if f == 0 {
+	mask := te.rasterizeMask(text, width, height, sizePx, weight, face, align, ellipsis)
+	if mask.w <= 0 || mask.h <= 0 {
 		return
 	}
-	// Clear the used mask region to white.
-	bits := unsafe.Slice((*uint32)(te.bits), te.w*te.h)
-	for row := 0; row < height; row++ {
-		off := row * te.w
-		for i := 0; i < width; i++ {
-			bits[off+i] = 0x00FFFFFF
-		}
+	dx0 := x + mask.minX
+	dy0 := y + mask.minY
+	cx0, cy0, cx1, cy1, ok := c.clipBounds(dx0, dy0, dx0+mask.w, dy0+mask.h)
+	if !ok {
+		return
 	}
-	tbProcSetBkMode.Call(te.dc, 1) // TRANSPARENT
-	tbProcSetTextColor.Call(te.dc, 0)
-	old, _, _ := tbProcSelectObject.Call(te.dc, f)
-	rect := tbRect{Left: 0, Top: 0, Right: int32(width), Bottom: int32(height)}
-	flags := uintptr(0x4 | 0x20 | 0x800 | align) // DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
-	if ellipsis {
-		flags |= 0x8000 // DT_END_ELLIPSIS
-	}
-	tbProcDrawTextW.Call(te.dc, uintptr(unsafe.Pointer(&u16[0])), ^uintptr(0), uintptr(unsafe.Pointer(&rect)), flags)
-	tbProcSelectObject.Call(te.dc, old)
-
-	for row := 0; row < height; row++ {
-		off := row * te.w
-		for i := 0; i < width; i++ {
-			p := bits[off+i]
-			r := (p >> 16) & 0xFF
-			g := (p >> 8) & 0xFF
-			b := p & 0xFF
-			if r == 255 && g == 255 && b == 255 {
-				continue
+	c.markDirty(cx0, cy0, cx1, cy1)
+	colB, colG, colR := uint32(col.B), uint32(col.G), uint32(col.R)
+	px := c.px
+	w := c.w
+	for py := cy0; py < cy1; py++ {
+		my := py - dy0
+		srcRow := mask.cov[my*mask.w : (my+1)*mask.w]
+		dstRow := (py*w + cx0) * 4
+		for pxx := cx0; pxx < cx1; pxx++ {
+			cv := uint32(srcRow[pxx-dx0])
+			if cv != 0 {
+				a := cv
+				if baseA != 255 {
+					a = tbDiv255(cv * baseA)
+				}
+				if a == 255 {
+					px[dstRow] = col.B
+					px[dstRow+1] = col.G
+					px[dstRow+2] = col.R
+					px[dstRow+3] = 255
+				} else if a > 0 {
+					inv := 255 - a
+					px[dstRow] = uint8(tbDiv255(colB*a) + tbDiv255(uint32(px[dstRow])*inv))
+					px[dstRow+1] = uint8(tbDiv255(colG*a) + tbDiv255(uint32(px[dstRow+1])*inv))
+					px[dstRow+2] = uint8(tbDiv255(colR*a) + tbDiv255(uint32(px[dstRow+2])*inv))
+					px[dstRow+3] = uint8(a + tbDiv255(uint32(px[dstRow+3])*inv))
+				}
 			}
-			// White background minus glyph coverage gives alpha.
-			lum := (r*299 + g*587 + b*114) / 1000
-			if lum >= 254 {
-				continue
-			}
-			cov := float32(255-lum) / 255
-			c.blend(x+i, y+row, col, cov, alpha)
+			dstRow += 4
 		}
 	}
 }
@@ -763,6 +1373,76 @@ func tbDashedSpans(radius, fraction, unit float64) []tbArcSpan {
 	return out
 }
 
+func tbHashU64(h, v uint64) uint64 {
+	const fnvPrime = 1099511628211
+	h ^= v
+	return h * fnvPrime
+}
+
+func tbHashF64(h uint64, v float64) uint64 {
+	if math.IsNaN(v) {
+		return tbHashU64(h, 0x7ff8000000000001)
+	}
+	return tbHashU64(h, math.Float64bits(v))
+}
+
+func tbHashStr(h uint64, s string) uint64 {
+	const fnvPrime = 1099511628211
+	h = tbHashU64(h, uint64(len(s)))
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= fnvPrime
+	}
+	return h
+}
+
+func tbHashBool(h uint64, b bool) uint64 {
+	if b {
+		return tbHashU64(h, 1)
+	}
+	return tbHashU64(h, 0)
+}
+
+func tbStripBaseHash(rt *taskbarRuntime, w, h int, weeklyRing string, now time.Time) uint64 {
+	const fnvOffset = 14695981039346656037
+	hash := uint64(fnvOffset)
+	snap := rt.snap
+	hash = tbHashU64(hash, uint64(w))
+	hash = tbHashU64(hash, uint64(h))
+	hash = tbHashF64(hash, rt.dpi)
+	hash = tbHashBool(hash, rt.dark)
+	hash = tbHashBool(hash, rt.text != nil)
+	hash = tbHashF64(hash, snap.Scale)
+	hash = tbHashStr(hash, weeklyRing)
+	hash = tbHashBool(hash, snap.WeeklyDash)
+	hash = tbHashBool(hash, snap.Ramp)
+	hash = tbHashF64(hash, snap.Watch)
+	hash = tbHashF64(hash, snap.Crit)
+	hash = tbHashU64(hash, uint64(len(snap.Cells)))
+	for _, cell := range snap.Cells {
+		held := cell.Key != "" && (rt.input.pressed == cell.Key || rt.input.rightDown && rt.input.rightPressed == cell.Key)
+		pressed := held || rt.isRefreshing(cell.Key, now)
+		hash = tbHashStr(hash, cell.Key)
+		hash = tbHashStr(hash, cell.Provider)
+		hash = tbHashStr(hash, cell.Glyph)
+		hash = tbHashStr(hash, cell.PctText)
+		hash = tbHashBool(hash, cell.HasReading)
+		hash = tbHashF64(hash, cell.Pct)
+		hash = tbHashF64(hash, cell.Used)
+		hash = tbHashBool(hash, cell.HasSecond)
+		hash = tbHashF64(hash, cell.SecondPct)
+		hash = tbHashF64(hash, cell.SecondUsed)
+		hash = tbHashBool(hash, cell.Stale)
+		hash = tbHashBool(hash, cell.Exhausted)
+		hash = tbHashBool(hash, pressed)
+		if cell.Icon != nil {
+			hash = tbHashU64(hash, uint64(uintptr(unsafe.Pointer(cell.Icon))))
+			hash = tbHashBool(hash, cell.Icon.mono)
+		}
+	}
+	return hash
+}
+
 // renderTaskbarStrip draws the compact strip into a fresh canvas.
 func renderTaskbarStrip(rt *taskbarRuntime, w, h int) *tbCanvas {
 	c := newTbCanvas(w, h)
@@ -788,109 +1468,153 @@ func drawTaskbarStrip(rt *taskbarRuntime, w, h int, c *tbCanvas) {
 		rt.icons = tbIconCache{}
 	}
 	ink, trackCol, holeCol, trackA, holeA := tbPalette(dark)
-	for _, slot := range slots {
-		if slot.Index < 0 || slot.Index >= len(snap.Cells) {
-			continue
-		}
-		cell := snap.Cells[slot.Index]
-		u := float64(slot.Unit)
-		cx, cy := float64(slot.CenterX), float64(slot.CenterY)
-		held := cell.Key != "" && (rt.input.pressed == cell.Key || rt.input.rightDown && rt.input.rightPressed == cell.Key)
-		scale := 1.0
-		if held || rt.isRefreshing(cell.Key, now) {
-			scale = 0.93
-		}
-		// ring geometry scales about its centre when pressed.
-		su := u * scale
-		ringAlpha := float32(1)
-		if cell.Stale {
-			ringAlpha = 0.55
-		}
-		// Hole, track and weekly ring share the readable stack.
-		c.fillCircle(cx, cy, 22*su, holeCol, holeA*ringAlpha)
-		c.strokeArcs(cx, cy, 25*su, 2.5*su, []tbArcSpan{{Start: 0, Sweep: 1}}, true, trackCol, trackA*ringAlpha)
-		if weeklyRing != "off" && cell.HasSecond {
-			wr := 31.0 * su
-			if weeklyRing == "inside" {
-				wr = 16.0 * su
+
+	// Static base layer (everything except the animated busy/waiting arc) is
+	// cached so 80ms activity ticks only copy the base and draw the 19px arc.
+	baseKey := tbStripBaseHash(rt, w, h, weeklyRing, now)
+	baseHit := rt.stripBaseKey == baseKey && rt.stripBaseW == w && rt.stripBaseH == h && len(rt.stripBasePx) == len(c.px)
+	if baseHit {
+		copy(c.px, rt.stripBasePx)
+		c.markDirty(0, 0, w, h)
+	} else {
+		fullArc := [1]tbArcSpan{{Start: 0, Sweep: 1}}
+		for _, slot := range slots {
+			if slot.Index < 0 || slot.Index >= len(snap.Cells) {
+				continue
 			}
-			tone, _ := tbUsageTone(cell.SecondUsed, snap, dark)
-			fraction := cell.SecondPct
-			if math.IsNaN(fraction) || fraction < 0 {
-				fraction = 0
-			} else if fraction > 1 {
-				fraction = 1
+			cell := snap.Cells[slot.Index]
+			u := float64(slot.Unit)
+			cx, cy := float64(slot.CenterX), float64(slot.CenterY)
+			held := cell.Key != "" && (rt.input.pressed == cell.Key || rt.input.rightDown && rt.input.rightPressed == cell.Key)
+			scale := 1.0
+			if held || rt.isRefreshing(cell.Key, now) {
+				scale = 0.93
 			}
-			if snap.WeeklyDash {
-				if spans := tbDashedSpans(wr, 1, su); len(spans) > 0 {
-					c.strokeArcs(cx, cy, wr, 1.2*su, spans, false, trackCol, 0.7*ringAlpha)
+			// ring geometry scales about its centre when pressed.
+			su := u * scale
+			ringAlpha := float32(1)
+			if cell.Stale {
+				ringAlpha = 0.55
+			}
+			// Hole, track and weekly ring share the readable stack.
+			c.fillCircle(cx, cy, 22*su, holeCol, holeA*ringAlpha)
+			c.strokeArcs(cx, cy, 25*su, 2.5*su, fullArc[:], true, trackCol, trackA*ringAlpha)
+			if weeklyRing != "off" && cell.HasSecond {
+				wr := 31.0 * su
+				if weeklyRing == "inside" {
+					wr = 16.0 * su
 				}
-				if spans := tbDashedSpans(wr, fraction, su); len(spans) > 0 {
-					c.strokeArcs(cx, cy, wr, 1.2*su, spans, false, tone, 0.85*ringAlpha)
+				tone, _ := tbUsageTone(cell.SecondUsed, snap, dark)
+				fraction := cell.SecondPct
+				if math.IsNaN(fraction) || fraction < 0 {
+					fraction = 0
+				} else if fraction > 1 {
+					fraction = 1
 				}
-			} else {
-				c.strokeArcs(cx, cy, wr, 1.2*su, []tbArcSpan{{Start: 0, Sweep: 1}}, true, trackCol, 0.7*ringAlpha)
-				if fraction > 0 {
-					c.strokeArcs(cx, cy, wr, 1.2*su, []tbArcSpan{{Start: 0, Sweep: fraction}}, true, tone, 0.85*ringAlpha)
+				if snap.WeeklyDash {
+					if spans := tbDashedSpans(wr, 1, su); len(spans) > 0 {
+						c.strokeArcs(cx, cy, wr, 1.2*su, spans, false, trackCol, 0.7*ringAlpha)
+					}
+					if spans := tbDashedSpans(wr, fraction, su); len(spans) > 0 {
+						c.strokeArcs(cx, cy, wr, 1.2*su, spans, false, tone, 0.85*ringAlpha)
+					}
+				} else {
+					c.strokeArcs(cx, cy, wr, 1.2*su, fullArc[:], true, trackCol, 0.7*ringAlpha)
+					if fraction > 0 {
+						meterArc := [1]tbArcSpan{{Start: 0, Sweep: fraction}}
+						c.strokeArcs(cx, cy, wr, 1.2*su, meterArc[:], true, tone, 0.85*ringAlpha)
+					}
 				}
 			}
-		}
-		if cell.HasReading {
-			meter := cell.Pct
-			if math.IsNaN(meter) || meter < 0 {
-				meter = 0
-			} else if meter > 1 {
-				meter = 1
-			}
-			if meter > 0 {
-				tone, _ := tbUsageTone(cell.Used, snap, dark)
-				c.strokeArcs(cx, cy, 25*su, 2.5*su, []tbArcSpan{{Start: 0, Sweep: meter}}, true, tone, ringAlpha)
-			}
-		}
-		// Activity arc: stays at full strength over a stale reading, like codenotch.
-		switch rt.workState(cell.Provider) {
-		case "busy":
-			seconds := float64(now.UnixNano()) / 1e9
-			step := tbActivitySpin(seconds)
-			c.strokeArcs(cx, cy, 19*su, 1.25*su, []tbArcSpan{{Start: step, Sweep: 0.28}}, true, ink, 1)
-		case "waiting":
-			seconds := float64(now.UnixNano()) / 1e9
-			watch := tbColorOf(tokenWarn, dark)
-			c.strokeArcs(cx, cy, 19*su, 1.25*su, []tbArcSpan{{Start: 0, Sweep: 1}}, true, watch, tbActivityPulse(seconds))
-		}
-		// Provider fallback letter, dimmed when stale or used up.
-		letter := taskbarGlyphLetter(cell.Provider)
-		if cell.Glyph != "" && letter == "?" {
-			letter = cell.Glyph
-		}
-		glyphAlpha := float32(1)
-		if cell.Stale || cell.Exhausted {
-			glyphAlpha = 0.55
-		}
-		if iconPx := int(math.Round(26 * su)); iconPx > 0 {
-			if img := tbIconImage(rt.icons, cell.Icon, iconPx, dark, ink); img != nil {
-				c.drawIcon(img, cx, cy, glyphAlpha)
-			} else if rt.text != nil {
-				fontPx := 20 * su
-				if len([]rune(letter)) > 1 {
-					fontPx = 15 * su
+			if cell.HasReading {
+				meter := cell.Pct
+				if math.IsNaN(meter) || meter < 0 {
+					meter = 0
+				} else if meter > 1 {
+					meter = 1
 				}
-				half := 28 * su
-				rt.text.draw(c,
-					letter,
-					int(math.Round(cx-half)), 0, int(math.Round(2*half)), h,
-					fontPx, 700, taskbarFontFace(), 1, false, ink, glyphAlpha)
+				if meter > 0 {
+					tone, _ := tbUsageTone(cell.Used, snap, dark)
+					meterArc := [1]tbArcSpan{{Start: 0, Sweep: meter}}
+					c.strokeArcs(cx, cy, 25*su, 2.5*su, meterArc[:], true, tone, ringAlpha)
+				}
+			}
+			// Provider fallback letter, dimmed when stale or used up.
+			letter := taskbarGlyphLetter(cell.Provider)
+			if cell.Glyph != "" && letter == "?" {
+				letter = cell.Glyph
+			}
+			glyphAlpha := float32(1)
+			if cell.Stale || cell.Exhausted {
+				glyphAlpha = 0.55
+			}
+			if iconPx := int(math.Round(26 * su)); iconPx > 0 {
+				if img := tbIconImage(rt.icons, cell.Icon, iconPx, dark, ink); img != nil {
+					c.drawIcon(img, cx, cy, glyphAlpha)
+				} else if rt.text != nil {
+					fontPx := 20 * su
+					if len([]rune(letter)) > 1 {
+						fontPx = 15 * su
+					}
+					half := 28 * su
+					rt.text.draw(c,
+						letter,
+						int(math.Round(cx-half)), 0, int(math.Round(2*half)), h,
+						fontPx, 700, taskbarFontFace(), 1, false, ink, glyphAlpha)
+				}
+			}
+			// Percentage figure to the right of the ring.
+			text := taskbarCellText(cell)
+			if rt.text != nil && text != "" {
+				tx := int(math.Round(float64(slot.TextX) - 1))
+				tw := int(math.Ceil(float64(slot.X+slot.Width))) - tx + 2
+				if tw < 1 {
+					tw = 1
+				}
+				rt.text.draw(c, text, tx, 0, tw, h, float64(slot.Font), 600, taskbarFontFaceSemibold(), 0, false, ink, 1)
 			}
 		}
-		// Percentage figure to the right of the ring.
-		text := taskbarCellText(cell)
-		if rt.text != nil && text != "" {
-			tx := int(math.Round(float64(slot.TextX) - 1))
-			tw := int(math.Ceil(float64(slot.X+slot.Width))) - tx + 2
-			if tw < 1 {
-				tw = 1
+		if cap(rt.stripBasePx) >= len(c.px) {
+			rt.stripBasePx = rt.stripBasePx[:len(c.px)]
+		} else {
+			rt.stripBasePx = make([]uint8, len(c.px))
+		}
+		copy(rt.stripBasePx, c.px)
+		rt.stripBaseKey = baseKey
+		rt.stripBaseW = w
+		rt.stripBaseH = h
+	}
+
+	// Overlay dynamic activity arc (drawn above the static ring and icon;
+	// stays at full strength over a stale reading, like codenotch).
+	if rt.hasWorkActivity() {
+		seconds := float64(now.UnixNano()) / 1e9
+		for _, slot := range slots {
+			if slot.Index < 0 || slot.Index >= len(snap.Cells) {
+				continue
 			}
-			rt.text.draw(c, text, tx, 0, tw, h, float64(slot.Font), 600, taskbarFontFaceSemibold(), 0, false, ink, 1)
+			cell := snap.Cells[slot.Index]
+			ws := rt.workState(cell.Provider)
+			if ws == "" {
+				continue
+			}
+			u := float64(slot.Unit)
+			cx, cy := float64(slot.CenterX), float64(slot.CenterY)
+			held := cell.Key != "" && (rt.input.pressed == cell.Key || rt.input.rightDown && rt.input.rightPressed == cell.Key)
+			su := u
+			if held || rt.isRefreshing(cell.Key, now) {
+				su = u * 0.93
+			}
+			switch ws {
+			case "busy":
+				step := tbActivitySpin(seconds)
+				arc := [1]tbArcSpan{{Start: step, Sweep: 0.28}}
+				c.strokeArcs(cx, cy, 19*su, 1.25*su, arc[:], true, ink, 1)
+			case "waiting":
+				watch := tbColorOf(tokenWarn, dark)
+				arc := [1]tbArcSpan{{Start: 0, Sweep: 1}}
+				c.strokeArcs(cx, cy, 19*su, 1.25*su, arc[:], true, watch, tbActivityPulse(seconds))
+			}
 		}
 	}
 }
@@ -1072,17 +1796,34 @@ func (c *tbCanvas) drawIcon(img *image.NRGBA, cx, cy float64, alpha float32) {
 	if img == nil || alpha <= 0 {
 		return
 	}
+	baseA := tbAlphaByte(alpha)
+	if baseA == 0 {
+		return
+	}
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	x0 := int(math.Round(cx - float64(w)/2))
 	y0 := int(math.Round(cy - float64(h)/2))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			i := y*img.Stride + x*4
-			a := float32(img.Pix[i+3]) / 255
-			if a <= 0 {
+	cx0, cy0, cx1, cy1, ok := c.clipBounds(x0, y0, x0+w, y0+h)
+	if !ok {
+		return
+	}
+	c.markDirty(cx0, cy0, cx1, cy1)
+	for py := cy0; py < cy1; py++ {
+		sy := py - y0
+		rowOff := sy * img.Stride
+		for px := cx0; px < cx1; px++ {
+			sx := px - x0
+			i := rowOff + sx*4
+			a := uint32(img.Pix[i+3])
+			if a == 0 {
 				continue
 			}
-			c.blend(x0+x, y0+y, tbColor{img.Pix[i], img.Pix[i+1], img.Pix[i+2]}, a, alpha)
+			if baseA != 255 {
+				a = tbDiv255(a * baseA)
+			}
+			if a > 0 {
+				c.blendUnchecked(px, py, tbColor{img.Pix[i], img.Pix[i+1], img.Pix[i+2]}, a)
+			}
 		}
 	}
 }
@@ -1135,6 +1876,10 @@ func (c *tbCanvas) fillPolygon(poly [][2]float64, col tbColor, alpha float32) {
 	if len(poly) < 3 || alpha <= 0 {
 		return
 	}
+	baseA := tbAlphaByte(alpha)
+	if baseA == 0 {
+		return
+	}
 	minX, maxX := poly[0][0], poly[0][0]
 	minY, maxY := poly[0][1], poly[0][1]
 	for _, p := range poly[1:] {
@@ -1151,37 +1896,84 @@ func (c *tbCanvas) fillPolygon(poly [][2]float64, col tbColor, alpha float32) {
 			maxY = p[1]
 		}
 	}
-	x0 := int(math.Floor(minX))
-	x1 := int(math.Ceil(maxX))
-	y0 := int(math.Floor(minY))
-	y1 := int(math.Ceil(maxY))
-	if x0 < 0 {
-		x0 = 0
+	x0, y0, x1, y1, ok := c.clipBounds(
+		int(math.Floor(minX)),
+		int(math.Floor(minY)),
+		int(math.Ceil(maxX))+1,
+		int(math.Ceil(maxY))+1,
+	)
+	if !ok {
+		return
 	}
-	if y0 < 0 {
-		y0 = 0
+	c.markDirty(x0, y0, x1, y1)
+	spanW := x1 - x0
+	var stackHits [256]uint8
+	var hits []uint8
+	if spanW <= len(stackHits) {
+		hits = stackHits[:spanW]
+	} else {
+		hits = make([]uint8, spanW)
 	}
-	if x1 >= c.w {
-		x1 = c.w - 1
-	}
-	if y1 >= c.h {
-		y1 = c.h - 1
-	}
+	var stackXs [32]float64
+	xs := stackXs[:0]
+
 	const n = 3
-	for y := y0; y <= y1; y++ {
-		for x := x0; x <= x1; x++ {
-			hits := 0
-			for sy := 0; sy < n; sy++ {
-				py := float64(y) + (float64(sy)+0.5)/n
-				for sx := 0; sx < n; sx++ {
-					px := float64(x) + (float64(sx)+0.5)/n
-					if tbPointInPolygon(px, py, poly) {
-						hits++
-					}
+	for y := y0; y < y1; y++ {
+		clear(hits)
+		for sy := 0; sy < n; sy++ {
+			py := float64(y) + (float64(sy)+0.5)/n
+			xs = xs[:0]
+			j := len(poly) - 1
+			for i := 0; i < len(poly); i++ {
+				xi, yi := poly[i][0], poly[i][1]
+				xj, yj := poly[j][0], poly[j][1]
+				if (yi > py) != (yj > py) {
+					xs = append(xs, (xj-xi)*(py-yi)/(yj-yi)+xi)
+				}
+				j = i
+			}
+			// Insertion sort (typically 2 intersections).
+			for i := 1; i < len(xs); i++ {
+				v := xs[i]
+				k := i - 1
+				for k >= 0 && xs[k] > v {
+					xs[k+1] = xs[k]
+					k--
+				}
+				xs[k+1] = v
+			}
+			for k := 0; k+1 < len(xs); k += 2 {
+				xL, xR := xs[k], xs[k+1]
+				if xR <= float64(x0) || xL >= float64(x1) {
+					continue
+				}
+				// Subpixel centers are x + (sx + 0.5)/3 for sx in {0, 1, 2}.
+				// Sample s = 3*x + sx is inside (xL, xR) iff xL < (s+0.5)/3 < xR.
+				sMin := int(math.Floor(xL*n-0.5)) + 1
+				sMax := int(math.Ceil(xR*n-0.5)) - 1
+				loS := x0 * n
+				hiS := x1*n - 1
+				if sMin < loS {
+					sMin = loS
+				}
+				if sMax > hiS {
+					sMax = hiS
+				}
+				if sMin > sMax {
+					continue
+				}
+				for s := sMin; s <= sMax; s++ {
+					hits[s/n-x0]++
 				}
 			}
-			if hits > 0 {
-				c.blend(x, y, col, float32(hits)/float32(n*n), alpha)
+		}
+		for i, h := range hits {
+			if h == 0 {
+				continue
+			}
+			a := (baseA*uint32(h) + 4) / (n * n)
+			if a > 0 {
+				c.blendUnchecked(x0+i, y, col, a)
 			}
 		}
 	}
@@ -1352,13 +2144,32 @@ func tbCardHeightForWidth(cell notchCell, w, cs float64, te *tbTextEngine) int {
 	return int(math.Ceil(tbCardContentHeight(cell, innerW, cs, te)))
 }
 
+func tbBandVisible(c *tbCanvas, y, h float64) bool {
+	if c == nil {
+		return false
+	}
+	if h < 0 {
+		h = 0
+	}
+	_, _, _, _, ok := c.clipBounds(0, int(math.Floor(y)), c.w, int(math.Ceil(y+h)))
+	return ok
+}
+
 func tbDrawWrapped(te *tbTextEngine, c *tbCanvas, text string, x, y, width, sizePx float64, weight int, face string, col tbColor, alpha float32, lineH float64) float64 {
+	return tbDrawWrappedMaybe(te, c, text, x, y, width, sizePx, weight, face, col, alpha, lineH, false)
+}
+
+func tbDrawWrappedVisible(te *tbTextEngine, c *tbCanvas, text string, x, y, width, sizePx float64, weight int, face string, col tbColor, alpha float32, lineH float64) float64 {
+	return tbDrawWrappedMaybe(te, c, text, x, y, width, sizePx, weight, face, col, alpha, lineH, true)
+}
+
+func tbDrawWrappedMaybe(te *tbTextEngine, c *tbCanvas, text string, x, y, width, sizePx float64, weight int, face string, col tbColor, alpha float32, lineH float64, cull bool) float64 {
 	lines := tbWrapLines(text, width, sizePx, weight, face, te)
 	if te == nil || len(lines) == 0 {
 		return y
 	}
 	for _, line := range lines {
-		if strings.TrimSpace(line) != "" {
+		if strings.TrimSpace(line) != "" && (!cull || tbBandVisible(c, y, lineH)) {
 			te.draw(c, line, int(math.Round(x)), int(math.Round(y)), int(math.Round(width)), int(math.Round(lineH)), sizePx, weight, face, 0, true, col, alpha)
 		}
 		y += lineH
@@ -1485,103 +2296,8 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 	}
 	// Content scrolls inside the card body when it is taller than the monitor.
 	c.setClip(0, int(math.Round(cardTop)), w, int(math.Round(cardTop+float64(cardH))))
-	scroll := float64(rt.cardScroll)
+	drawTaskbarCardContent(rt, c, cell, snap, pal, dark, cs, w, cardTop, float64(rt.cardScroll))
 	pad := notchCardPad * cs
-	x := pad
-	y := cardTop + pad - scroll
-	innerW := float64(w) - 2*pad
-	if innerW < 1 {
-		return
-	}
-	// Header: provider mark and title.
-	headH := tbCardHeaderHeight(cell.Title, innerW, cs, te)
-	iconSize := 16 * cs
-	titleX := x + iconSize + 8*cs
-	if img := tbIconImage(rt.icons, cell.Icon, int(math.Round(iconSize)), dark, pal.ink); img != nil {
-		c.drawIcon(img, x+iconSize/2, y+headH/2, 1)
-	} else {
-		g := strings.TrimSpace(cell.Glyph)
-		if g == "" || g == "?" {
-			if l := taskbarGlyphLetter(cell.Provider); l != "?" {
-				g = l
-			}
-		}
-		if g == "" {
-			g = "?"
-		}
-		te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), fontSize2XL*cs*0.82, 700, taskbarFontFace(), 1, false, pal.ink, 1)
-	}
-	if title := strings.TrimSpace(cell.Title); title != "" {
-		titleW := x + innerW - titleX
-		if titleW > 0 {
-			lines := tbWrapLines(title, titleW, fontSizeXL*cs, 600, taskbarFontFaceSemibold(), te)
-			lh := tbLineH(fontSizeXL * cs)
-			ty := y + (headH-float64(len(lines))*lh)/2
-			for _, line := range lines {
-				if strings.TrimSpace(line) != "" {
-					te.draw(c, line, int(math.Round(titleX)), int(math.Round(ty)), int(math.Round(titleW)), int(math.Round(lh)), fontSizeXL*cs, 600, taskbarFontFaceSemibold(), 0, false, pal.ink, 1)
-				}
-				ty += lh
-			}
-		}
-	}
-	y += headH + 4*cs
-	if strings.TrimSpace(cell.Subtitle) != "" {
-		y = tbDrawWrapped(te, c, cell.Subtitle, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
-		y += 10 * cs
-	}
-	if strings.TrimSpace(cell.StaleText) != "" {
-		y = tbDrawWrapped(te, c, cell.StaleText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
-		y += 10 * cs
-	}
-	if strings.TrimSpace(cell.ErrorText) != "" {
-		y = tbDrawWrapped(te, c, cell.ErrorText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), tbColorOf(tokenCrit, dark), 1, tbLineH(fontSizeMD*cs))
-		y += 10 * cs
-	}
-	noteLH := tbNoteLineH(cs)
-	for _, note := range cell.Notes {
-		if strings.TrimSpace(note) == "" {
-			continue
-		}
-		y += 6 * cs
-		y = tbDrawWrapped(te, c, note, x, y, innerW, fontSizeLG*cs, 400, taskbarFontFace(), pal.ink3, 1, noteLH)
-	}
-	// Quota windows, wrapping grouped rows in a bordered box.
-	rows := cell.Windows
-	for i := 0; i < len(rows); {
-		grp := rows[i].Group
-		j := i + 1
-		for j < len(rows) && rows[j].Group == grp {
-			j++
-		}
-		if grp == "" {
-			for _, row := range rows[i:j] {
-				if row.Label == "" && row.PctText == "" {
-					continue
-				}
-				y = tbDrawCardRow(c, snap, pal, row, x, y, innerW, cs, dark, te)
-			}
-		} else {
-			y += 12 * cs
-			te.draw(c, notchGroupHeading(grp), int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(tbLineH(fontSizeLG*cs))), fontSizeLG*cs, 600, taskbarFontFaceSemibold(), 0, true, pal.ink, 1)
-			y += tbLineH(fontSizeLG * cs)
-			y += 6 * cs
-			boxTop := y
-			rowX := x + fontSizeMD*cs
-			rowW := innerW - 22*cs
-			boxH := 2*cs + 8*cs
-			for _, row := range rows[i:j] {
-				boxH += tbCardRowHeight(row, rowW, cs, te)
-			}
-			c.strokeRoundRect(x, boxTop, innerW, boxH, 10*cs, cs, pal.cardLine, 1)
-			y = boxTop + cs
-			for _, row := range rows[i:j] {
-				y = tbDrawCardRow(c, snap, pal, row, rowX, y, rowW, cs, dark, te)
-			}
-			y += 8*cs + cs
-		}
-		i = j
-	}
 	if rt.cardMaxScroll > 0 {
 		// Thin scrollbar on the trailing edge, like codenotch's scrollbar-width:thin.
 		barW := 2.5 * cs
@@ -1601,6 +2317,126 @@ func drawTaskbarCard(rt *taskbarRuntime, w, h int, below bool, tailCX float64, c
 			thumbY := top + (trackH-thumbH)*float64(rt.cardScroll)/float64(rt.cardMaxScroll)
 			c.fillRoundRect(barX, thumbY, barW, thumbH, barW/2, pal.inkDim, 0.55)
 		}
+	}
+}
+
+func drawTaskbarCardContent(rt *taskbarRuntime, c *tbCanvas, cell notchCell, snap taskbarSnapshot, pal tbCardPalette, dark bool, cs float64, w int, cardTop, scroll float64) {
+	te := rt.text
+	if te == nil {
+		return
+	}
+	pad := notchCardPad * cs
+	x := pad
+	y := cardTop + pad - scroll
+	innerW := float64(w) - 2*pad
+	if innerW < 1 {
+		return
+	}
+	// Header: provider mark and title.
+	headH := tbCardHeaderHeight(cell.Title, innerW, cs, te)
+	iconSize := 16 * cs
+	titleX := x + iconSize + 8*cs
+	if tbBandVisible(c, y, headH) {
+		if img := tbIconImage(rt.icons, cell.Icon, int(math.Round(iconSize)), dark, pal.ink); img != nil {
+			c.drawIcon(img, x+iconSize/2, y+headH/2, 1)
+		} else {
+			g := strings.TrimSpace(cell.Glyph)
+			if g == "" || g == "?" {
+				if l := taskbarGlyphLetter(cell.Provider); l != "?" {
+					g = l
+				}
+			}
+			if g == "" {
+				g = "?"
+			}
+			te.draw(c, g, int(math.Round(x)), int(math.Round(y)), int(math.Round(iconSize)), int(math.Round(headH)), fontSize2XL*cs*0.82, 700, taskbarFontFace(), 1, false, pal.ink, 1)
+		}
+		if title := strings.TrimSpace(cell.Title); title != "" {
+			titleW := x + innerW - titleX
+			if titleW > 0 {
+				lines := tbWrapLines(title, titleW, fontSizeXL*cs, 600, taskbarFontFaceSemibold(), te)
+				lh := tbLineH(fontSizeXL * cs)
+				ty := y + (headH-float64(len(lines))*lh)/2
+				for _, line := range lines {
+					if strings.TrimSpace(line) != "" {
+						te.draw(c, line, int(math.Round(titleX)), int(math.Round(ty)), int(math.Round(titleW)), int(math.Round(lh)), fontSizeXL*cs, 600, taskbarFontFaceSemibold(), 0, false, pal.ink, 1)
+					}
+					ty += lh
+				}
+			}
+		}
+	}
+	y += headH + 4*cs
+	if strings.TrimSpace(cell.Subtitle) != "" {
+		y = tbDrawWrappedVisible(te, c, cell.Subtitle, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
+		y += 10 * cs
+	}
+	if strings.TrimSpace(cell.StaleText) != "" {
+		y = tbDrawWrappedVisible(te, c, cell.StaleText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), pal.inkDim, 1, tbLineH(fontSizeMD*cs))
+		y += 10 * cs
+	}
+	if strings.TrimSpace(cell.ErrorText) != "" {
+		y = tbDrawWrappedVisible(te, c, cell.ErrorText, x, y, innerW, fontSizeMD*cs, 400, taskbarFontFace(), tbColorOf(tokenCrit, dark), 1, tbLineH(fontSizeMD*cs))
+		y += 10 * cs
+	}
+	noteLH := tbNoteLineH(cs)
+	for _, note := range cell.Notes {
+		if strings.TrimSpace(note) == "" {
+			continue
+		}
+		y += 6 * cs
+		y = tbDrawWrappedVisible(te, c, note, x, y, innerW, fontSizeLG*cs, 400, taskbarFontFace(), pal.ink3, 1, noteLH)
+	}
+	// Quota windows, wrapping grouped rows in a bordered box.
+	rows := cell.Windows
+	for i := 0; i < len(rows); {
+		grp := rows[i].Group
+		j := i + 1
+		for j < len(rows) && rows[j].Group == grp {
+			j++
+		}
+		if grp == "" {
+			for _, row := range rows[i:j] {
+				if row.Label == "" && row.PctText == "" {
+					continue
+				}
+				rh := tbCardRowHeight(row, innerW, cs, te)
+				if tbBandVisible(c, y, rh) {
+					y = tbDrawCardRow(c, snap, pal, row, x, y, innerW, cs, dark, te)
+				} else {
+					y += rh
+				}
+			}
+		} else {
+			y += 12 * cs
+			headLH := tbLineH(fontSizeLG * cs)
+			if tbBandVisible(c, y, headLH) {
+				te.draw(c, notchGroupHeading(grp), int(math.Round(x)), int(math.Round(y)), int(math.Round(innerW)), int(math.Round(headLH)), fontSizeLG*cs, 600, taskbarFontFaceSemibold(), 0, true, pal.ink, 1)
+			}
+			y += headLH
+			y += 6 * cs
+			boxTop := y
+			rowX := x + fontSizeMD*cs
+			rowW := innerW - 22*cs
+			boxH := 2*cs + 8*cs
+			for _, row := range rows[i:j] {
+				boxH += tbCardRowHeight(row, rowW, cs, te)
+			}
+			if tbBandVisible(c, boxTop, boxH) {
+				c.strokeRoundRect(x, boxTop, innerW, boxH, 10*cs, cs, pal.cardLine, 1)
+			}
+			y = boxTop + cs
+			for _, row := range rows[i:j] {
+				rh := tbCardRowHeight(row, rowW, cs, te)
+				if tbBandVisible(c, y, rh) {
+					y = tbDrawCardRow(c, snap, pal, row, rowX, y, rowW, cs, dark, te)
+				} else {
+					y += rh
+				}
+			}
+			y += 8*cs + cs
+		}
+		i = j
 	}
 }
 
