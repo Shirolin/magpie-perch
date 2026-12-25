@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+- Speed up taskbar HUD rendering: premultiplied BGRA8 canvas, covered pixels only, cached text masks and a reused static strip layer keep animation ticks cheap.
+- Scope taskbar Codex activity to the live turn so a newer item on another turn cannot hide waiting or busy state.
+- Keep the calendar day-detail scrollbar in its gutter instead of covering remaining percentages and pace labels.
+
 ## 0.4.2
 
 - Sync local right-click `opacity` changes back through `options-patch` so subsequent quick actions no longer revert HUD opacity to the settings page value.
