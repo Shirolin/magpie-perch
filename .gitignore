@@ -1,3 +1,7 @@
 .tmp/
 node_modules/
 *.log
+promo/node_modules/
+promo/out/
+promo/.tmp/
+helper/*.exe
