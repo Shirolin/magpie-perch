@@ -781,7 +781,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 	var undockItem *mygo.MenuItem
 	if docked && surface == "notch" {
 		undockItem = &mygo.MenuItem{
-			Label: tr(m.Lang, "取消吸附（恢复自由卡片）", "Undock (back to free HUD)"),
+			Label: tr(m.Lang, "取消贴边，改回自由 HUD", "Undock to free HUD"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.setSurface("hud") },
 		}
 	}
@@ -798,7 +798,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 	var styleItem *mygo.MenuItem
 	if surface == "hud" {
 		styleItem = &mygo.MenuItem{
-			Label:   tr(m.Lang, "HUD 外观样式", "HUD style"),
+			Label:   tr(m.Lang, "悬浮窗样式", "HUD style"),
 			Submenu: styleSub,
 		}
 	}
@@ -813,11 +813,11 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 		})
 	}
 	surfaceItem := &mygo.MenuItem{
-		Label:   tr(m.Lang, "显示表面", "Surface"),
+		Label:   tr(m.Lang, "显示位置", "Display position"),
 		Submenu: surfaceSub,
 	}
 	prioItem := &mygo.MenuItem{
-		Label:   tr(m.Lang, "优先关注排序", "Priority sort"),
+		Label:   tr(m.Lang, "按额度紧张程度排序", "Sort by tightest quota"),
 		Type:    mygo.MenuItemCheckbox,
 		Checked: m.PrioritySort,
 		Click:   func(*mygo.MenuItem, *mygo.Window) { a.togglePrioritySort() },
@@ -837,7 +837,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 	}
 	sub := []*mygo.MenuItem{
 		{
-			Label:   tr(m.Lang, "跟随 Magpie 托盘面板", "Follow Magpie tray panel"),
+			Label:   tr(m.Lang, "账号显隐与排序跟随 Magpie", "Account list follows Magpie"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: m.AccountsFollow,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.handleAccountAction(AccountAction{Kind: followAction}) },
@@ -901,11 +901,11 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 			Label: tr(m.Lang, "贴边 Notch 选项", "Edge notch options"),
 			Submenu: []*mygo.MenuItem{
 				{
-					Label:   tr(m.Lang, "显示方式", "Show"),
+					Label:   tr(m.Lang, "Notch 显示方式", "Notch visibility"),
 					Submenu: notchShowSub,
 				},
 				{
-					Label:   tr(m.Lang, "贴边位置", "Edge"),
+					Label:   tr(m.Lang, "Notch 贴边位置", "Notch edge"),
 					Submenu: notchEdgeSub,
 				},
 			},

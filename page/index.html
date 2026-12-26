@@ -48,14 +48,14 @@
         </div>
       </div>
 
-      <div class="setting-block searchable" data-setting="surface" data-default="Free HUD" data-search="display surface 显示表面 显示位置 悬浮窗 贴边 notch 任务栏 taskbar hud xianshi biaomian">
+      <div class="setting-block searchable" data-setting="surface" data-default="Free HUD" data-search="display position surface 显示位置 显示表面 显示地点 显示位置 悬浮窗 贴边 notch 任务栏 taskbar hud weizhi">
         <div class="control-row">
           <div class="control-label">
-            <span data-i18n="Display surface">Display surface</span>
-            <span class="hint" data-i18n="Choose where Perch lives: free HUD or edge notch. On Windows you can also dock a taskbar strip. Switching away from the taskbar remembers your notch position.">Choose where Perch lives: free HUD or edge notch. On Windows you can also dock a taskbar strip. Switching away from the taskbar remembers your notch position.</span>
+            <span data-i18n="Display position">Display position</span>
+            <span class="hint" data-i18n="Choose where Perch appears: draggable floating cards, a thin strip docked to a screen edge, or a ring strip in the Windows taskbar">Choose where Perch appears: draggable floating cards, a thin strip docked to a screen edge, or a ring strip in the Windows taskbar</span>
           </div>
         </div>
-        <div class="surface-grid" id="surface-group" role="radiogroup" aria-label="Display surface" data-i18n-aria-label="Display surface">
+        <div class="surface-grid" id="surface-group" role="radiogroup" aria-label="Display position" data-i18n-aria-label="Display position">
           <button type="button" class="surface-option" data-surface="hud" role="radio">
             <strong data-i18n="Free HUD">Free HUD</strong>
             <span data-i18n="Draggable floating cards on the desktop">Draggable floating cards on the desktop</span>
@@ -71,13 +71,13 @@
         </div>
       </div>
 
-      <div class="setting-block searchable" id="taskbar-block" data-setting="taskbarMode" data-default="Left" data-search="taskbar side 任务栏 空档 左侧 右侧 gap renwu tiao" hidden>
+      <div class="setting-block searchable" id="taskbar-block" data-setting="taskbarMode" data-default="Left" data-search="taskbar side position 任务栏 空档 左侧 右侧 gap renwu tiao" hidden>
         <div class="control-row">
           <div class="control-label">
-            <span data-i18n="Taskbar side">Taskbar side</span>
-            <span class="hint" data-i18n="Choose the free gap left or right of the taskbar buttons; enable Taskbar from Display surface above. While active it hides the HUD and notch; hover a ring for details, click to refresh.">Choose the free gap left or right of the taskbar buttons; enable Taskbar from Display surface above. While active it hides the HUD and notch; hover a ring for details, click to refresh.</span>
+            <span data-i18n="Taskbar strip side">Taskbar strip side</span>
+            <span class="hint" data-i18n="Which free gap on the taskbar holds the ring strip. While the taskbar strip is active, the free HUD and edge notch hide; hover a ring for details, click to refresh.">Which free gap on the taskbar holds the ring strip. While the taskbar strip is active, the free HUD and edge notch hide; hover a ring for details, click to refresh.</span>
           </div>
-          <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar side" data-i18n-aria-label="Taskbar side">
+          <div class="seg-group" id="taskbar-mode-group" role="group" aria-label="Taskbar strip side" data-i18n-aria-label="Taskbar strip side">
             <button type="button" class="seg-btn" data-taskbar-mode="left" data-i18n="Left">Left</button>
             <button type="button" class="seg-btn" data-taskbar-mode="right" data-i18n="Right">Right</button>
           </div>
@@ -97,14 +97,14 @@
         </div>
       </div>
 
-      <div class="setting-block searchable" data-setting="percentMode" data-default="Follow Magpie" data-search="percent mode 百分比 剩余 已用 显示口径 percentage baifenbi">
+      <div class="setting-block searchable" data-setting="percentMode" data-default="Use Magpie setting" data-search="percent mode 百分比 剩余 已用 显示内容 显示方式 percentage baifenbi">
         <div class="control-row">
           <div class="control-label">
-            <span data-i18n="Percent mode">Percent mode</span>
-            <span class="hint" data-i18n="Follows Magpie's &quot;quota left&quot; setting; choose Remaining or Used to override">Follows Magpie's "quota left" setting; choose Remaining or Used to override</span>
+            <span data-i18n="Percent shown">Percent shown</span>
+            <span class="hint" data-i18n="Whether numbers and bars show remaining or used quota; Use Magpie setting follows Magpie's &quot;quota left&quot; switch">Whether numbers and bars show remaining or used quota; Use Magpie setting follows Magpie's "quota left" switch</span>
           </div>
-          <div class="seg-group" id="percent-group" role="group" aria-label="Percent display mode" data-i18n-aria-label="Percent display mode">
-            <button type="button" class="seg-btn" data-percent="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+          <div class="seg-group" id="percent-group" role="group" aria-label="Percent shown" data-i18n-aria-label="Percent shown">
+            <button type="button" class="seg-btn" data-percent="follow" data-i18n="Use Magpie setting">Use Magpie setting</button>
             <button type="button" class="seg-btn" data-percent="remaining" data-i18n="Remaining">Remaining</button>
             <button type="button" class="seg-btn" data-percent="used" data-i18n="Used">Used</button>
           </div>
@@ -115,7 +115,7 @@
         <div class="control-row">
           <div class="control-label">
             <label for="warn-threshold" data-i18n="Warn threshold">Warn threshold</label>
-            <span class="hint" data-i18n="Turns bars and numbers amber at this level (red at 100%)">Turns bars and numbers amber at this level (red at 100%)</span>
+            <span class="hint" data-i18n="Turns bars and numbers amber at this usage level, and red when exhausted">Turns bars and numbers amber at this usage level, and red when exhausted</span>
           </div>
           <div class="slider-wrap">
             <input id="warn-threshold" type="range" min="50" max="95" step="5" value="80">
@@ -124,17 +124,17 @@
         </div>
       </div>
 
-      <div class="setting-block searchable" data-setting="alertMode" data-default="Follow Magpie" data-search="quota alert notifications 额度 提醒 通知 notification alert tongzhi tixing">
+      <div class="setting-block searchable" data-setting="alertMode" data-default="Use Magpie setting" data-search="quota alert notifications 额度 提醒 通知 notification alert tongzhi tixing">
         <div class="control-row">
           <div class="control-label">
             <span data-i18n="Quota alert notifications">Quota alert notifications</span>
-            <span class="hint" data-i18n="Shows a system notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications">Shows a system notification when a visible account first crosses the warn threshold or is exhausted, without repeats. Follow Magpie lets Magpie show its own usage alerts (usageAlert); the HUD adds no notifications</span>
+            <span class="hint" data-i18n="Shows one system notification when a visible account first reaches the warn threshold or runs out. Use Magpie setting leaves alerts to Magpie and adds no notifications">Shows one system notification when a visible account first reaches the warn threshold or runs out. Use Magpie setting leaves alerts to Magpie and adds no notifications</span>
           </div>
           <div class="seg-group" id="alert-group" role="group" aria-label="Quota alerts" data-i18n-aria-label="Quota alerts">
-            <button type="button" class="seg-btn" data-alert="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+            <button type="button" class="seg-btn" data-alert="follow" data-i18n="Use Magpie setting">Use Magpie setting</button>
             <button type="button" class="seg-btn" data-alert="off" data-i18n="Off">Off</button>
             <button type="button" class="seg-btn" data-alert="warn" data-i18n="At threshold">At threshold</button>
-            <button type="button" class="seg-btn" data-alert="critical" data-i18n="On exhaustion">On exhaustion</button>
+            <button type="button" class="seg-btn" data-alert="critical" data-i18n="When exhausted">When exhausted</button>
           </div>
         </div>
       </div>
@@ -147,16 +147,16 @@
           <p class="hint" data-i18n="Right-click the HUD or tray to switch style anytime">Right-click the HUD or tray to switch style anytime</p>
         </div>
       </div>
-      <p class="surface-note" id="style-inactive-note" hidden data-i18n="HUD styles apply only on the free HUD surface; switch display surface above to see them.">HUD styles apply only on the free HUD surface; switch display surface above to see them.</p>
+      <p class="surface-note" id="style-inactive-note" hidden data-i18n="HUD styles apply only when Display position is Free HUD; switch it above to use them.">HUD styles apply only when Display position is Free HUD; switch it above to use them.</p>
 
-      <div class="setting-block searchable" data-setting="theme" data-default="Follow Magpie" data-search="theme appearance light dark 主题 明暗 深色 浅色 暗色 亮色 zhuti mingan">
+      <div class="setting-block searchable" data-setting="theme" data-default="Use Magpie setting" data-search="theme appearance light dark 主题 明暗 深色 浅色 暗色 亮色 zhuti mingan">
         <div class="control-row">
           <div class="control-label">
             <span data-i18n="Theme">Theme</span>
-            <span class="hint" data-i18n="Follows Magpie's theme setting; choose Light or Dark to set the widget theme independently of Magpie">Follows Magpie's theme setting; choose Light or Dark to set the widget theme independently of Magpie</span>
+            <span class="hint" data-i18n="Use Magpie setting follows Magpie's light/dark theme; Light or Dark fixes the widget theme">Use Magpie setting follows Magpie's light/dark theme; Light or Dark fixes the widget theme</span>
           </div>
           <div class="seg-group" id="theme-group" role="group" aria-label="Theme" data-i18n-aria-label="Theme">
-            <button type="button" class="seg-btn" data-theme="follow" data-i18n="Follow Magpie">Follow Magpie</button>
+            <button type="button" class="seg-btn" data-theme="follow" data-i18n="Use Magpie setting">Use Magpie setting</button>
             <button type="button" class="seg-btn" data-theme="light" data-i18n="Light">Light</button>
             <button type="button" class="seg-btn" data-theme="dark" data-i18n="Dark">Dark</button>
           </div>
@@ -250,11 +250,11 @@
         </div>
       </div>
 
-      <div class="setting-block searchable" data-setting="providerIconMode" data-default="Logo" data-search="provider icons 品牌 图标 字母 圆点 关闭 logo letter dot off tubiao">
+      <div class="setting-block searchable" data-setting="providerIconMode" data-default="Logo" data-search="provider icons 品牌 图标 首字母 字母 圆点 关闭 logo letter dot off tubiao">
         <div class="control-row">
           <div class="control-label">
             <span data-i18n="Provider icons">Provider icons</span>
-            <span class="hint" data-i18n="Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons">Reuses each provider's Magpie logo when available (cached for the HUD); Letter shows an initial badge, Dot the colored dot, Off hides icons</span>
+            <span class="hint" data-i18n="Uses each provider's Magpie logo when available; Letter shows the first letter, Dot a colored dot, Off hides icons">Uses each provider's Magpie logo when available; Letter shows the first letter, Dot a colored dot, Off hides icons</span>
           </div>
           <div class="seg-group" id="icon-group" role="group" aria-label="Provider icons" data-i18n-aria-label="Provider icons">
             <button type="button" class="seg-btn" data-icon="logo" data-i18n="Logo">Logo</button>
@@ -265,15 +265,15 @@
         </div>
       </div>
 
-      <div class="setting-block searchable" data-setting="barColorMode" data-default="Calm teal" data-search="bar colors 进度条 配色 品牌色 统一色 color peise">
+      <div class="setting-block searchable" data-setting="barColorMode" data-default="Unified teal" data-search="bar colors 进度条 配色 品牌色 统一色 color peise">
         <div class="control-row">
           <div class="control-label">
             <span data-i18n="Bar colors">Bar colors</span>
-            <span class="hint" data-i18n="Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out">Healthy bars/rings use either a calm unified teal or each provider's softened brand accent; warnings and exhaustion always stand out</span>
+            <span class="hint" data-i18n="Healthy bars and rings use one calm teal, or each provider's brand color; warning and exhausted states always stand out">Healthy bars and rings use one calm teal, or each provider's brand color; warning and exhausted states always stand out</span>
           </div>
-          <div class="seg-group" id="bar-color-group" role="group" aria-label="Bar color mode" data-i18n-aria-label="Bar color mode">
-            <button type="button" class="seg-btn" data-bar-color="status" data-i18n="Calm teal">Calm teal</button>
-            <button type="button" class="seg-btn" data-bar-color="provider" data-i18n="Provider brand">Provider brand</button>
+          <div class="seg-group" id="bar-color-group" role="group" aria-label="Bar colors" data-i18n-aria-label="Bar colors">
+            <button type="button" class="seg-btn" data-bar-color="status" data-i18n="Unified teal">Unified teal</button>
+            <button type="button" class="seg-btn" data-bar-color="provider" data-i18n="Provider brand color">Provider brand color</button>
           </div>
         </div>
       </div>
@@ -282,7 +282,7 @@
         <div class="control-row">
           <div class="control-label">
             <label for="opacity" data-i18n="Background opacity">Background opacity</label>
-            <span class="hint" data-i18n="Adjusts the frosted tint depth while keeping live system blur">Adjusts the frosted tint depth while keeping live system blur</span>
+            <span class="hint" data-i18n="Adjusts how deep the frosted background tint is while keeping system blur">Adjusts how deep the frosted background tint is while keeping system blur</span>
           </div>
           <div class="slider-wrap">
             <input id="opacity" type="range" min="30" max="100" step="1" value="85">
@@ -303,8 +303,8 @@
       <div class="setting-block searchable" data-setting="accountsFollow" data-default="Off" data-search="follow magpie tray panel 跟随 托盘 面板 账户 accounts genzui">
         <div class="control-row">
           <div class="control-label">
-            <label for="accounts-follow" data-i18n="Follow Magpie tray panel">Follow Magpie tray panel</label>
-            <span class="hint" data-i18n="Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout">Uses Magpie's hidden list from its tray panel Allowances tab (panelUsageHidden) and the Usage page card order (usageOrder); quick edits from the HUD/tray automatically turn this off and take a snapshot of the current layout</span>
+            <label for="accounts-follow" data-i18n="Account list follows Magpie">Account list follows Magpie</label>
+            <span class="hint" data-i18n="Uses the hidden accounts and card order from Magpie's tray panel; changing visibility or order from the HUD or tray turns this off">Uses the hidden accounts and card order from Magpie's tray panel; changing visibility or order from the HUD or tray turns this off</span>
           </div>
           <label class="switch">
             <input id="accounts-follow" type="checkbox">
@@ -328,7 +328,7 @@
       <summary class="advanced-summary">
         <div>
           <h2 data-i18n="Advanced">Advanced</h2>
-          <p class="hint" data-i18n="Long-tail display elements, edge-notch details, and sampling/debugging options; defaults suit most users">Long-tail display elements, edge-notch details, and sampling/debugging options; defaults suit most users</p>
+          <p class="hint" data-i18n="Display extras, edge-notch tuning, and refresh/connection options; defaults suit most users">Display extras, edge-notch tuning, and refresh/connection options; defaults suit most users</p>
         </div>
         <span class="advanced-chevron" aria-hidden="true">▾</span>
       </summary>
@@ -340,7 +340,7 @@
             <div class="control-row">
               <div class="control-label">
                 <label for="show-header" data-i18n="Show header">Show header</label>
-                <span class="hint" data-i18n="Hides the Perch title and refresh clock, leaving only accounts">Hides the Perch title and refresh clock, leaving only accounts</span>
+                <span class="hint" data-i18n="Shows the Perch title and refresh clock above the accounts">Shows the Perch title and refresh clock above the accounts</span>
               </div>
               <label class="switch">
                 <input id="show-header" type="checkbox" checked>
@@ -353,7 +353,7 @@
             <div class="control-row">
               <div class="control-label">
                 <label for="show-reset" data-i18n="Show reset countdown">Show reset countdown</label>
-                <span class="hint" data-i18n="The &quot;↻ 2h15m&quot; column in Glass style; the bar widens when off">The "↻ 2h15m" column in Glass style; the bar widens when off</span>
+                <span class="hint" data-i18n="The &quot;↻ 2h15m&quot; column in Glass cards; turning it off widens the bar">The "↻ 2h15m" column in Glass cards; turning it off widens the bar</span>
               </div>
               <label class="switch">
                 <input id="show-reset" type="checkbox" checked>
@@ -366,7 +366,7 @@
             <div class="control-row">
               <div class="control-label">
                 <label for="show-plan" data-i18n="Show plan badge">Show plan badge</label>
-                <span class="hint" data-i18n="Plan pill next to account names in Glass style (e.g. Plus, Pro)">Plan pill next to account names in Glass style (e.g. Plus, Pro)</span>
+                <span class="hint" data-i18n="Shows the plan pill next to account names in Glass cards (e.g. Plus, Pro)">Shows the plan pill next to account names in Glass cards (e.g. Plus, Pro)</span>
               </div>
               <label class="switch">
                 <input id="show-plan" type="checkbox" checked>
@@ -378,8 +378,8 @@
           <div class="setting-block searchable" data-setting="showPaceMarks" data-default="On" data-search="pace marks burn-rate hints 步调 刻度 流速 提示 pace budiao">
             <div class="control-row">
               <div class="control-label">
-                <label for="show-pace" data-i18n="Pace marks &amp; burn-rate hints">Pace marks &amp; burn-rate hints</label>
-                <span class="hint" data-i18n="Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast">Keeps bar/number color strictly on remaining quota while showing an even-pace tick, deficit gap tint, and depletion ETA when burning fast</span>
+                <label for="show-pace" data-i18n="Pace marks &amp; burn hints">Pace marks &amp; burn hints</label>
+                <span class="hint" data-i18n="Keeps bar and number colors tied to remaining quota, and shows an even-pace tick, deficit gap, and time-to-empty when burning fast">Keeps bar and number colors tied to remaining quota, and shows an even-pace tick, deficit gap, and time-to-empty when burning fast</span>
               </div>
               <label class="switch">
                 <input id="show-pace" type="checkbox" checked>
@@ -391,8 +391,8 @@
           <div class="setting-block searchable" data-setting="showSparkline" data-default="On" data-search="inline burn-down curve 曲线 圆环 步调 rings sparkline quxian" data-style-scope="rings">
             <div class="control-row">
               <div class="control-label">
-                <label for="show-sparkline" data-i18n="Inline burn-down curve">Inline burn-down curve</label>
-                <span class="hint" data-i18n="Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)">Shows the compact actual-vs-pace curve directly inside Rings cards (always visible in expanded card details)</span>
+                <label for="show-sparkline" data-i18n="Burn-down curve in Rings">Burn-down curve in Rings</label>
+                <span class="hint" data-i18n="Draws the actual-vs-even-pace curve at the bottom of compact Rings cards (always visible in expanded details)">Draws the actual-vs-even-pace curve at the bottom of compact Rings cards (always visible in expanded details)</span>
               </div>
               <label class="switch">
                 <input id="show-sparkline" type="checkbox" checked>
@@ -409,7 +409,7 @@
             <div class="control-row">
               <div class="control-label">
                 <label for="notch-scale" data-i18n="Notch size">Notch size</label>
-                <span class="hint" data-i18n="Scales the docked notch, rings, icons, buttons and cards together in 5% steps">Scales the docked notch, rings, icons, buttons and cards together in 5% steps</span>
+                <span class="hint" data-i18n="Scales the notch, rings, icons, buttons, and hover cards together in 5% steps">Scales the notch, rings, icons, buttons, and hover cards together in 5% steps</span>
               </div>
               <div class="slider-wrap">
                 <input id="notch-scale" type="range" min="50" max="125" step="5" value="100">
@@ -422,7 +422,7 @@
             <div class="control-row">
               <div class="control-label">
                 <span data-i18n="Weekly ring">Weekly ring</span>
-                <span class="hint" data-i18n="Shows the weekly quota as a secondary ring inside or outside the notch rings">Shows the weekly quota as a secondary ring inside or outside the notch rings</span>
+                <span class="hint" data-i18n="Shows the weekly quota as a second ring inside or outside the session rings">Shows the weekly quota as a second ring inside or outside the session rings</span>
               </div>
               <div class="seg-group" id="notch-weekly-group" role="group" aria-label="Weekly ring" data-i18n-aria-label="Weekly ring">
                 <button type="button" class="seg-btn" data-notch-weekly="off" data-i18n="Off">Off</button>
@@ -436,7 +436,7 @@
             <div class="control-row">
               <div class="control-label">
                 <label for="notch-border-width" data-i18n="Border thickness">Border thickness</label>
-                <span class="hint" data-i18n="Edge stroke width on the notch pill and expanded card; 0 hides the border">Edge stroke width on the notch pill and expanded card; 0 hides the border</span>
+                <span class="hint" data-i18n="Stroke width around the notch pill and expanded card; 0 hides the border">Stroke width around the notch pill and expanded card; 0 hides the border</span>
               </div>
               <div class="slider-wrap">
                 <input id="notch-border-width" type="range" min="0" max="3" step="0.05" value="2.5">
@@ -449,7 +449,7 @@
             <div class="control-row">
               <div class="control-label">
                 <label for="notch-border-opacity" data-i18n="Border opacity">Border opacity</label>
-                <span class="hint" data-i18n="Strength of the edge stroke; the resting pill is drawn slightly brighter than expanded cards">Strength of the edge stroke; the resting pill is drawn slightly brighter than expanded cards</span>
+                <span class="hint" data-i18n="How strong the border renders; the resting pill is drawn slightly brighter than expanded cards">How strong the border renders; the resting pill is drawn slightly brighter than expanded cards</span>
               </div>
               <div class="slider-wrap">
                 <input id="notch-border-opacity" type="range" min="0" max="100" step="1" value="15">
@@ -462,7 +462,7 @@
             <div class="control-row">
               <div class="control-label">
                 <span data-i18n="Notch rings">Notch rings</span>
-                <span class="hint" data-i18n="Accounts shown as rings in notch mode; leave all checked to show every account">Accounts shown as rings in notch mode; leave all checked to show every account</span>
+                <span class="hint" data-i18n="Which accounts appear as rings in edge notch mode; check all to show every account">Which accounts appear as rings in edge notch mode; check all to show every account</span>
               </div>
             </div>
             <div id="notch-slots" class="accounts-list">
@@ -472,16 +472,16 @@
         </div>
 
         <div class="advanced-group">
-          <h3 data-i18n="Sampling &amp; debugging">Sampling &amp; debugging</h3>
+          <h3 data-i18n="Refresh &amp; connection">Refresh &amp; connection</h3>
 
-          <div class="setting-block searchable" data-setting="refreshIntervalSec" data-default="Follow Magpie" data-search="cache poll interval 轮询 间隔 刷新 refresh polling lunxun">
+          <div class="setting-block searchable" data-setting="refreshIntervalSec" data-default="Use Magpie setting" data-search="cache poll interval 轮询 间隔 刷新 refresh polling lunxun">
             <div class="control-row">
               <div class="control-label">
-                <span data-i18n="Cache poll interval">Cache poll interval</span>
-                <span class="hint" data-i18n="30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only &quot;Refresh now&quot; hits the live endpoint">30–60 s recommended; Follow Magpie uses its tray usage refresh interval (trayUsageEvery). Only "Refresh now" hits the live endpoint</span>
+                <span data-i18n="Background refresh interval">Background refresh interval</span>
+                <span class="hint" data-i18n="How often Perch checks Magpie's cached data (30–60 s recommended); Use Magpie setting follows Magpie's tray refresh interval. Only &quot;Refresh now&quot; queries providers live">How often Perch checks Magpie's cached data (30–60 s recommended); Use Magpie setting follows Magpie's tray refresh interval. Only "Refresh now" queries providers live</span>
               </div>
-              <div class="seg-group" id="interval-group" role="group" aria-label="Poll interval" data-i18n-aria-label="Poll interval">
-                <button type="button" class="seg-btn" data-sec="0" data-i18n="Follow Magpie">Follow Magpie</button>
+              <div class="seg-group" id="interval-group" role="group" aria-label="Background refresh interval" data-i18n-aria-label="Background refresh interval">
+                <button type="button" class="seg-btn" data-sec="0" data-i18n="Use Magpie setting">Use Magpie setting</button>
                 <button type="button" class="seg-btn" data-sec="15">15s</button>
                 <button type="button" class="seg-btn" data-sec="30">30s</button>
                 <button type="button" class="seg-btn" data-sec="45">45s</button>
@@ -494,8 +494,8 @@
           <div class="setting-block searchable" data-setting="port" data-default="Auto (3425)" data-search="magpie gateway port 网关 端口 port duankou">
             <div class="control-row">
               <div class="control-label">
-                <label for="port" data-i18n="Magpie gateway port">Magpie gateway port</label>
-                <span class="hint" data-i18n="Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)">Blank or 0 auto-reads Magpie's gateway.json / settings.json (default 3425)</span>
+                <label for="port" data-i18n="Magpie port">Magpie port</label>
+                <span class="hint" data-i18n="Leave blank or 0 to read Magpie's own port setting automatically (default 3425)">Leave blank or 0 to read Magpie's own port setting automatically (default 3425)</span>
               </div>
               <div class="port-wrap">
                 <input id="port" type="number" min="0" max="65535" placeholder="Auto (3425)" data-i18n-placeholder="Auto (3425)">
@@ -509,7 +509,7 @@
     <footer class="foot">
       <span class="hint" data-i18n="Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.">Drag the HUD to remember its position; the tray tooltip shows the tightest quota window.</span>
       <div class="foot-actions">
-        <span class="hint" data-i18n="Reset scope: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.">Reset scope: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.</span>
+        <span class="hint" data-i18n="Reset: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.">Reset: appearance, layout, notifications, account visibility, and advanced options. Cached provider logos are kept.</span>
         <button type="button" id="btn-reset" class="ghost-btn danger-action" data-i18n="Reset to defaults">Reset to defaults</button>
       </div>
     </footer>

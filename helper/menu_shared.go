@@ -55,7 +55,7 @@ func (a *perchApp) selectSurfaceOption(id string) {
 }
 
 func addSurfaceMenu(menu *ui.Menu, lang, surface, taskbarMode string, onSelect func(string)) {
-	menu.Submenu(tr(lang, "显示表面", "Surface"), func(sm *ui.Menu) {
+	menu.Submenu(tr(lang, "显示位置", "Display position"), func(sm *ui.Menu) {
 		for _, option := range surfaceMenuOptions {
 			opt := option
 			sm.Item(tr(lang, opt.Zh, opt.En)).
@@ -66,7 +66,7 @@ func addSurfaceMenu(menu *ui.Menu, lang, surface, taskbarMode string, onSelect f
 }
 
 func addStyleMenu(menu *ui.Menu, lang, style string, onSet func(string)) {
-	menu.Submenu(tr(lang, "HUD 外观样式", "HUD style"), func(sm *ui.Menu) {
+	menu.Submenu(tr(lang, "悬浮窗样式", "HUD style"), func(sm *ui.Menu) {
 		for _, option := range styleMenuOptions {
 			opt := option
 			sm.Item(tr(lang, opt.Zh, opt.En)).
@@ -81,7 +81,7 @@ func addStyleMenu(menu *ui.Menu, lang, style string, onSet func(string)) {
 }
 
 func addNotchShowMenu(menu *ui.Menu, lang, show string, onSet func(string)) {
-	menu.Submenu(tr(lang, "显示方式", "Show"), func(sm *ui.Menu) {
+	menu.Submenu(tr(lang, "Notch 显示方式", "Notch visibility"), func(sm *ui.Menu) {
 		for _, option := range notchShowMenuOptions {
 			opt := option
 			sm.Item(tr(lang, opt.Zh, opt.En)).
@@ -92,7 +92,7 @@ func addNotchShowMenu(menu *ui.Menu, lang, show string, onSet func(string)) {
 }
 
 func addNotchEdgeMenu(menu *ui.Menu, lang, edge string, onSet func(string), onRecentre func()) {
-	menu.Submenu(tr(lang, "贴边位置", "Edge"), func(sm *ui.Menu) {
+	menu.Submenu(tr(lang, "Notch 贴边位置", "Notch edge"), func(sm *ui.Menu) {
 		for _, option := range notchEdgeMenuOptions {
 			opt := option
 			sm.Item(tr(lang, opt.Zh, opt.En)).

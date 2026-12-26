@@ -1207,7 +1207,7 @@ func (a *perchApp) buildNotchMenu(menu *ui.Menu) {
 	a.mu.Unlock()
 
 	if docked && surface == "notch" {
-		menu.Item(tr(lang, "取消吸附（恢复自由卡片）", "Undock (back to free HUD)")).OnClick(func() { a.setSurface("hud") })
+		menu.Item(tr(lang, "取消贴边，改回自由 HUD", "Undock to free HUD")).OnClick(func() { a.setSurface("hud") })
 		menu.Separator()
 	}
 

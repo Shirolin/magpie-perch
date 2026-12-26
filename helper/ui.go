@@ -390,8 +390,8 @@ func buildAccountsMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks) {
 	if m.AccountsFollow {
 		followAction = actionFollowOff
 	}
-	menu.Item(tr(m.Lang, "跟随 Magpie 托盘面板", "Follow Magpie tray panel")).
-		Subtitle(tr(m.Lang, "手动调整会自动取消跟随", "Manual changes turn Follow off")).
+	menu.Item(tr(m.Lang, "账号显隐与排序跟随 Magpie", "Account list follows Magpie")).
+		Subtitle(tr(m.Lang, "在 HUD 或托盘手动调整会自动关闭", "Manual changes from the HUD or tray turn this off")).
 		Checked(m.AccountsFollow).
 		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: followAction}) })
 	menu.Separator()
@@ -490,8 +490,8 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 			modes := []struct {
 				id, label string
 			}{
-				{"status", tr(m.Lang, "统一柔翠（静谧）", "Calm teal (unified)")},
-				{"provider", tr(m.Lang, "服务商品牌色", "By provider brand")},
+				{"status", tr(m.Lang, "统一青色", "Unified teal")},
+				{"provider", tr(m.Lang, "服务商品牌色", "Provider brand color")},
 			}
 			for _, mode := range modes {
 				item := mode
@@ -521,8 +521,8 @@ func renderHUDView(modelSig *ui.Signal[RenderModel], cb uiCallbacks) {
 		})
 
 		menu.Separator()
-		menu.Item(tr(m.Lang, "优先关注排序", "Priority sort")).Checked(m.PrioritySort).OnClick(cb.OnTogglePriority)
-		menu.Item(tr(m.Lang, "显示绝对重置时间", "Absolute reset time")).Checked(m.ResetTimeAbsolute).OnClick(cb.OnToggleResetTime)
+		menu.Item(tr(m.Lang, "按额度紧张程度排序", "Sort by tightest quota")).Checked(m.PrioritySort).OnClick(cb.OnTogglePriority)
+		menu.Item(tr(m.Lang, "重置时间显示为具体时刻", "Show reset time as clock time")).Checked(m.ResetTimeAbsolute).OnClick(cb.OnToggleResetTime)
 		pctLabel := tr(m.Lang, "切换为已用比例", "Show used %")
 		if m.PercentMode == "used" {
 			pctLabel = tr(m.Lang, "切换为剩余比例", "Show remaining %")
