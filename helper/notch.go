@@ -1579,17 +1579,9 @@ func notchUsedCopy(usedPct float64, showRemaining bool, pace WindowPace, showPac
 	u, l := notchPctNum(usedPct), notchLeftPctNum(usedPct)
 	var txt string
 	if showRemaining {
-		if lang == "en" {
-			txt = l + "% left · " + u + "% used"
-		} else {
-			txt = "剩余 " + l + "% · 已用 " + u + "%"
-		}
+		txt = trf(lang, "剩余 %s%% · 已用 %s%%", "%s%% left · %s%% used", l, u)
 	} else {
-		if lang == "en" {
-			txt = u + "% used · " + l + "% left"
-		} else {
-			txt = "已用 " + u + "% · 剩余 " + l + "%"
-		}
+		txt = trf(lang, "已用 %s%% · 剩余 %s%%", "%s%% used · %s%% left", u, l)
 	}
 	if showPace && pace.HasPace {
 		points := -pace.DeltaPct // used% ahead of elapsed%
@@ -1601,11 +1593,7 @@ func notchUsedCopy(usedPct float64, showRemaining bool, pace WindowPace, showPac
 			} else if math.Abs(r-math.Round(r)) < 1e-9 {
 				d = strconv.FormatFloat(r, 'f', 0, 64)
 			}
-			if lang == "en" {
-				txt += " · " + d + "% deficit"
-			} else {
-				txt += " · " + d + "% 透支"
-			}
+			txt += trf(lang, " · %s%% 透支", " · %s%% deficit", d)
 		}
 	}
 	return txt
@@ -1659,10 +1647,7 @@ func notchResetCopyWith(resetsAt string, now time.Time, lang string, forceAbsolu
 			if min < 1 {
 				min = 1
 			}
-			if lang == "en" {
-				return "Resets in " + strconv.Itoa(min) + " min"
-			}
-			return strconv.Itoa(min) + " 分钟后重置"
+			return trf(lang, "%d 分钟后重置", "Resets in %d min", min)
 		}
 	}
 	localT := t.Local()
@@ -1670,7 +1655,7 @@ func notchResetCopyWith(resetsAt string, now time.Time, lang string, forceAbsolu
 		if lang == "en" {
 			return "Resets " + localT.Format("Jan 2")
 		}
-		return localT.Format("1/2") + " 重置"
+		return trf(lang, "%s 重置", "Resets %s", localT.Format("1/2"))
 	}
 	clock := localT.Format("15:04")
 	if lang == "en" {
@@ -1681,10 +1666,10 @@ func notchResetCopyWith(resetsAt string, now time.Time, lang string, forceAbsolu
 		return "Resets " + localT.Format("Mon") + " " + clock
 	}
 	if diff < 24*time.Hour {
-		return clock + " 重置"
+		return trf(lang, "%s 重置", "Resets at %s", clock)
 	}
-	wd := []string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[localT.Weekday()]
-	return wd + " " + clock + " 重置"
+	wd := localizedShortWeekday(localT.Weekday(), lang)
+	return trf(lang, "%s %s 重置", "Resets %s %s", wd, clock)
 }
 
 func buildNotchCells(m RenderModel, now time.Time, toneSpec notchToneSpec, pal notchPalette) []notchCell {
@@ -1740,7 +1725,7 @@ func buildNotchCells(m RenderModel, now time.Time, toneSpec notchToneSpec, pal n
 				continue
 			}
 			if label := strings.TrimSpace(b.Label); label != "" {
-				if m.Lang == "en" {
+				if m.Lang == "en" || m.Lang == "ko" {
 					txt = label + ": " + txt
 				} else {
 					txt = label + "：" + txt

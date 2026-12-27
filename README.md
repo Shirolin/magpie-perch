@@ -7,7 +7,7 @@
   <p>将每个订阅、Coding Plan 与余额 Key 的剩余额度常驻视线边缘——不抢焦点、零 WebView，支持自由悬浮窗、贴边 Notch、Windows 任务栏条与周期日历。跨 Windows、macOS 与 Linux（X11 / XWayland）。</p>
 
   <p>
-    <b>简体中文</b> | <a href="README.en.md">English</a>
+    <b>简体中文</b> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a>
   </p>
 
   <p>

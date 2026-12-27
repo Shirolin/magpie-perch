@@ -423,7 +423,7 @@ func buildAccountCardMenu(menu *ui.Menu, m RenderModel, cb uiCallbacks, a Accoun
 	}
 	menu.Item(expandLabel).OnClick(func() { cb.OnToggleExpand(key) })
 	menu.Separator()
-	menu.Item(tr(m.Lang, "隐藏「"+title+"」", "Hide \""+title+"\"")).
+	menu.Item(trf(m.Lang, "隐藏「%s」", "Hide \"%s\"", title)).
 		OnClick(func() { cb.OnAccountAction(AccountAction{Kind: actionHide, Key: key}) })
 	menu.Item(tr(m.Lang, "上移", "Move up")).
 		Disabled(idx <= 0).
@@ -767,9 +767,10 @@ func renderOfflineCard(m RenderModel) {
 					s.TextColor(primaryInkColor()),
 				)
 			})
-			ui.Text(tr(m.Lang,
-				fmt.Sprintf("127.0.0.1:%d · 正在自动重连…", m.GatewayPort),
-				fmt.Sprintf("127.0.0.1:%d · reconnecting…", m.GatewayPort))).Style(
+			ui.Text(trf(m.Lang,
+				"127.0.0.1:%d · 正在自动重连…",
+				"127.0.0.1:%d · reconnecting…",
+				m.GatewayPort)).Style(
 				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.TextColor(secondaryInkColor()),
@@ -800,11 +801,11 @@ func renderResetsBadge(a AccountQuota, now time.Time, lang string) {
 		return
 	}
 	urgent := false
-	tip := tr(lang, fmt.Sprintf("可用重置卡：%d 张", a.Resets.Total()), fmt.Sprintf("Banked resets: %d", a.Resets.Total()))
+	tip := trf(lang, "可用重置卡：%d 张", "Banked resets: %d", a.Resets.Total())
 	if exp, ok := ParseRFC3339(a.Resets.ExpiresAt); ok {
 		if d := exp.Sub(now); d > 0 && d <= 24*time.Hour {
 			urgent = true
-			tip += tr(lang, " · "+FormatDurationCompact(d)+"后到期", " · expires in "+FormatDurationCompact(d))
+			tip += trf(lang, " · %s后到期", " · expires in %s", FormatDurationCompact(d))
 		}
 	}
 	bg := s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.07))
@@ -1683,9 +1684,10 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 						s.FontSize(fontSizeXS),
 						s.TextColor(secCol),
 					)
-					ui.Text(tr(m.Lang,
-						fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
-						fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
+					ui.Text(trf(m.Lang,
+						"%.1f%%/天 · 余 %d 天",
+						"%.1f%%/day · %dd left",
+						perDay, daysLeft)).Style(
 						s.FontSize(fontSizeXS),
 						s.FontFeatures("tnum"),
 						s.TextColor(valCol),
@@ -1757,11 +1759,11 @@ func renderAccountDetailDrawer(a AccountQuota, m RenderModel, stale bool) {
 				metaParts = append(metaParts, tr(m.Lang, "最近路由 ", "Last routed ")+age)
 			}
 			if a.Resets != nil && a.Resets.Total() > 0 {
-				metaParts = append(metaParts, tr(m.Lang, fmt.Sprintf("重置卡×%d", a.Resets.Total()), fmt.Sprintf("%d resets", a.Resets.Total())))
+				metaParts = append(metaParts, trf(m.Lang, "重置卡×%d", "%d resets", a.Resets.Total()))
 			}
 			if t, ok := ParseRFC3339(a.SignInEnds); ok && t.Sub(m.Now) <= 7*24*time.Hour {
 				if t.After(m.Now) {
-					metaParts = append(metaParts, tr(m.Lang, "登录 "+FormatDurationCompact(t.Sub(m.Now))+" 后过期", "Sign-in expires in "+FormatDurationCompact(t.Sub(m.Now))))
+					metaParts = append(metaParts, trf(m.Lang, "登录 %s 后过期", "Sign-in expires in %s", FormatDurationCompact(t.Sub(m.Now))))
 				} else {
 					metaParts = append(metaParts, tr(m.Lang, "登录已过期", "Sign-in expired"))
 				}
@@ -1979,9 +1981,10 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 					s.FontSize(fontSizeMD),
 					s.TextColor(secondaryInkColor()),
 				)
-				ui.Text(tr(m.Lang,
-					fmt.Sprintf("%.1f%%/天 · 余 %d 天", perDay, daysLeft),
-					fmt.Sprintf("%.1f%%/day · %dd left", perDay, daysLeft))).Style(
+				ui.Text(trf(m.Lang,
+					"%.1f%%/天 · 余 %d 天",
+					"%.1f%%/day · %dd left",
+					perDay, daysLeft)).Style(
 					s.FontSize(fontSizeMD),
 					s.FontFeatures("tnum"),
 					s.TextColor(primaryInkColor()),
@@ -2050,7 +2053,7 @@ func renderTabsAccountCard(a AccountQuota, m RenderModel, cb uiCallbacks) {
 			metaParts = append(metaParts, tr(m.Lang, "最近路由 ", "Last routed ")+age)
 		}
 		if a.Resets != nil && a.Resets.Total() > 0 {
-			metaParts = append(metaParts, tr(m.Lang, fmt.Sprintf("重置卡×%d", a.Resets.Total()), fmt.Sprintf("%d resets", a.Resets.Total())))
+			metaParts = append(metaParts, trf(m.Lang, "重置卡×%d", "%d resets", a.Resets.Total()))
 		}
 		if len(metaParts) > 0 {
 			ui.Text(strings.Join(metaParts, " · ")).Style(

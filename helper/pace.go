@@ -227,24 +227,28 @@ func FormatPaceSummary(p WindowPace, lang string) string {
 	switch p.Zone {
 	case PaceHot:
 		if p.RunsOutIn > 0 {
-			return tr(lang,
-				"超速 · 预计 "+FormatDurationCompact(p.RunsOutIn)+" 耗尽",
-				"Burning fast · out in "+FormatDurationCompact(p.RunsOutIn))
+			return trf(lang,
+				"超速 · 预计 %s 耗尽",
+				"Burning fast · out in %s",
+				FormatDurationCompact(p.RunsOutIn))
 		}
 		return tr(lang, "消耗偏快 · 预计提前耗尽", "Burning fast · runs out early")
 	case PaceWarning:
-		return tr(lang,
-			fmt.Sprintf("偏快 · 预计末期 %.0f%%", math.Min(100, p.ProjectedUsed)),
-			fmt.Sprintf("Tight · ~%.0f%% by reset", math.Min(100, p.ProjectedUsed)))
+		return trf(lang,
+			"偏快 · 预计末期 %.0f%%",
+			"Tight · ~%.0f%% by reset",
+			math.Min(100, p.ProjectedUsed))
 	case PaceSurplus:
-		return tr(lang,
-			fmt.Sprintf("富余 +%.0f%% · 临重置可放心用", p.DeltaPct),
-			fmt.Sprintf("Surplus +%.0f%% · use before reset", p.DeltaPct))
+		return trf(lang,
+			"富余 +%.0f%% · 临重置可放心用",
+			"Surplus +%.0f%% · use before reset",
+			p.DeltaPct)
 	case PaceOnTrack:
 		if p.DeltaPct >= 8 {
-			return tr(lang,
-				fmt.Sprintf("稳健 · 余量 +%.0f%%", p.DeltaPct),
-				fmt.Sprintf("On pace · +%.0f%% reserve", p.DeltaPct))
+			return trf(lang,
+				"稳健 · 余量 +%.0f%%",
+				"On pace · +%.0f%% reserve",
+				p.DeltaPct)
 		}
 		return tr(lang, "节奏平稳 · 可持续至重置", "On pace · lasts until reset")
 	default:
@@ -263,30 +267,36 @@ func FormatPaceVerdictCompact(p WindowPace, lang string) string {
 		deficit := math.Max(0, -p.DeltaPct)
 		if p.RunsOutIn > 0 {
 			if deficit >= 1 {
-				return tr(lang,
-					fmt.Sprintf("超支 %.0f%% · %s耗尽", deficit, FormatDurationCompact(p.RunsOutIn)),
-					fmt.Sprintf("%.0f%% deficit · out in %s", deficit, FormatDurationCompact(p.RunsOutIn)))
+				return trf(lang,
+					"超支 %.0f%% · %s耗尽",
+					"%.0f%% deficit · out in %s",
+					deficit, FormatDurationCompact(p.RunsOutIn))
 			}
-			return tr(lang,
-				"预计 "+FormatDurationCompact(p.RunsOutIn)+" 耗尽",
-				"Out in "+FormatDurationCompact(p.RunsOutIn))
+			return trf(lang,
+				"预计 %s 耗尽",
+				"Out in %s",
+				FormatDurationCompact(p.RunsOutIn))
 		}
-		return tr(lang,
-			fmt.Sprintf("超支 %.0f%% · 提前耗尽", deficit),
-			fmt.Sprintf("%.0f%% deficit · runs out early", deficit))
+		return trf(lang,
+			"超支 %.0f%% · 提前耗尽",
+			"%.0f%% deficit · runs out early",
+			deficit)
 	case PaceWarning:
-		return tr(lang,
-			fmt.Sprintf("偏快 · 末期约 %.0f%%", math.Min(100, p.ProjectedUsed)),
-			fmt.Sprintf("Tight · ~%.0f%% at reset", math.Min(100, p.ProjectedUsed)))
+		return trf(lang,
+			"偏快 · 末期约 %.0f%%",
+			"Tight · ~%.0f%% at reset",
+			math.Min(100, p.ProjectedUsed))
 	case PaceSurplus:
-		return tr(lang,
-			fmt.Sprintf("富余 +%.0f%% · 可放心用", p.DeltaPct),
-			fmt.Sprintf("%.0f%% in reserve · use it", p.DeltaPct))
+		return trf(lang,
+			"富余 +%.0f%% · 可放心用",
+			"%.0f%% in reserve · use it",
+			p.DeltaPct)
 	case PaceOnTrack:
 		if p.DeltaPct >= 8 {
-			return tr(lang,
-				fmt.Sprintf("富余 +%.0f%% · 稳健", p.DeltaPct),
-				fmt.Sprintf("%.0f%% in reserve · on pace", p.DeltaPct))
+			return trf(lang,
+				"富余 +%.0f%% · 稳健",
+				"%.0f%% in reserve · on pace",
+				p.DeltaPct)
 		}
 		return tr(lang, "平稳 · 可持续至重置", "On pace · lasts until reset")
 	default:

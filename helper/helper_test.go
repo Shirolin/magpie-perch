@@ -156,8 +156,8 @@ func TestLoadMagpiePrefsAndResolvedModes(t *testing.T) {
 	if got := resolveLangWithLocale("en", "zh-CN"); got != "en" {
 		t.Fatalf("explicit en must win, got %s", got)
 	}
-	if got := resolveLangWithLocale("zh-TW", "en-US"); got != "zh" {
-		t.Fatalf("zh-TW should map to zh, got %s", got)
+	if got := resolveLangWithLocale("zh-TW", "en-US"); got != "zh-TW" {
+		t.Fatalf("zh-TW should resolve to zh-TW, got %s", got)
 	}
 }
 

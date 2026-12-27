@@ -17,6 +17,6 @@
 
 ## Checklist
 
-- [ ] User-visible strings are updated in both Simplified Chinese and English
+- [ ] User-visible strings are updated in all 5 languages (`en`, `zh`, `zh-TW`, `ja`, `ko`)
 - [ ] No new runtime dependencies added without prior discussion
 - [ ] Tests cover the behavior change (or fixture capture covers the UI change)

@@ -58,9 +58,11 @@ flags such as `--style`, `--theme`, `--calendar-open`, `--capture-out`,
   options directly from the helper.
 - **Keep shutdown clean.** Helper processes must exit promptly on `stdin EOF`;
   avoid spawning long-lived child processes that could outlive Magpie.
-- **Keep UI copy bilingual.** Any user-visible string added to the HUD, menus,
-  or settings page must include both Simplified Chinese and English
-  (`helper/i18n.go`, `page/i18n.js`, and the `magpie` block in `package.json`).
+- **Keep UI copy localized in all 5 languages.** Any user-visible string added
+  to the HUD, menus, or settings page must include English (`en`), Simplified
+  Chinese (`zh`), Traditional Chinese (`zh-TW`), Japanese (`ja`), and Korean
+  (`ko`) (`helper/i18n_catalog.go`, `page/i18n.js`, and the `magpie` block in
+  `package.json`). Automated Go and Bun tests enforce complete coverage.
 - **Match surrounding code style.** Format Go with `gofmt`, keep TypeScript
   strictly typed, and avoid speculative abstractions with a single caller.
 - **Add tests where they lock in behavior.** Extend existing Bun/Go tests for

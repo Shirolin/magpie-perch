@@ -17,7 +17,10 @@
     "fixtures/quotas.sample.json",
     "scripts/build-helper.mjs",
     "README.md",
+    "README.zh-TW.md",
     "README.en.md",
+    "README.ja.md",
+    "README.ko.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
@@ -63,7 +66,10 @@
     "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/main/docs/icon.svg",
     "summary": {
       "zh": "原生桌面额度悬浮窗（玻璃卡片 / 紧凑圆环 / 极简微仪表 / 单账号卡、贴边 Notch、任务栏条与周期日历；支持 Windows、macOS 与 Linux X11）",
-      "en": "Native desktop quota HUD for Magpie with Glass, Rings, Numbers & Tabs styles, edge notch, Windows taskbar strip, and reset calendar across Windows, macOS, and Linux"
+      "zh-TW": "原生桌面額度懸浮窗（玻璃卡片 / 緊湊圓環 / 極簡微儀表 / 單帳號卡、貼邊 Notch、工作列條與週期日曆；支援 Windows、macOS 與 Linux X11）",
+      "en": "Native desktop quota HUD for Magpie with Glass, Rings, Numbers & Tabs styles, edge notch, Windows taskbar strip, and reset calendar across Windows, macOS, and Linux",
+      "ja": "Magpie 向けネイティブデスクトップクォータ HUD（ガラス / リング / ミニマル数値 / 単一アカウントタブ、エッジ Notch、Windows タスクバー、リセットカレンダー対応）",
+      "ko": "Magpie용 네이티브 데스크톱 할당량 HUD (글래스 / 링 / 미니멀 수치 / 단일 계정 탭, 엣지 Notch, Windows 작업 표시줄, 초기화 캘린더 지원)"
     },
     "permissions": [
       "providers:list"
@@ -73,7 +79,9 @@
       "titles": {
         "zh": "栖木 · 额度悬浮窗",
         "zh-TW": "棲木 · 額度懸浮窗",
-        "en": "Magpie Perch · Quota HUD"
+        "en": "Magpie Perch · Quota HUD",
+        "ja": "Magpie Perch · クォータ HUD",
+        "ko": "Magpie Perch · 할당량 HUD"
       },
       "file": "page/index.html",
       "icon": "page/icon.svg"

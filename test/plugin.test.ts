@@ -791,3 +791,69 @@ describe("HelperSupervisor quick-action patches", () => {
     }
   });
 });
+
+describe("5-language i18n coverage (en / zh / zh-TW / ja / ko)", () => {
+  const ROOT = join(import.meta.dir, "..");
+  const LOCALES = ["en", "zh", "zh-TW", "ja", "ko"] as const;
+
+  test("package.json metadata and READMEs cover all 5 languages", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    for (const loc of LOCALES) {
+      expect(typeof pkg.magpie.summary[loc]).toBe("string");
+      expect(pkg.magpie.summary[loc].trim().length).toBeGreaterThan(10);
+      expect(typeof pkg.magpie.page.titles[loc]).toBe("string");
+      expect(pkg.magpie.page.titles[loc].trim().length).toBeGreaterThan(3);
+    }
+    for (const file of ["README.md", "README.zh-TW.md", "README.en.md", "README.ja.md", "README.ko.md"]) {
+      expect(existsSync(join(ROOT, file))).toBe(true);
+    }
+  });
+
+  test("page/i18n.js normalizes all 5 locales and covers every settings page key", () => {
+    const i18nSrc = readFileSync(join(ROOT, "page", "i18n.js"), "utf8");
+    const fakeGlobal: Record<string, any> = {};
+    new Function("globalThis", i18nSrc)(fakeGlobal);
+    const i18n = fakeGlobal.PerchI18n;
+    expect(i18n).toBeDefined();
+    expect(i18n.locales).toEqual(["en", "zh", "zh-TW", "ja", "ko"]);
+
+    expect(i18n.normalize("en-US")).toBe("en");
+    expect(i18n.normalize("zh-CN")).toBe("zh");
+    expect(i18n.normalize("zh-Hans")).toBe("zh");
+    expect(i18n.normalize("zh-TW")).toBe("zh-TW");
+    expect(i18n.normalize("zh-HK")).toBe("zh-TW");
+    expect(i18n.normalize("zh-Hant")).toBe("zh-TW");
+    expect(i18n.normalize("ja-JP")).toBe("ja");
+    expect(i18n.normalize("ko-KR")).toBe("ko");
+
+    const html = readFileSync(join(ROOT, "page", "index.html"), "utf8");
+    const js = readFileSync(join(ROOT, "page", "app.js"), "utf8");
+    const decode = (s: string) =>
+      s.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    const keys = new Set<string>();
+    for (const attr of ["data-i18n", "data-i18n-placeholder", "data-i18n-aria-label", "data-default"]) {
+      const re = new RegExp(attr + '="([^"]+)"', "g");
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(html)) !== null) {
+        const v = decode(m[1]);
+        if (attr === "data-default" && /^[0-9.]+(%|px)$/.test(v)) continue;
+        keys.add(v);
+      }
+    }
+    for (const re of [/\bt\(\s*("(?:\\.|[^"\\])*")\s*\)/g, /setStatus\(\s*("(?:\\.|[^"\\])*")/g]) {
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(js)) !== null) keys.add(JSON.parse(m[1]));
+    }
+    expect(keys.size).toBeGreaterThan(100);
+
+    for (const loc of ["zh", "zh-TW", "ja", "ko"] as const) {
+      const dict = i18n.dicts[loc];
+      expect(dict).toBeDefined();
+      const missing: string[] = [];
+      for (const k of keys) {
+        if (typeof dict[k] !== "string" || dict[k].trim() === "") missing.push(k);
+      }
+      expect(missing).toEqual([]);
+    }
+  });
+});

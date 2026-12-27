@@ -7,7 +7,7 @@
   <p>Keep every subscription, coding plan, and balance key in peripheral vision — never steals focus, zero WebView. Offers a free-floating HUD, an edge notch, a Windows taskbar strip, and a reset calendar across Windows, macOS, and Linux (X11 / XWayland).</p>
 
   <p>
-    <a href="README.md">简体中文</a> | <b>English</b>
+    <a href="README.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <b>English</b> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a>
   </p>
 
   <p>

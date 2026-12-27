@@ -77,18 +77,33 @@ func calendarShiftMonth(calSig *ui.Signal[CalendarViewState], delta int, now tim
 }
 
 func calendarMonthTitle(t time.Time, lang string) string {
-	if lang == "en" {
+	switch lang {
+	case "en":
 		return t.Format("January 2006")
+	case "ko":
+		return fmt.Sprintf("%d년 %d월", t.Year(), int(t.Month()))
+	default:
+		return fmt.Sprintf("%d年%d月", t.Year(), int(t.Month()))
 	}
-	return fmt.Sprintf("%d年%d月", t.Year(), int(t.Month()))
 }
 
 func calendarDayTitle(d time.Time, lang string) string {
-	if lang == "en" {
+	switch lang {
+	case "en":
 		return d.Format("Monday, January 2")
+	case "zh-TW":
+		weekdays := [...]string{"日", "一", "二", "三", "四", "五", "六"}
+		return fmt.Sprintf("%d月%d日 週%s", int(d.Month()), d.Day(), weekdays[d.Weekday()])
+	case "ja":
+		weekdays := [...]string{"日", "月", "火", "水", "木", "金", "土"}
+		return fmt.Sprintf("%d月%d日 (%s)", int(d.Month()), d.Day(), weekdays[d.Weekday()])
+	case "ko":
+		weekdays := [...]string{"일", "월", "화", "수", "목", "금", "토"}
+		return fmt.Sprintf("%d월 %d일 (%s)", int(d.Month()), d.Day(), weekdays[d.Weekday()])
+	default:
+		weekdays := [...]string{"日", "一", "二", "三", "四", "五", "六"}
+		return fmt.Sprintf("%d月%d日 周%s", int(d.Month()), d.Day(), weekdays[d.Weekday()])
 	}
-	weekdays := [...]string{"日", "一", "二", "三", "四", "五", "六"}
-	return fmt.Sprintf("%d月%d日 周%s", int(d.Month()), d.Day(), weekdays[d.Weekday()])
 }
 
 func calendarShortDate(t time.Time, lang string) string {
@@ -134,19 +149,20 @@ func calendarPredictionText(cw CalendarWindow, now time.Time, lang string) strin
 	if !cw.PredictedOutAt.IsZero() {
 		t := cw.PredictedOutAt.In(now.Location())
 		if calendarSameDate(t, now.In(now.Location())) {
-			return tr(lang, "预计今天 "+t.Format("15:04")+" 耗尽", "Est. out today "+t.Format("15:04"))
+			return trf(lang, "预计今天 %s 耗尽", "Est. out today %s", t.Format("15:04"))
 		}
 		if lang == "en" {
 			return "Est. out " + t.Format("Jan 2 15:04")
 		}
-		return fmt.Sprintf("预计 %d/%d %s 耗尽", int(t.Month()), t.Day(), t.Format("15:04"))
+		return trf(lang, "预计 %d/%d %s 耗尽", "Est. out %d/%d %s", int(t.Month()), t.Day(), t.Format("15:04"))
 	}
 	if cw.ProjectedRemaining <= 0 {
 		return tr(lang, "预计重置前用完", "Est. runs out before reset")
 	}
-	return tr(lang,
-		fmt.Sprintf("预计重置时剩 %.0f%%", cw.ProjectedRemaining),
-		fmt.Sprintf("Est. %.0f%% left at reset", cw.ProjectedRemaining))
+	return trf(lang,
+		"预计重置时剩 %.0f%%",
+		"Est. %.0f%% left at reset",
+		cw.ProjectedRemaining)
 }
 
 func calendarPaceLabel(cw CalendarWindow, lang string) string {
@@ -186,9 +202,9 @@ func calendarPaceColor(cw CalendarWindow) s.Color {
 // calendarPercentText follows the user's remaining/used preference and names which one it shows.
 func calendarPercentText(cw CalendarWindow, m RenderModel) string {
 	if m.PercentMode == "used" {
-		return tr(m.Lang, fmt.Sprintf("已用 %.0f%%", cw.Used), fmt.Sprintf("%.0f%% used", cw.Used))
+		return trf(m.Lang, "已用 %.0f%%", "%.0f%% used", cw.Used)
 	}
-	return tr(m.Lang, fmt.Sprintf("剩 %.0f%%", cw.Remaining), fmt.Sprintf("%.0f%% left", cw.Remaining))
+	return trf(m.Lang, "剩 %.0f%%", "%.0f%% left", cw.Remaining)
 }
 
 func calendarNumberColor(cw CalendarWindow, m RenderModel) s.Color {
@@ -629,9 +645,18 @@ func renderCalendarTextButton(label, tip string, active bool, m RenderModel, onC
 }
 
 func renderCalendarWeekdayRow(lang string) {
-	labels := []string{"周一", "周二", "周三", "周四", "周五", "周六", "周日"}
-	if lang == "en" {
+	var labels []string
+	switch lang {
+	case "en":
 		labels = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+	case "zh-TW":
+		labels = []string{"週一", "週二", "週三", "週四", "週五", "週六", "週日"}
+	case "ja":
+		labels = []string{"月", "火", "水", "木", "金", "土", "日"}
+	case "ko":
+		labels = []string{"월", "화", "수", "목", "금", "토", "일"}
+	default:
+		labels = []string{"周一", "周二", "周三", "周四", "周五", "周六", "周日"}
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 1)).Children(func() {
 		for i, label := range labels {
@@ -1351,7 +1376,7 @@ func renderCalendarFilters(m RenderModel, all CalendarMonth, filter CalendarFilt
 			providerLabel = name
 		}
 	} else if len(selected) > 1 {
-		providerLabel = tr(m.Lang, fmt.Sprintf("已选 %d 个", len(selected)), fmt.Sprintf("%d selected", len(selected)))
+		providerLabel = trf(m.Lang, "已选 %d 个", "%d selected", len(selected))
 	}
 
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -1449,9 +1474,9 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 			ui.Text(title).Style(s.FontSize(fontSizeXL), s.FontWeight(s.Semibold), s.TextColor(primaryInkColor()))
 			summary := tr(m.Lang, "按重置时间排序", "Sorted by reset time")
 			if ok && len(day.Active) > 0 {
-				summary = tr(m.Lang, fmt.Sprintf("%d 个周期", len(day.Active)), fmt.Sprintf("%d cycles", len(day.Active)))
+				summary = trf(m.Lang, "%d 个周期", "%d cycles", len(day.Active))
 				if len(day.Resets) > 0 {
-					summary += tr(m.Lang, fmt.Sprintf(" · %d 个当天重置", len(day.Resets)), fmt.Sprintf(" · %d reset this day", len(day.Resets)))
+					summary += trf(m.Lang, " · %d 个当天重置", " · %d reset this day", len(day.Resets))
 				}
 				summary += tr(m.Lang, " · 按重置时间排序", " · sorted by reset time")
 			} else if ok {
@@ -1479,9 +1504,10 @@ func renderCalendarDetail(m RenderModel, all, cal CalendarMonth, st CalendarView
 				msg := tr(m.Lang, "这一天不在任何当前周期内", "No current cycle covers this day")
 				ui.Text(msg).Style(s.FontSize(fontSizeSM), s.TextColor(secondaryInkColor()))
 				if next, found := calendarNextReset(cal.Windows, day.Date, ok); found {
-					ui.Text(tr(m.Lang,
-						fmt.Sprintf("之后最近的重置：%s，%s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
-						fmt.Sprintf("Next reset after this day: %s, %s", calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang)),
+					ui.Text(trf(m.Lang,
+						"之后最近的重置：%s，%s",
+						"Next reset after this day: %s, %s",
+						calendarWindowTitle(next, m.Lang), calendarResetText(next.ResetsAt, m.Now, m.Lang),
 					)).Style(s.FontSize(fontSizeSM), s.TextColor(mutedInkColor()))
 				}
 			})
@@ -1534,9 +1560,10 @@ func calendarCycleSpanText(cw CalendarWindow, m RenderModel) string {
 	}
 	// The reset time is already shown on the line above, so this line names only the start.
 	start := cw.StartAt.In(loc)
-	return tr(m.Lang,
-		fmt.Sprintf("始于 %s %s", calendarShortDate(start, m.Lang), start.Format("15:04")),
-		fmt.Sprintf("Starts %s %s", calendarShortDate(start, m.Lang), start.Format("15:04")))
+	return trf(m.Lang,
+		"始于 %s %s",
+		"Starts %s %s",
+		calendarShortDate(start, m.Lang), start.Format("15:04"))
 }
 
 func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, divider bool) {
@@ -1617,7 +1644,7 @@ func renderCalendarDetailRow(m RenderModel, day CalendarDay, cw CalendarWindow, 
 				s.TextColor(primaryInkColor()),
 			)
 			countdown := FormatResetCountdownText(cw.ResetsAt.Format(time.RFC3339), m.Now, m.Lang)
-			ui.Text(tr(m.Lang, countdown+" 后", "in "+countdown)).Style(
+			ui.Text(trf(m.Lang, "%s 后", "in %s", countdown)).Style(
 				s.FontSize(fontSizeSM),
 				s.FontFeatures("tnum"),
 				s.SingleLine(true),

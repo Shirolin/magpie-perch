@@ -122,17 +122,37 @@ func parseHexRGB(v string) (uint8, uint8, uint8, bool) {
 	return uint8(n >> 16), uint8(n >> 8), uint8(n), true
 }
 
-// resolveLangWithLocale resolves Magpie's lang preference ("system" uses the OS locale).
-func resolveLangWithLocale(pref, locale string) string {
-	low := strings.ToLower(strings.TrimSpace(pref))
+// canonicalLang maps a raw Magpie lang preference or OS locale to one of
+// "en", "zh", "zh-TW", "ja", or "ko" (or "" if unrecognized/system).
+func canonicalLang(raw string) string {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	low = strings.ReplaceAll(low, "_", "-")
+	if low == "" || low == "system" || low == "auto" {
+		return ""
+	}
 	switch {
+	case low == "zh-tw" || low == "zh-hk" || low == "zh-mo" || low == "zh-hant" || strings.HasPrefix(low, "zh-hant-"):
+		return "zh-TW"
 	case low == "zh" || strings.HasPrefix(low, "zh-"):
 		return "zh"
+	case low == "ja" || strings.HasPrefix(low, "ja-") || low == "jp":
+		return "ja"
+	case low == "ko" || strings.HasPrefix(low, "ko-") || low == "kr":
+		return "ko"
 	case low == "en" || strings.HasPrefix(low, "en-"):
 		return "en"
+	default:
+		return ""
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "zh") {
-		return "zh"
+}
+
+// resolveLangWithLocale resolves Magpie's lang preference ("system" uses the OS locale).
+func resolveLangWithLocale(pref, locale string) string {
+	if lang := canonicalLang(pref); lang != "" {
+		return lang
+	}
+	if lang := canonicalLang(locale); lang != "" {
+		return lang
 	}
 	return "en"
 }

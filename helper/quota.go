@@ -394,7 +394,7 @@ func FormatAccountCostSummary(a AccountQuota, lang string) string {
 			r := w.Holds.Routed
 			parts := []string{ShortWindowLabel(w.Name, lang)}
 			if r.Calls > 0 {
-				parts = append(parts, tr(lang, fmt.Sprintf("%d次", r.Calls), fmt.Sprintf("%d calls", r.Calls)))
+				parts = append(parts, trf(lang, "%d次", "%d calls", r.Calls))
 			}
 			if r.Tokens > 0 {
 				parts = append(parts, FormatTokenCount(r.Tokens)+" tok")
@@ -409,10 +409,10 @@ func FormatAccountCostSummary(a AccountQuota, lang string) string {
 		if w.Spend != nil && (w.Spend.Cost > 0.005 || w.Spend.Calls > 0) {
 			parts := []string{ShortWindowLabel(w.Name, lang)}
 			if w.Spend.Calls > 0 {
-				parts = append(parts, tr(lang, fmt.Sprintf("%d次", w.Spend.Calls), fmt.Sprintf("%d calls", w.Spend.Calls)))
+				parts = append(parts, trf(lang, "%d次", "%d calls", w.Spend.Calls))
 			}
 			if w.Spend.Cost > 0.005 {
-				parts = append(parts, tr(lang, fmt.Sprintf("估算 ~$%.2f", w.Spend.Cost), fmt.Sprintf("est. ~$%.2f", w.Spend.Cost)))
+				parts = append(parts, trf(lang, "估算 ~$%.2f", "est. ~$%.2f", w.Spend.Cost))
 			}
 			return strings.Join(parts, " · ")
 		}
@@ -433,7 +433,7 @@ func FormatExpiryCountdown(runsOutAt, resetsAt string, now time.Time, lang strin
 	if d <= 0 {
 		return tr(lang, "即将过期", "expiring"), true
 	}
-	return tr(lang, FormatDurationCompact(d)+"过期", FormatDurationCompact(d)+" exp"), true
+	return trf(lang, "%s过期", "%s exp", FormatDurationCompact(d)), true
 }
 
 // AccountIndexEntry is a sanitized, PII-free summary written for the settings page.
@@ -640,14 +640,16 @@ func EvaluateQuotaAlerts(prev map[string]bool, accounts []AccountQuota, hidden [
 			label := ShortWindowLabel(w.Name, lang)
 			critical := used >= 100
 			title := tr(lang, "栖木 · 额度提醒", "Perch · Quota alert")
-			body := tr(lang,
-				fmt.Sprintf("%s · %s 已用 %.0f%%（剩余 %.0f%%）", a.DisplayTitle(), label, used, w.ClampedRemaining()),
-				fmt.Sprintf("%s · %s used %.0f%% (%.0f%% left)", a.DisplayTitle(), label, used, w.ClampedRemaining()))
+			body := trf(lang,
+				"%s · %s 已用 %.0f%%（剩余 %.0f%%）",
+				"%s · %s used %.0f%% (%.0f%% left)",
+				a.DisplayTitle(), label, used, w.ClampedRemaining())
 			if critical {
 				title = tr(lang, "栖木 · 额度用尽", "Perch · Quota exhausted")
-				body = tr(lang,
-					fmt.Sprintf("%s · %s 已用尽（剩余 0%%）", a.DisplayTitle(), label),
-					fmt.Sprintf("%s · %s exhausted (0%% left)", a.DisplayTitle(), label))
+				body = trf(lang,
+					"%s · %s 已用尽（剩余 0%%）",
+					"%s · %s exhausted (0%% left)",
+					a.DisplayTitle(), label)
 			}
 			alerts = append(alerts, QuotaAlert{
 				Key:      "magpie-perch-alert-" + key,
@@ -718,15 +720,9 @@ func EvaluateResetAlerts(prev map[string]resetWindowTrack, accounts []AccountQuo
 				continue
 			}
 			label := ShortWindowLabel(w.Name, lang)
-			title := tr(lang,
-				fmt.Sprintf("%s 已重置", a.DisplayTitle()),
-				fmt.Sprintf("%s renewed", a.DisplayTitle()))
-			subtitle := tr(lang,
-				fmt.Sprintf("%s 限额已重置", label),
-				fmt.Sprintf("%s limit renewed", label))
-			status := tr(lang,
-				fmt.Sprintf("额度可用 · %.0f%%", used),
-				fmt.Sprintf("Quota available · %.0f%%", used))
+			title := trf(lang, "%s 已重置", "%s renewed", a.DisplayTitle())
+			subtitle := trf(lang, "%s 限额已重置", "%s limit renewed", label)
+			status := trf(lang, "额度可用 · %.0f%%", "Quota available · %.0f%%", used)
 			nextText := ""
 			if cd := FormatResetCountdownText(w.ResetsAt, now, lang); cd != "" {
 				nextText = tr(lang, "下次重置 · ", "Next reset · ") + cd
@@ -750,13 +746,15 @@ func BuildTrayTooltip(connected bool, accounts []AccountQuota, now time.Time, la
 	}
 	t := FindTightestWindow(accounts, lang)
 	if !t.HasWindow {
-		return tr(lang,
-			fmt.Sprintf("栖木 · %d 个账号在线", len(accounts)),
-			fmt.Sprintf("Perch · %d accounts online", len(accounts)))
+		return trf(lang,
+			"栖木 · %d 个账号在线",
+			"Perch · %d accounts online",
+			len(accounts))
 	}
-	tip := tr(lang,
-		fmt.Sprintf("栖木 · %s %s 剩 %.0f%%", t.AccountName, t.WindowName, t.Remaining),
-		fmt.Sprintf("Perch · %s %s %.0f%% left", t.AccountName, t.WindowName, t.Remaining))
+	tip := trf(lang,
+		"栖木 · %s %s 剩 %.0f%%",
+		"Perch · %s %s %.0f%% left",
+		t.AccountName, t.WindowName, t.Remaining)
 	if rs := FormatResetCountdown(t.ResetsAt, now, lang); rs != "" {
 		tip += " (" + rs + ")"
 	}
@@ -837,23 +835,11 @@ func FormatAgeShort(raw string, now time.Time, lang string) string {
 	case d < time.Minute:
 		return tr(lang, "刚刚", "just now")
 	case d < time.Hour:
-		m := strconv.Itoa(int(d.Minutes()))
-		if lang == "en" {
-			return m + "m ago"
-		}
-		return m + "m前"
+		return trf(lang, "%sm前", "%sm ago", strconv.Itoa(int(d.Minutes())))
 	case d < 24*time.Hour:
-		h := strconv.Itoa(int(d.Hours()))
-		if lang == "en" {
-			return h + "h ago"
-		}
-		return h + "h前"
+		return trf(lang, "%sh前", "%sh ago", strconv.Itoa(int(d.Hours())))
 	default:
-		days := strconv.Itoa(int(d.Hours() / 24))
-		if lang == "en" {
-			return days + "d ago"
-		}
-		return days + "d前"
+		return trf(lang, "%sd前", "%sd ago", strconv.Itoa(int(d.Hours()/24)))
 	}
 }
 
