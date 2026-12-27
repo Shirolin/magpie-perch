@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: ${{ matrix.name }}
@@ -22,14 +25,14 @@ jobs:
           - { name: macOS, os: macos-latest }
           - { name: Linux, os: ubuntu-latest }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: helper/go.mod
           cache-dependency-path: helper/go.sum
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
@@ -37,8 +40,20 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-1 xvfb dbus-x11
 
+      - name: Install Bun dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Plugin typecheck
+        run: bun run typecheck
+
       - name: Plugin tests
         run: bun test
+
+      - name: Go format and vet
+        shell: bash
+        run: |
+          test -z "$(gofmt -l helper)"
+          (cd helper && go vet -tags "mygo_nowebview,mygo_noinspector" ./...)
 
       - name: Helper tests
         shell: bash
@@ -103,7 +118,7 @@ jobs:
 
       - name: Upload smoke artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: smoke-${{ matrix.name }}
           path: |

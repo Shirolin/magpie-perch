@@ -100,6 +100,6 @@ func addNotchEdgeMenu(menu *ui.Menu, lang, edge string, onSet func(string), onRe
 				OnClick(func() { onSet(opt.ID) })
 		}
 		sm.Separator()
-		sm.Item(tr(lang, "重新居中", "Recentre")).OnClick(onRecentre)
+		sm.Item(tr(lang, "重新居中", "Recenter")).OnClick(onRecentre)
 	})
 }

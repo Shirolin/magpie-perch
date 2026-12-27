@@ -621,7 +621,7 @@ func (a *perchApp) createWindow() {
 	}
 
 	opts := mygo.WindowOptions{
-		Title:         tr(lang, "栖木 · Magpie Perch", "Perch · Magpie Perch"),
+		Title:         tr(lang, "栖木 · Magpie Perch", "Magpie Perch"),
 		Width:         w,
 		Height:        h,
 		Position:      &mygo.Point{X: px, Y: py},
@@ -892,7 +892,7 @@ func (a *perchApp) rebuildTrayMenuFor(mp *RenderModel) {
 		})
 	}
 	notchEdgeSub = append(notchEdgeSub, mygo.Separator(), &mygo.MenuItem{
-		Label: tr(m.Lang, "重新居中", "Recentre"),
+		Label: tr(m.Lang, "重新居中", "Recenter"),
 		Click: func(*mygo.MenuItem, *mygo.Window) { a.recentreNotch() },
 	})
 	var notchItem *mygo.MenuItem

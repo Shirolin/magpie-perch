@@ -345,7 +345,7 @@ func (c *tbCanvas) fillCircle(cx, cy, r float64, col tbColor, alpha float32) {
 		}
 		dxOut := math.Sqrt(rOut2 - dy2)
 		lx := int(math.Floor(cx - dxOut - 0.5))
-		rx := int(math.Ceil(cx + dxOut - 0.5)) + 1
+		rx := int(math.Ceil(cx+dxOut-0.5)) + 1
 		if lx < x0 {
 			lx = x0
 		}
@@ -358,7 +358,7 @@ func (c *tbCanvas) fillCircle(cx, cy, r float64, col tbColor, alpha float32) {
 		if rIn > 0 && dy2 < rIn2 {
 			dxIn := math.Sqrt(rIn2 - dy2)
 			inL := int(math.Ceil(cx - dxIn - 0.5))
-			inR := int(math.Floor(cx + dxIn - 0.5)) + 1
+			inR := int(math.Floor(cx+dxIn-0.5)) + 1
 			if inL < lx {
 				inL = lx
 			}
@@ -464,7 +464,7 @@ func (c *tbCanvas) fillRoundRect(x, y, w, h, radius float64, col tbColor, alpha 
 
 	// Straight interior X range for middle band (cov == 1).
 	midL := int(math.Ceil(x))
-	midR := int(math.Floor(x + w - 1)) + 1
+	midR := int(math.Floor(x+w-1)) + 1
 	if midL < x0 {
 		midL = x0
 	}
@@ -473,7 +473,7 @@ func (c *tbCanvas) fillRoundRect(x, y, w, h, radius float64, col tbColor, alpha 
 	}
 	// Straight interior X range for top/bottom corner bands (|fx-cx| <= hx).
 	corL := int(math.Ceil(cx - hx - 0.5))
-	corR := int(math.Floor(cx + hx - 0.5)) + 1
+	corR := int(math.Floor(cx+hx-0.5)) + 1
 	if corL < x0 {
 		corL = x0
 	}
@@ -591,7 +591,7 @@ func (c *tbCanvas) strokeRoundRect(x, y, w, h, radius, width float64, col tbColo
 		rightStart = x0
 	}
 	corL := int(math.Ceil(cx - hx - 0.5))
-	corR := int(math.Floor(cx + hx - 0.5)) + 1
+	corR := int(math.Floor(cx+hx-0.5)) + 1
 	if corL < x0 {
 		corL = x0
 	}
@@ -834,7 +834,7 @@ func (c *tbCanvas) strokeArcs(cx, cy, radius, halfW float64, arcs []tbArcSpan, r
 		}
 		dxOut := math.Sqrt(rOut2 - dy2)
 		lx := int(math.Floor(cx - dxOut - 0.5))
-		rx := int(math.Ceil(cx + dxOut - 0.5)) + 1
+		rx := int(math.Ceil(cx+dxOut-0.5)) + 1
 		if lx < x0 {
 			lx = x0
 		}
@@ -847,7 +847,7 @@ func (c *tbCanvas) strokeArcs(cx, cy, radius, halfW float64, arcs []tbArcSpan, r
 		if rIn > 0 && dy2 < rIn2 {
 			dxIn := math.Sqrt(rIn2 - dy2)
 			inL := int(math.Ceil(cx - dxIn - 0.5))
-			inR := int(math.Floor(cx + dxIn - 0.5)) + 1
+			inR := int(math.Floor(cx+dxIn-0.5)) + 1
 			if inL < lx {
 				inL = lx
 			}

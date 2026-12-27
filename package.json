@@ -1,7 +1,7 @@
 {
   "name": "magpie-perch",
   "version": "0.4.3",
-  "description": "Native floating quota HUD for Magpie on Windows, macOS and Linux — glass & minimal numbers styles, tray, multi-monitor, zero WebView. 栖木：Magpie 的原生额度悬浮窗插件",
+  "description": "Native desktop quota HUD for Magpie on Windows, macOS, and Linux — Glass, Rings, Numbers & Tabs styles, edge notch, taskbar strip, and reset calendar, zero WebView. 栖木：Magpie 的原生桌面额度悬浮窗插件",
   "type": "module",
   "main": "./index.ts",
   "exports": {
@@ -49,19 +49,21 @@
     "desktop-widget"
   ],
   "license": "MIT",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "build:helper": "bun scripts/build-helper.mjs",
     "test:helper": "cd helper && go test -v -tags \"mygo_nowebview,mygo_noinspector\" ./...",
     "test:plugin": "bun test",
     "test": "bun run test:plugin && bun run test:helper",
+    "typecheck": "tsc --noEmit",
     "verify:linux": "bun scripts/verify-linux-wsl.mjs"
   },
   "magpie": {
     "name": "栖木 · Magpie Perch",
     "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/main/docs/icon.svg",
     "summary": {
-      "zh": "原生额度悬浮窗（玻璃 / 圆环 / 数值 / 单账号卡，透明度可调，托盘与多屏位置记忆；支持 Windows、macOS 与 Linux X11）",
-      "en": "Native floating quota HUD for Magpie with glass, rings, numbers, and single-account tab styles on Windows, macOS and Linux"
+      "zh": "原生桌面额度悬浮窗（玻璃卡片 / 紧凑圆环 / 极简微仪表 / 单账号卡、贴边 Notch、任务栏条与周期日历；支持 Windows、macOS 与 Linux X11）",
+      "en": "Native desktop quota HUD for Magpie with Glass, Rings, Numbers & Tabs styles, edge notch, Windows taskbar strip, and reset calendar across Windows, macOS, and Linux"
     },
     "permissions": [
       "providers:list"
@@ -76,5 +78,9 @@
       "file": "page/index.html",
       "icon": "page/icon.svg"
     }
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2"
   }
 }

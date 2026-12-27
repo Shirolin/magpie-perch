@@ -254,8 +254,8 @@ describe("config-sync & plugins.json lifecycle", () => {
     expect(defaults.notchRecentreAt).toBe(0);
 
     const shown = normalizeHelperConfig({
-      notchShow: "always",
-      notchEdge: "LEFT",
+      notchShow: "always" as never,
+      notchEdge: "LEFT" as never,
       notchSlots: [" pin-a ", "", "pin-a", "codex", 42 as never],
       notchRecentreAt: 1730000000123.7,
     });

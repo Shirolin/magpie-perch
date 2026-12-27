@@ -1,0 +1,81 @@
+name: Bug report
+description: Something shows the wrong state, crashes, or does not respond
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove tokens, email addresses and other personal data before pasting logs or screenshots.
+        Security vulnerabilities should go through the **Security** tab, not this form.
+  - type: input
+    id: version
+    attributes:
+      label: Magpie Perch version
+      placeholder: "0.4.3"
+    validations:
+      required: true
+  - type: input
+    id: magpie-version
+    attributes:
+      label: Magpie version
+      placeholder: "e.g. 1.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux (X11 / XWayland)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where does it happen?
+      options:
+        - Floating HUD
+        - Edge notch
+        - Taskbar surface
+        - Calendar
+        - System tray
+        - Settings page
+        - Install / update / startup
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: >-
+        Screenshots, the probe JSON from `--probe-out`, or relevant lines from
+        `requests.jsonl` in the state directory (default `%LOCALAPPDATA%\magpie-perch`,
+        or `MAGPIE_PERCH_STATE_DIR`). Redact personal data first.
+      render: text
