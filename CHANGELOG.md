@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+- Full 5-language localization (en / zh / zh-TW / ja / ko).
+- Clearer settings and menu labels.
+- Pin `magpie.icon` to the `v0.4.3` tag URL so Magpie's URL-keyed icon cache refreshes for existing installs.
+
 ## 0.4.3
 
 - Speed up taskbar HUD rendering: premultiplied BGRA8 canvas, covered pixels only, cached text masks and a reused static strip layer keep animation ticks cheap.

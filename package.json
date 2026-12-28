@@ -1,6 +1,6 @@
 {
   "name": "magpie-perch",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Native desktop quota HUD for Magpie on Windows, macOS, and Linux — Glass, Rings, Numbers & Tabs styles, edge notch, taskbar strip, and reset calendar, zero WebView. 栖木：Magpie 的原生桌面额度悬浮窗插件",
   "type": "module",
   "main": "./index.ts",
@@ -63,7 +63,7 @@
   },
   "magpie": {
     "name": "栖木 · Magpie Perch",
-    "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/main/docs/icon.svg",
+    "icon": "https://raw.githubusercontent.com/Shirolin/magpie-perch/v0.4.3/docs/icon.svg",
     "summary": {
       "zh": "原生桌面额度悬浮窗（玻璃卡片 / 紧凑圆环 / 极简微仪表 / 单账号卡、贴边 Notch、任务栏条与周期日历；支持 Windows、macOS 与 Linux X11）",
       "zh-TW": "原生桌面額度懸浮窗（玻璃卡片 / 緊湊圓環 / 極簡微儀表 / 單帳號卡、貼邊 Notch、工作列條與週期日曆；支援 Windows、macOS 與 Linux X11）",
