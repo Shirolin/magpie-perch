@@ -82,6 +82,30 @@ describe("Magpie plugin contract", () => {
     expect(inline).toBeTruthy();
     expect(squash(inline!)).toContain(squash(source!));
   });
+
+  test("settings page uses accessible contrast tokens, native confirm dialog, and status live regions", () => {
+    const html = readFileSync(join(PLUGIN_ROOT, "page/index.html"), "utf8");
+    const css = readFileSync(join(PLUGIN_ROOT, "page/style.css"), "utf8");
+    const js = readFileSync(join(PLUGIN_ROOT, "page/app.js"), "utf8");
+
+    expect(html).toContain('<dialog id="confirm-dialog"');
+    expect(html).toContain('aria-labelledby="confirm-title"');
+    expect(html).toContain('aria-describedby="confirm-message"');
+    expect(html).toContain('id="action-status"');
+    expect(html).toContain('role="status"');
+
+    expect(css).toContain("--accent-fg:");
+    expect(css).toContain("--danger-soft:");
+    expect(css).toContain("--border-control:");
+    expect(css).toContain("var(--accent-fg)");
+    expect(css).toContain("var(--border-control)");
+    expect(css).toContain("var(--danger-soft)");
+
+    expect(js).toContain("showModal");
+    expect(js).not.toContain("hideAllTimer");
+    expect(js).not.toContain("resetTimer");
+    expect(js).not.toMatch(/setTimeout\([^)]*3500/);
+  });
 });
 
 describe("config-sync & plugins.json lifecycle", () => {

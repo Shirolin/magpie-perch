@@ -109,6 +109,12 @@
   const MIN_SAVE_GAP_MS = 1100; // Magpie enforces at most 1 options.set() call per second.
 
   const statusEl = document.getElementById("save-status");
+  const actionStatusEl = document.getElementById("action-status");
+  const confirmDialog = document.getElementById("confirm-dialog");
+  const confirmTitleEl = document.getElementById("confirm-title");
+  const confirmMessageEl = document.getElementById("confirm-message");
+  const confirmCancelBtn = document.getElementById("confirm-cancel");
+  const confirmOkBtn = document.getElementById("confirm-ok");
   const helperErrorBanner = document.getElementById("helper-error-banner");
   const helperErrorText = document.getElementById("helper-error-text");
   const opacityInput = document.getElementById("opacity");
@@ -169,10 +175,7 @@
   let saveTimer = null;
   let saving = false;
   let pendingSave = false;
-  let resetArmed = false;
-  let resetTimer = null;
-  let hideAllArmed = false;
-  let hideAllTimer = null;
+  let pendingConfirm = null;
   let searchIndex = null;
   let scopeStyleCache = null;
   let borderOffCache = null;
@@ -203,6 +206,43 @@
     statusEl.className = "status-pill" + (status[1] ? " " + status[1] : "");
   }
 
+  function announceAction(text) {
+    if (!actionStatusEl) return;
+    actionStatusEl.textContent = text;
+  }
+
+  function renderConfirmDialogText() {
+    if (!pendingConfirm || !confirmDialog) return;
+    const copy = pendingConfirm.getText();
+    setText(confirmTitleEl, copy.title);
+    setText(confirmMessageEl, copy.message);
+    setText(confirmOkBtn, copy.confirmLabel);
+    setText(confirmCancelBtn, t("Cancel"));
+  }
+
+  function restoreConfirmFocus(target, fallback) {
+    if (target && target.isConnected && !target.disabled) {
+      target.focus();
+      return;
+    }
+    if (fallback && fallback.isConnected && !fallback.disabled) {
+      fallback.focus();
+    }
+  }
+
+  function openConfirmDialog({ getText, triggerEl, fallbackFocusEl, onConfirm }) {
+    if (!confirmDialog || confirmDialog.open) return;
+    pendingConfirm = { getText, triggerEl, fallbackFocusEl, onConfirm };
+    announceAction("");
+    renderConfirmDialogText();
+    if (typeof confirmDialog.showModal === "function") {
+      confirmDialog.showModal();
+    } else {
+      confirmDialog.setAttribute("open", "");
+    }
+    if (confirmCancelBtn) confirmCancelBtn.focus();
+  }
+
   function translateStatic() {
     for (const node of document.querySelectorAll("[data-i18n]")) {
       node.textContent = t(node.getAttribute("data-i18n"));
@@ -215,6 +255,7 @@
     }
     searchIndex = null;
     renderStatus();
+    renderConfirmDialogText();
   }
 
   function normalize(raw) {
@@ -1062,35 +1103,58 @@
       searchInput.addEventListener("input", applySearch);
     }
 
-    const disarmHideAll = () => {
-      hideAllArmed = false;
-      btnHideAll.textContent = t("Hide all");
-      btnHideAll.classList.remove("confirm");
-      if (hideAllTimer) {
-        clearTimeout(hideAllTimer);
-        hideAllTimer = null;
-      }
-    };
+    if (confirmDialog) {
+      confirmCancelBtn.addEventListener("click", () => {
+        confirmDialog.close("cancel");
+      });
+
+      confirmOkBtn.addEventListener("click", () => {
+        confirmDialog.close("confirm");
+      });
+
+      confirmDialog.addEventListener("click", (event) => {
+        if (event.target === confirmDialog) {
+          confirmDialog.close("cancel");
+        }
+      });
+
+      confirmDialog.addEventListener("close", () => {
+        const current = pendingConfirm;
+        pendingConfirm = null;
+        if (!current) return;
+        const confirmed = confirmDialog.returnValue === "confirm";
+        confirmDialog.returnValue = "";
+        if (confirmed) {
+          current.onConfirm();
+        } else {
+          announceAction(t("Action canceled"));
+        }
+        restoreConfirmFocus(current.triggerEl, current.fallbackFocusEl);
+      });
+    }
 
     btnShowAll.addEventListener("click", () => {
-      disarmHideAll();
       state.hiddenAccounts = [];
       renderAccounts();
       scheduleSave();
     });
 
     btnHideAll.addEventListener("click", () => {
-      if (!hideAllArmed) {
-        hideAllArmed = true;
-        btnHideAll.textContent = t("Click again to confirm hiding all");
-        btnHideAll.classList.add("confirm");
-        hideAllTimer = setTimeout(disarmHideAll, 3500);
-        return;
-      }
-      disarmHideAll();
-      state.hiddenAccounts = state.knownAccounts.map((a) => a.pin);
-      renderAccounts();
-      scheduleSave();
+      openConfirmDialog({
+        getText: () => ({
+          title: t("Hide all accounts?"),
+          message: t("This will hide every account from the floating HUD. You can show them again anytime."),
+          confirmLabel: t("Hide all"),
+        }),
+        triggerEl: btnHideAll,
+        fallbackFocusEl: btnShowAll,
+        onConfirm: () => {
+          state.hiddenAccounts = state.knownAccounts.map((a) => a.pin);
+          renderAccounts();
+          scheduleSave();
+          announceAction(t("All accounts hidden"));
+        },
+      });
     });
 
     for (const btn of themeBtns) {
@@ -1223,32 +1287,25 @@
     bindSwitch(showSparklineInput, "showSparkline");
     bindSwitch(alwaysOnTopInput, "alwaysOnTop");
 
-    const disarmReset = () => {
-      resetArmed = false;
-      btnReset.textContent = t("Reset to defaults");
-      btnReset.classList.remove("confirm");
-      if (resetTimer) {
-        clearTimeout(resetTimer);
-        resetTimer = null;
-      }
-    };
-
     btnReset.addEventListener("click", () => {
-      if (!resetArmed) {
-        resetArmed = true;
-        btnReset.textContent = t("Click again to confirm reset");
-        btnReset.classList.add("confirm");
-        resetTimer = setTimeout(disarmReset, 3500);
-        return;
-      }
-      disarmReset();
-      state = {
-        ...DEFAULTS,
-        knownAccounts: state.knownAccounts,
-        providerLogos: state.providerLogos,
-      };
-      render();
-      scheduleSave();
+      openConfirmDialog({
+        getText: () => ({
+          title: t("Reset all settings to defaults?"),
+          message: t("This will reset appearance, layout, notifications, account visibility, and advanced options. Cached provider logos will be kept."),
+          confirmLabel: t("Reset to defaults"),
+        }),
+        triggerEl: btnReset,
+        onConfirm: () => {
+          state = {
+            ...DEFAULTS,
+            knownAccounts: state.knownAccounts,
+            providerLogos: state.providerLogos,
+          };
+          render();
+          scheduleSave();
+          announceAction(t("Settings reset to defaults"));
+        },
+      });
     });
   }
 

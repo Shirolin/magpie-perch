@@ -4,14 +4,17 @@
   --muted: var(--magpie-muted, rgba(210, 220, 238, 0.62));
   --surface: var(--magpie-pane, var(--magpie-surface, rgba(255, 255, 255, 0.045)));
   --border: var(--magpie-line, var(--magpie-border, rgba(255, 255, 255, 0.11)));
+  --border-control: #687387;
   --accent: var(--magpie-accent, #34d399);
+  --accent-fg: #0b1116;
   --accent-soft: var(--magpie-accent-soft, rgba(52, 211, 153, 0.14));
   --warn: #fbbf24;
   --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.12);
   --radius: 12px;
-  --track: rgba(255, 255, 255, 0.16);
+  --track: #687387;
   --hover: rgba(52, 211, 153, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-strong: #8592a6;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
   /* Type scale, mirrored by helper/tokens.go; surfaces pick the rungs their density needs. */
   --fs-2xs: 8px;
@@ -31,13 +34,16 @@
   --muted: var(--magpie-muted, rgba(24, 30, 44, 0.64));
   --surface: var(--magpie-pane, var(--magpie-surface, rgba(255, 255, 255, 0.85)));
   --border: var(--magpie-line, var(--magpie-border, rgba(16, 22, 34, 0.11)));
-  --accent: var(--magpie-accent, #0b7d52);
-  --accent-soft: var(--magpie-accent-soft, rgba(11, 125, 82, 0.12));
+  --border-control: #767f8e;
+  --accent: var(--magpie-accent, #076642);
+  --accent-fg: #ffffff;
+  --accent-soft: var(--magpie-accent-soft, rgba(7, 102, 66, 0.10));
   --warn: #a45e00;
-  --danger: #d62834;
-  --track: rgba(16, 22, 34, 0.14);
+  --danger: #b91c28;
+  --danger-soft: rgba(185, 28, 40, 0.08);
+  --track: #767f8e;
   --hover: rgba(15, 157, 104, 0.06);
-  --border-strong: rgba(16, 22, 34, 0.22);
+  --border-strong: #5c6676;
   --shadow: 0 1px 2px rgba(16, 22, 34, 0.05);
   color-scheme: light;
 }
@@ -170,7 +176,7 @@ h2 {
   flex-direction: column;
   gap: 4px;
   padding: 11px 12px;
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--border-control);
   border-radius: 10px;
   background: transparent;
   color: var(--fg);
@@ -226,7 +232,7 @@ h2 {
   gap: 10px;
   padding: 12px;
   border-radius: 10px;
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--border-control);
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
@@ -593,7 +599,7 @@ h2 {
 
 .seg-group {
   display: inline-flex;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -606,7 +612,7 @@ h2 {
   font-size: var(--fs-lg);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border-control);
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -620,7 +626,7 @@ h2 {
 
 .seg-btn.active {
   background: var(--accent);
-  color: #0b1116;
+  color: var(--accent-fg);
   font-weight: 600;
 }
 
@@ -633,7 +639,7 @@ h2 {
   width: 148px;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   background: transparent;
   color: var(--fg);
   font-size: var(--fs-xl);
@@ -655,7 +661,7 @@ h2 {
   min-width: 132px;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   background: transparent;
   color: var(--fg);
   font-size: var(--fs-xl);
@@ -683,7 +689,7 @@ h2 {
   width: 42px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
@@ -708,7 +714,7 @@ h2 {
 }
 
 .ghost-btn {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   background: transparent;
   color: var(--fg);
   padding: 5px 10px;
@@ -742,12 +748,6 @@ h2 {
   transform: none;
 }
 
-.ghost-btn.confirm {
-  border-color: var(--danger);
-  color: var(--danger);
-  background: transparent;
-}
-
 .switch {
   position: relative;
   display: inline-flex;
@@ -767,7 +767,7 @@ h2 {
   height: 22px;
   border-radius: 999px;
   background: var(--track);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   position: relative;
   transition: background 0.18s ease, border-color 0.18s ease;
 }
@@ -780,9 +780,9 @@ h2 {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
-  transition: transform 0.18s ease;
+  transition: transform 0.18s ease, background 0.18s ease;
 }
 
 .switch input:checked + .switch-track {
@@ -792,6 +792,7 @@ h2 {
 
 .switch input:checked + .switch-track::after {
   transform: translateX(16px);
+  background: var(--accent-fg);
 }
 
 .switch input:focus-visible + .switch-track {
@@ -840,7 +841,7 @@ h2 {
   height: 24px;
   padding: 0;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   background: transparent;
   color: var(--fg);
   font-size: var(--fs-lg);
@@ -906,7 +907,7 @@ h2 {
   top: 1px;
   width: 4px;
   height: 8px;
-  border: solid #0b1116;
+  border: solid var(--accent-fg);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
@@ -963,7 +964,7 @@ h2 {
   width: 100%;
   padding: 9px 12px;
   border-radius: 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   background: var(--surface);
   color: var(--fg);
   font: inherit;
@@ -1022,7 +1023,7 @@ h2 {
   width: 20px;
   height: 20px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
@@ -1114,7 +1115,7 @@ h2 {
 .danger-action:hover {
   border-color: var(--danger);
   color: var(--danger);
-  background: rgba(248, 113, 113, 0.08);
+  background: var(--danger-soft);
 }
 
 .foot-actions {
@@ -1131,7 +1132,7 @@ h2 {
 
 .port-wrap input.invalid:focus {
   border-color: var(--danger);
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12);
+  box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
 .helper-error-banner {
@@ -1141,7 +1142,7 @@ h2 {
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid var(--danger);
-  background: rgba(248, 113, 113, 0.08);
+  background: var(--danger-soft);
   color: var(--fg);
 }
 
@@ -1163,6 +1164,75 @@ h2 {
   line-height: 1.45;
   color: var(--fg);
   user-select: text;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.confirm-dialog {
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  max-width: 420px;
+  width: calc(100% - 32px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="light"] .confirm-dialog::backdrop {
+  background: rgba(16, 22, 34, 0.42);
+}
+
+.confirm-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.confirm-dialog-title {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.confirm-dialog-message {
+  margin: 0;
+  font-size: var(--fs-xl);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.confirm-dialog-actions .ghost-btn {
+  padding: 6px 14px;
+  font-size: var(--fs-xl);
+}
+
+.confirm-ok-btn {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 @media (max-width: 560px) {
