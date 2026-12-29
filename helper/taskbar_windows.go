@@ -75,6 +75,7 @@ var (
 	tbProcDrawTextW                  = tbUser32.NewProc("DrawTextW")
 	tbProcGetTextExtentPoint32W      = tbGdi32.NewProc("GetTextExtentPoint32W")
 	tbProcGetModuleHandleW           = tbKernel32.NewProc("GetModuleHandleW")
+	tbProcLstrlenW                   = tbKernel32.NewProc("lstrlenW")
 	tbProcOpenProcess                = tbKernel32.NewProc("OpenProcess")
 	tbProcQueryFullProcessImageNameW = tbKernel32.NewProc("QueryFullProcessImageNameW")
 	tbProcCloseHandle                = tbKernel32.NewProc("CloseHandle")
@@ -101,6 +102,8 @@ const (
 	tbWSExTopmost     = 0x00000008
 	tbWSExTransparent = 0x00000020
 
+	tbSWPNoSize     = 0x0001
+	tbSWPNoMove     = 0x0002
 	tbSWPHideWindow = 0x0080
 	tbSWPNoActivate = 0x0010
 	tbSWPShowWindow = 0x0040
@@ -112,6 +115,7 @@ const (
 	tbWMDestroy        = 0x0002
 	tbWMPaint          = 0x000F
 	tbWMEraseBkgnd     = 0x0014
+	tbWMSettingChange  = 0x001A
 	tbWMSetCursor      = 0x0020
 	tbWMNCHitTest      = 0x0084
 	tbWMMouseActivate  = 0x0021
@@ -230,6 +234,19 @@ func tbUTF16(s string) *uint16 {
 	return p
 }
 
+func tbUTF16PtrToString(ptr uintptr) string {
+	if ptr == 0 {
+		return ""
+	}
+	n, _, _ := tbProcLstrlenW.Call(ptr)
+	if n == 0 || n > 1024 {
+		return ""
+	}
+	buf := make([]uint16, int(n))
+	_, _, _ = tbProcRtlMoveMemory.Call(uintptr(unsafe.Pointer(&buf[0])), ptr, n*2)
+	return syscall.UTF16ToString(buf)
+}
+
 // --- bitmap surface for UpdateLayeredWindow ---
 
 type tbBitmapSurface struct {
@@ -325,6 +342,17 @@ func tbEnsureClasses() error {
 		}
 	})
 	return tbClassErr
+}
+
+var (
+	tbIsWindowFn     = tbIsWindow
+	tbSetWindowPosFn = tbSetWindowPos
+	tbSystemDarkFn   = tbSystemDark
+	tbRunOnMain      = mygo.RunOnMain
+)
+
+func tbSetWindowPos(hwnd, insertAfter uintptr, x, y, cx, cy int32, flags uintptr) {
+	tbProcSetWindowPos.Call(hwnd, insertAfter, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), flags)
 }
 
 func tbIsWindow(hwnd uintptr) bool {
@@ -773,6 +801,11 @@ type taskbarRuntime struct {
 	holdIdx   int
 
 	occupiedScans atomic.Uint64
+
+	// Optional hooks used only in unit tests; nil in production.
+	testApplyLayout func(tbLayoutMsg)
+	testRenderStrip func()
+	testShowCard    func()
 }
 
 func (a *perchApp) startTaskbar() {
@@ -997,6 +1030,10 @@ func (rt *taskbarRuntime) hideAll() {
 }
 
 func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
+	if rt.testApplyLayout != nil {
+		rt.testApplyLayout(m)
+		return
+	}
 	if rt.stopped.Load() {
 		return
 	}
@@ -1006,7 +1043,7 @@ func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
 		}
 		return
 	}
-	if rt.stripHwnd == 0 || rt.stripParent != m.parent || !tbIsWindow(rt.stripHwnd) {
+	if rt.stripHwnd == 0 || rt.stripParent != m.parent || !tbIsWindowFn(rt.stripHwnd) {
 		rt.destroyWindows()
 		if !rt.createWindows(m.parent, m.local, m.width, m.height) {
 			return
@@ -1020,7 +1057,7 @@ func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
 	rt.stripLocal = m.local
 	rt.stripScreen = m.screen
 	rt.monitor = m.monitor
-	rt.dark = tbSystemDark()
+	rt.dark = tbSystemDarkFn()
 	rt.snap = rt.app.buildTaskbarSnapshot()
 	if rt.hover >= len(rt.snap.Cells) {
 		rt.hover = -1
@@ -1029,6 +1066,40 @@ func (rt *taskbarRuntime) applyLayout(m tbLayoutMsg) {
 		rt.cardIdx = -1
 		rt.hideCard()
 	}
+	rt.renderStrip()
+	if rt.cardVisible {
+		rt.showCard()
+	}
+}
+
+func (rt *taskbarRuntime) reassertZOrder(m tbLayoutMsg) {
+	if rt.stopped.Load() {
+		return
+	}
+	if !rt.visible || rt.stripHwnd == 0 || rt.stripParent != m.parent || !tbIsWindowFn(rt.stripHwnd) {
+		rt.applyLayout(m)
+		return
+	}
+	tbSetWindowPosFn(rt.stripHwnd, tbHWNDTop, 0, 0, 0, 0,
+		tbSWPNoMove|tbSWPNoSize|tbSWPNoActivate|tbSWPShowWindow)
+	if rt.cardVisible && rt.cardHwnd != 0 && tbIsWindowFn(rt.cardHwnd) {
+		tbSetWindowPosFn(rt.cardHwnd, tbHWNDTopmost, 0, 0, 0, 0,
+			tbSWPNoMove|tbSWPNoSize|tbSWPNoActivate)
+	}
+}
+
+func (rt *taskbarRuntime) onSettingChange(lParam uintptr) {
+	if rt.stopped.Load() {
+		return
+	}
+	if lParam != 0 && tbUTF16PtrToString(lParam) != "ImmersiveColorSet" {
+		return
+	}
+	dark := tbSystemDarkFn()
+	if dark == rt.dark {
+		return
+	}
+	rt.dark = dark
 	rt.renderStrip()
 	if rt.cardVisible {
 		rt.showCard()
@@ -1059,6 +1130,10 @@ func (rt *taskbarRuntime) slots() []taskbarSlot {
 }
 
 func (rt *taskbarRuntime) renderStrip() {
+	if rt.testRenderStrip != nil {
+		rt.testRenderStrip()
+		return
+	}
 	if !rt.visible || rt.stripHwnd == 0 || !tbIsWindow(rt.stripHwnd) || rt.stripW <= 0 || rt.stripH <= 0 {
 		return
 	}
@@ -1113,6 +1188,10 @@ func (rt *taskbarRuntime) syncCardInteractive() {
 }
 
 func (rt *taskbarRuntime) showCard() {
+	if rt.testShowCard != nil {
+		rt.testShowCard()
+		return
+	}
 	if !rt.visible || rt.cardHwnd == 0 || !tbIsWindow(rt.cardHwnd) || rt.cardIdx < 0 || rt.cardIdx >= len(rt.snap.Cells) {
 		rt.hideCard()
 		return
@@ -1591,6 +1670,14 @@ func tbWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 3 // MA_NOACTIVATE
 	case tbWMEraseBkgnd:
 		return 1
+	case tbWMSettingChange:
+		if v, ok := tbWindows.Load(hwnd); ok {
+			rt := v.(*taskbarRuntime)
+			if hwnd == rt.cardHwnd {
+				rt.onSettingChange(lParam)
+			}
+		}
+		return 0
 	case tbWMPaint:
 		tbProcValidateRect.Call(hwnd, 0)
 		return 0
@@ -1689,19 +1776,64 @@ func minInt(a, b int) int {
 }
 
 func (rt *taskbarRuntime) sendLayout(m tbLayoutMsg) {
-	rt.app.mu.Lock()
-	stopped := rt.stopped.Load()
-	rt.app.mu.Unlock()
-	_ = stopped
+	if rt.app != nil {
+		rt.app.mu.Lock()
+		stopped := rt.stopped.Load()
+		rt.app.mu.Unlock()
+		_ = stopped
+	}
 	if rt.stopped.Load() {
 		return
 	}
-	mygo.RunOnMain(func() {
+	tbRunOnMain(func() {
 		if rt.stopped.Load() {
 			return
 		}
 		rt.applyLayout(m)
 	})
+}
+
+func (rt *taskbarRuntime) sendReassert(m tbLayoutMsg) {
+	if rt.stopped.Load() {
+		return
+	}
+	tbRunOnMain(func() {
+		if rt.stopped.Load() {
+			return
+		}
+		rt.reassertZOrder(m)
+	})
+}
+
+type tbWatchAction int
+
+const (
+	tbWatchActionNone tbWatchAction = iota
+	tbWatchActionLayout
+	tbWatchActionReassert
+)
+
+func tbNextWatchAction(msg, lastMsg tbLayoutMsg, hasLastMsg bool, now, sentAt time.Time) tbWatchAction {
+	if !hasLastMsg || msg != lastMsg {
+		return tbWatchActionLayout
+	}
+	if msg.enabled && now.Sub(sentAt) >= time.Second {
+		return tbWatchActionReassert
+	}
+	return tbWatchActionNone
+}
+
+func (rt *taskbarRuntime) dispatchWatchMsg(msg tbLayoutMsg, lastMsg *tbLayoutMsg, hasLastMsg *bool, sentAt *time.Time, now time.Time) tbWatchAction {
+	action := tbNextWatchAction(msg, *lastMsg, *hasLastMsg, now, *sentAt)
+	switch action {
+	case tbWatchActionLayout:
+		rt.sendLayout(msg)
+		*lastMsg, *hasLastMsg, *sentAt = msg, true, now
+	case tbWatchActionReassert:
+		rt.sendReassert(msg)
+		*sentAt = now
+	}
+	return action
 }
 
 func (rt *taskbarRuntime) watch(ctx context.Context) {
@@ -1942,11 +2074,7 @@ func (rt *taskbarRuntime) watch(ctx context.Context) {
 		}
 		lastReason = reason
 		setStatus(reason)
-		reassert := msg.enabled && now.Sub(sentAt) >= time.Second
-		if !hasLastMsg || msg != lastMsg || reassert {
-			rt.sendLayout(msg)
-			lastMsg, hasLastMsg, sentAt = msg, true, now
-		}
+		rt.dispatchWatchMsg(msg, &lastMsg, &hasLastMsg, &sentAt, now)
 	}
 }
 
