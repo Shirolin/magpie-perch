@@ -241,3 +241,66 @@ func BenchmarkBuildCalendarAndNotch(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkTaskbarReassertVsApplyLayout(b *testing.B) {
+	b.Run("FullApplyLayoutWork", func(b *testing.B) {
+		rt, sw, sh := benchTaskbarStripRuntime()
+		defer rt.text.release()
+		cardRt, cw, ch := benchTaskbarCardRuntime()
+		defer cardRt.text.release()
+
+		stripCanv := newTbCanvas(sw, sh)
+		stripSurf := newTbBitmapSurface()
+		defer stripSurf.release()
+		if !stripSurf.ensure(sw, sh) {
+			b.Fatal("stripSurf.ensure failed")
+		}
+
+		cardCanv := newTbCanvas(cw, ch)
+		cardSurf := newTbBitmapSurface()
+		defer cardSurf.release()
+		if !cardSurf.ensure(cw, ch) {
+			b.Fatal("cardSurf.ensure failed")
+		}
+
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			rt.dark = tbSystemDark()
+			stripCanv.reset(sw, sh)
+			drawTaskbarStrip(rt, sw, sh, stripCanv)
+			stripCanv.writeTo(stripSurf)
+
+			cardRt.dark = rt.dark
+			cardCanv.reset(cw, ch)
+			drawTaskbarCard(cardRt, cw, ch, false, float64(cw)/2, cardCanv)
+			cardCanv.writeTo(cardSurf)
+		}
+	})
+
+	b.Run("LightweightReassertZOrder", func(b *testing.B) {
+		oldIsWindow := tbIsWindowFn
+		defer func() { tbIsWindowFn = oldIsWindow }()
+		tbIsWindowFn = func(uintptr) bool { return true }
+
+		rt := &taskbarRuntime{
+			visible:     true,
+			stripHwnd:   0x101,
+			stripParent: 0x999,
+			cardHwnd:    0x202,
+			cardVisible: true,
+		}
+		msg := tbLayoutMsg{
+			enabled: true,
+			parent:  0x999,
+			width:   480,
+			height:  72,
+			dpi:     1.5,
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			rt.reassertZOrder(msg)
+		}
+	})
+}

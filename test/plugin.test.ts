@@ -106,6 +106,31 @@ describe("Magpie plugin contract", () => {
     expect(js).not.toContain("resetTimer");
     expect(js).not.toMatch(/setTimeout\([^)]*3500/);
   });
+
+  test("segmented controls expose initial aria-pressed and unclipped outer focus ring", () => {
+    const html = readFileSync(join(PLUGIN_ROOT, "page/index.html"), "utf8");
+    const css = readFileSync(join(PLUGIN_ROOT, "page/style.css"), "utf8");
+    const js = readFileSync(join(PLUGIN_ROOT, "page/app.js"), "utf8");
+
+    const segButtons = html.match(/<button\b[^>]*\bclass="seg-btn"[^>]*>/g) ?? [];
+    expect(segButtons.length).toBe(27);
+    for (const btn of segButtons) {
+      expect(btn).toContain('aria-pressed="false"');
+    }
+
+    const segGroupBlock = css.match(/\.seg-group\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(segGroupBlock).not.toContain("overflow: hidden");
+    expect(css).toMatch(/\.seg-btn:first-child\s*\{[^}]*border-top-left-radius:/);
+    expect(css).toMatch(/\.seg-btn:last-child\s*\{[^}]*border-top-right-radius:/);
+    const focusVisibleBlock = css.match(/\.seg-btn:focus-visible\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(focusVisibleBlock).toContain("position: relative");
+    expect(focusVisibleBlock).toContain("z-index: 1");
+    expect(focusVisibleBlock).toContain("outline-offset: 2px");
+    expect(focusVisibleBlock).toContain("box-shadow:");
+
+    expect(js).toContain("function syncSegmentedGroup(");
+    expect(js).toContain('"aria-pressed"');
+  });
 });
 
 describe("config-sync & plugins.json lifecycle", () => {

@@ -601,7 +601,6 @@ h2 {
   display: inline-flex;
   border: 1px solid var(--border-control);
   border-radius: 8px;
-  overflow: hidden;
 }
 
 .seg-btn {
@@ -620,8 +619,15 @@ h2 {
   background: var(--hover);
 }
 
+.seg-btn:first-child {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+}
+
 .seg-btn:last-child {
   border-right: 0;
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
 }
 
 .seg-btn.active {
@@ -631,8 +637,11 @@ h2 {
 }
 
 .seg-btn:focus-visible {
+  position: relative;
+  z-index: 1;
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 .port-wrap input {
