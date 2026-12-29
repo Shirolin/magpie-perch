@@ -25,7 +25,7 @@
           <p class="subtitle" data-i18n="Native floating quota HUD; changes apply live">Native floating quota HUD; changes apply live</p>
         </div>
       </div>
-      <div id="save-status" class="status-pill" aria-live="polite" data-i18n="Reading settings…">Reading settings…</div>
+      <div id="save-status" class="status-pill" role="status" aria-live="polite" data-i18n="Reading settings…">Reading settings…</div>
     </header>
 
     <section id="helper-error-banner" class="helper-error-banner" role="alert" hidden>
@@ -514,5 +514,18 @@
       </div>
     </footer>
   </main>
+
+  <div id="action-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <div class="confirm-dialog-body">
+      <h2 id="confirm-title" class="confirm-dialog-title"></h2>
+      <p id="confirm-message" class="confirm-dialog-message"></p>
+      <div class="confirm-dialog-actions">
+        <button type="button" id="confirm-cancel" class="ghost-btn" data-i18n="Cancel">Cancel</button>
+        <button type="button" id="confirm-ok" class="ghost-btn danger-action confirm-ok-btn"></button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>
