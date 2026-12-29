@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestTaskbarLayoutCentersAndShrinks(t *testing.T) {
@@ -744,5 +745,281 @@ func TestTaskbarRasterMatchesSlowReference(t *testing.T) {
 	tbSlowFillPolygon(slow, poly, col, 1)
 	if d := tbMaxChannelDelta(fast, slow); d > 1 {
 		t.Fatalf("fillPolygon delta %d", d)
+	}
+}
+
+func TestTaskbarWatchReassertSkipsFullLayout(t *testing.T) {
+	oldRunOnMain := tbRunOnMain
+	oldIsWindow := tbIsWindowFn
+	oldSetWindowPos := tbSetWindowPosFn
+	oldSystemDark := tbSystemDarkFn
+	defer func() {
+		tbRunOnMain = oldRunOnMain
+		tbIsWindowFn = oldIsWindow
+		tbSetWindowPosFn = oldSetWindowPos
+		tbSystemDarkFn = oldSystemDark
+	}()
+
+	tbRunOnMain = func(fn func()) { fn() }
+	tbIsWindowFn = func(hwnd uintptr) bool { return hwnd == 0x101 || hwnd == 0x202 }
+
+	var darkCalls int
+	tbSystemDarkFn = func() bool {
+		darkCalls++
+		return true
+	}
+
+	type swpCall struct {
+		hwnd, insertAfter uintptr
+		x, y, cx, cy      int32
+		flags             uintptr
+	}
+	var swpCalls []swpCall
+	tbSetWindowPosFn = func(hwnd, insertAfter uintptr, x, y, cx, cy int32, flags uintptr) {
+		swpCalls = append(swpCalls, swpCall{hwnd, insertAfter, x, y, cx, cy, flags})
+	}
+
+	var applyCalls, renderCalls, cardCalls int
+	rt := &taskbarRuntime{
+		visible:     true,
+		stripHwnd:   0x101,
+		stripParent: 0x999,
+		cardHwnd:    0x202,
+		cardVisible: true,
+		glideEpoch:  7,
+		testApplyLayout: func(tbLayoutMsg) {
+			applyCalls++
+		},
+		testRenderStrip: func() {
+			renderCalls++
+		},
+		testShowCard: func() {
+			cardCalls++
+		},
+	}
+
+	msg := tbLayoutMsg{
+		enabled: true,
+		parent:  0x999,
+		width:   320,
+		height:  48,
+		dpi:     1.5,
+	}
+	var lastMsg tbLayoutMsg
+	var hasLastMsg bool
+	var sentAt time.Time
+	t0 := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+	// Initial message dispatches full layout.
+	if got := rt.dispatchWatchMsg(msg, &lastMsg, &hasLastMsg, &sentAt, t0); got != tbWatchActionLayout {
+		t.Fatalf("initial action = %v, want layout", got)
+	}
+	if applyCalls != 1 || len(swpCalls) != 0 {
+		t.Fatalf("after initial layout: applyCalls=%d swpCalls=%d", applyCalls, len(swpCalls))
+	}
+
+	// Unchanged message before 1.0s dispatches nothing.
+	if got := rt.dispatchWatchMsg(msg, &lastMsg, &hasLastMsg, &sentAt, t0.Add(500*time.Millisecond)); got != tbWatchActionNone {
+		t.Fatalf("sub-second action = %v, want none", got)
+	}
+	if applyCalls != 1 || len(swpCalls) != 0 {
+		t.Fatalf("after sub-second tick: applyCalls=%d swpCalls=%d", applyCalls, len(swpCalls))
+	}
+
+	// Unchanged message at >= 1.0s dispatches lightweight reassertZOrder only.
+	if got := rt.dispatchWatchMsg(msg, &lastMsg, &hasLastMsg, &sentAt, t0.Add(time.Second)); got != tbWatchActionReassert {
+		t.Fatalf("1s action = %v, want reassert", got)
+	}
+	if applyCalls != 1 {
+		t.Fatalf("reassert must not call applyLayout: applyCalls=%d", applyCalls)
+	}
+	if darkCalls != 0 || renderCalls != 0 || cardCalls != 0 {
+		t.Fatalf("reassert must skip dark/render/card: dark=%d render=%d card=%d", darkCalls, renderCalls, cardCalls)
+	}
+	if rt.glideEpoch != 7 {
+		t.Fatalf("reassert must not interrupt glide animation: glideEpoch=%d", rt.glideEpoch)
+	}
+	if len(swpCalls) != 2 {
+		t.Fatalf("swpCalls = %d, want 2 (strip + card)", len(swpCalls))
+	}
+	wantStripFlags := uintptr(tbSWPNoMove | tbSWPNoSize | tbSWPNoActivate | tbSWPShowWindow)
+	if swpCalls[0].hwnd != 0x101 || swpCalls[0].insertAfter != tbHWNDTop || swpCalls[0].flags != wantStripFlags {
+		t.Fatalf("strip SetWindowPos = %+v, want hwnd=0x101 top flags=0x%x", swpCalls[0], wantStripFlags)
+	}
+	wantCardFlags := uintptr(tbSWPNoMove | tbSWPNoSize | tbSWPNoActivate)
+	if swpCalls[1].hwnd != 0x202 || swpCalls[1].insertAfter != tbHWNDTopmost || swpCalls[1].flags != wantCardFlags {
+		t.Fatalf("card SetWindowPos = %+v, want hwnd=0x202 topmost flags=0x%x", swpCalls[1], wantCardFlags)
+	}
+
+	// Disabled unchanged message never re-asserts.
+	disabled := tbLayoutMsg{enabled: false}
+	if got := rt.dispatchWatchMsg(disabled, &lastMsg, &hasLastMsg, &sentAt, t0.Add(2*time.Second)); got != tbWatchActionLayout {
+		t.Fatalf("disabled transition action = %v, want layout", got)
+	}
+	if got := rt.dispatchWatchMsg(disabled, &lastMsg, &hasLastMsg, &sentAt, t0.Add(5*time.Second)); got != tbWatchActionNone {
+		t.Fatalf("disabled idle action = %v, want none", got)
+	}
+}
+
+func TestTaskbarReassertFallsBackToApplyLayout(t *testing.T) {
+	oldIsWindow := tbIsWindowFn
+	oldSetWindowPos := tbSetWindowPosFn
+	defer func() {
+		tbIsWindowFn = oldIsWindow
+		tbSetWindowPosFn = oldSetWindowPos
+	}()
+
+	var swpCalls int
+	tbSetWindowPosFn = func(hwnd, insertAfter uintptr, x, y, cx, cy int32, flags uintptr) {
+		swpCalls++
+	}
+
+	msg := tbLayoutMsg{enabled: true, parent: 0x999, width: 320, height: 48, dpi: 1.5}
+
+	cases := []struct {
+		name     string
+		setup    func(rt *taskbarRuntime)
+		isWin    bool
+		wantFall bool
+	}{
+		{
+			name: "stopped returns immediately",
+			setup: func(rt *taskbarRuntime) {
+				rt.stopped.Store(true)
+			},
+			isWin:    false,
+			wantFall: false,
+		},
+		{
+			name: "not visible delegates to applyLayout",
+			setup: func(rt *taskbarRuntime) {
+				rt.visible = false
+			},
+			isWin:    true,
+			wantFall: true,
+		},
+		{
+			name: "zero stripHwnd delegates to applyLayout",
+			setup: func(rt *taskbarRuntime) {
+				rt.stripHwnd = 0
+			},
+			isWin:    true,
+			wantFall: true,
+		},
+		{
+			name: "changed parent delegates to applyLayout",
+			setup: func(rt *taskbarRuntime) {
+				rt.stripParent = 0x888
+			},
+			isWin:    true,
+			wantFall: true,
+		},
+		{
+			name:     "invalid stripHwnd delegates to applyLayout",
+			setup:    func(rt *taskbarRuntime) {},
+			isWin:    false,
+			wantFall: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			swpCalls = 0
+			applyCalls := 0
+			tbIsWindowFn = func(uintptr) bool { return tc.isWin }
+			rt := &taskbarRuntime{
+				visible:     true,
+				stripHwnd:   0x101,
+				stripParent: 0x999,
+				testApplyLayout: func(m tbLayoutMsg) {
+					applyCalls++
+					if m != msg {
+						t.Fatalf("fallback msg = %+v, want %+v", m, msg)
+					}
+				},
+			}
+			tc.setup(rt)
+			rt.reassertZOrder(msg)
+			wantApply := 0
+			if tc.wantFall {
+				wantApply = 1
+			}
+			if applyCalls != wantApply {
+				t.Fatalf("applyCalls = %d, want %d", applyCalls, wantApply)
+			}
+			if swpCalls != 0 {
+				t.Fatalf("swpCalls = %d, want 0", swpCalls)
+			}
+		})
+	}
+}
+
+func TestTaskbarSettingChangeRefreshesTheme(t *testing.T) {
+	oldSystemDark := tbSystemDarkFn
+	defer func() { tbSystemDarkFn = oldSystemDark }()
+
+	darkValue := false
+	darkCalls := 0
+	tbSystemDarkFn = func() bool {
+		darkCalls++
+		return darkValue
+	}
+
+	var renderCalls, cardCalls int
+	const stripHwnd = uintptr(0x501)
+	const cardHwnd = uintptr(0x502)
+	rt := &taskbarRuntime{
+		visible:     true,
+		stripHwnd:   stripHwnd,
+		cardHwnd:    cardHwnd,
+		dark:        false,
+		cardVisible: false,
+		testRenderStrip: func() {
+			renderCalls++
+		},
+		testShowCard: func() {
+			cardCalls++
+		},
+	}
+	tbWindows.Store(stripHwnd, rt)
+	tbWindows.Store(cardHwnd, rt)
+	defer tbWindows.Delete(stripHwnd)
+	defer tbWindows.Delete(cardHwnd)
+
+	// Non-theme setting change is ignored without querying the registry.
+	envPtr := tbUTF16("Environment")
+	tbWindowProc(cardHwnd, tbWMSettingChange, 0, uintptr(unsafe.Pointer(envPtr)))
+	runtime.KeepAlive(envPtr)
+	if darkCalls != 0 || renderCalls != 0 || cardCalls != 0 {
+		t.Fatalf("Environment change should be ignored: dark=%d render=%d card=%d", darkCalls, renderCalls, cardCalls)
+	}
+
+	// Message to stripHwnd is ignored; only top-level cardHwnd handles WM_SETTINGCHANGE.
+	colorPtr := tbUTF16("ImmersiveColorSet")
+	tbWindowProc(stripHwnd, tbWMSettingChange, 0, uintptr(unsafe.Pointer(colorPtr)))
+	if darkCalls != 0 || renderCalls != 0 || cardCalls != 0 {
+		t.Fatalf("stripHwnd WM_SETTINGCHANGE should be ignored: dark=%d render=%d card=%d", darkCalls, renderCalls, cardCalls)
+	}
+
+	// Same theme does not trigger redraw.
+	tbWindowProc(cardHwnd, tbWMSettingChange, 0, uintptr(unsafe.Pointer(colorPtr)))
+	if darkCalls != 1 || renderCalls != 0 || cardCalls != 0 {
+		t.Fatalf("unchanged theme should not redraw: dark=%d render=%d card=%d", darkCalls, renderCalls, cardCalls)
+	}
+
+	// Switching to dark updates rt.dark and redraws strip (card is hidden).
+	darkValue = true
+	tbWindowProc(cardHwnd, tbWMSettingChange, 0, uintptr(unsafe.Pointer(colorPtr)))
+	runtime.KeepAlive(colorPtr)
+	if !rt.dark || darkCalls != 2 || renderCalls != 1 || cardCalls != 0 {
+		t.Fatalf("dark switch with hidden card: dark=%v calls=%d render=%d card=%d", rt.dark, darkCalls, renderCalls, cardCalls)
+	}
+
+	// Switching back to light with lParam == 0 and visible card redraws both strip and card.
+	rt.cardVisible = true
+	darkValue = false
+	tbWindowProc(cardHwnd, tbWMSettingChange, 0, 0)
+	if rt.dark || darkCalls != 3 || renderCalls != 2 || cardCalls != 1 {
+		t.Fatalf("light switch with visible card: dark=%v calls=%d render=%d card=%d", rt.dark, darkCalls, renderCalls, cardCalls)
 	}
 }

@@ -179,10 +179,31 @@
   let accountsSig = null;
   let notchSlotsSig = null;
 
+  function sameValue(a, b) {
+    if (Object.is(a, b)) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (!sameValue(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    for (const key of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+      if (!sameValue(a[key], b[key])) return false;
+    }
+    return true;
+  }
+
   function sameSig(prev, next) {
     if (!prev || prev.length !== next.length) return false;
     for (let i = 0; i < next.length; i++) {
-      if (prev[i] !== next[i]) return false;
+      if (!sameValue(prev[i], next[i])) return false;
     }
     return true;
   }
@@ -415,6 +436,17 @@
     if (el && el.hidden !== value) el.hidden = value;
   }
 
+  function syncSegmentedGroup(buttons, isActive) {
+    for (const btn of buttons) {
+      const active = Boolean(isActive(btn));
+      btn.classList.toggle("active", active);
+      const pressed = active ? "true" : "false";
+      if (btn.getAttribute("aria-pressed") !== pressed) {
+        btn.setAttribute("aria-pressed", pressed);
+      }
+    }
+  }
+
   function render() {
     for (let i = 0; i < styleOptions.length; i++) {
       const label = styleOptions[i];
@@ -433,29 +465,12 @@
     setText(warnVal, state.warnThresholdPct + "%");
     syncSliderFill(warnInput);
 
-    for (const btn of intervalBtns) {
-      btn.classList.toggle("active", Number(btn.dataset.sec) === state.refreshIntervalSec);
-    }
-
-    for (const btn of themeBtns) {
-      btn.classList.toggle("active", btn.dataset.theme === state.theme);
-    }
-
-    for (const btn of percentBtns) {
-      btn.classList.toggle("active", btn.dataset.percent === state.percentMode);
-    }
-
-    for (const btn of alertBtns) {
-      btn.classList.toggle("active", btn.dataset.alert === state.alertMode);
-    }
-
-    for (const btn of iconBtns) {
-      btn.classList.toggle("active", btn.dataset.icon === state.providerIconMode);
-    }
-
-    for (const btn of barColorBtns) {
-      btn.classList.toggle("active", btn.dataset.barColor === state.barColorMode);
-    }
+    syncSegmentedGroup(intervalBtns, (btn) => Number(btn.dataset.sec) === state.refreshIntervalSec);
+    syncSegmentedGroup(themeBtns, (btn) => btn.dataset.theme === state.theme);
+    syncSegmentedGroup(percentBtns, (btn) => btn.dataset.percent === state.percentMode);
+    syncSegmentedGroup(alertBtns, (btn) => btn.dataset.alert === state.alertMode);
+    syncSegmentedGroup(iconBtns, (btn) => btn.dataset.icon === state.providerIconMode);
+    syncSegmentedGroup(barColorBtns, (btn) => btn.dataset.barColor === state.barColorMode);
 
     for (const btn of surfaceBtns) {
       const active = btn.dataset.surface === state.surface;
@@ -473,9 +488,7 @@
       if (btn.dataset.windowsOnly === "true") setHidden(btn, !IS_WINDOWS);
     }
 
-    for (const btn of taskbarModeBtns) {
-      btn.classList.toggle("active", btn.dataset.taskbarMode === state.taskbarMode);
-    }
+    syncSegmentedGroup(taskbarModeBtns, (btn) => btn.dataset.taskbarMode === state.taskbarMode);
 
     if (notchScaleInput) {
       const scalePct = Math.round(state.notchScale * 100);
@@ -484,9 +497,7 @@
       syncSliderFill(notchScaleInput);
     }
 
-    for (const btn of notchWeeklyBtns) {
-      btn.classList.toggle("active", btn.dataset.notchWeekly === state.notchWeeklyRing);
-    }
+    syncSegmentedGroup(notchWeeklyBtns, (btn) => btn.dataset.notchWeekly === state.notchWeeklyRing);
 
     setValue(notchBorderWidthInput, String(state.notchBorderWidth));
     setText(notchBorderWidthVal, state.notchBorderWidth + "px");
@@ -693,6 +704,23 @@
     if (searchEmpty) setHidden(searchEmpty, visibleCount !== 0);
   }
 
+  function createNotchSlotRow(pin) {
+    const row = document.createElement("div");
+    row.className = "account-item";
+    row.dataset.pin = pin;
+    const check = document.createElement("label");
+    check.className = "account-check";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.dataset.slotPin = pin;
+    check.appendChild(cb);
+    const name = document.createElement("span");
+    name.className = "account-name";
+    check.appendChild(name);
+    row.appendChild(check);
+    return row;
+  }
+
   function renderNotchSlots() {
     if (!notchSlotsEl) return;
     const sig = [
@@ -702,39 +730,85 @@
       i18n ? i18n.lang : "",
     ];
     if (sameSig(notchSlotsSig, sig)) return;
-    notchSlotsSig = sig;
-    notchSlotsEl.textContent = "";
+    notchSlotsSig = clone(sig);
+
+    const activeEl = document.activeElement;
+    const focusedPin =
+      activeEl && notchSlotsEl.contains(activeEl) && activeEl.matches("input[data-slot-pin]")
+        ? activeEl.dataset.slotPin
+        : null;
+
     const list = orderedAccounts();
     if (!list.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty-accounts";
-      empty.textContent = t("No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle.");
-      notchSlotsEl.appendChild(empty);
+      let empty = notchSlotsEl.querySelector(":scope > .empty-accounts");
+      if (!empty) {
+        notchSlotsEl.textContent = "";
+        empty = document.createElement("div");
+        empty.className = "empty-accounts";
+        notchSlotsEl.appendChild(empty);
+      } else {
+        for (const child of Array.from(notchSlotsEl.children)) {
+          if (child !== empty) child.remove();
+        }
+      }
+      setText(
+        empty,
+        t("No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle."),
+      );
       return;
     }
+
+    const existingRows = new Map();
+    for (const child of Array.from(notchSlotsEl.children)) {
+      if (child.classList.contains("account-item") && child.dataset.pin) {
+        existingRows.set(child.dataset.pin, child);
+      } else {
+        child.remove();
+      }
+    }
+
     const restricted = state.notchSlots.length > 0;
     const slotSet = new Set(state.notchSlots.map((v) => v.trim().toLowerCase()));
+    const nextRows = new Map();
+    let rowIndex = 0;
+
     list.forEach((acct) => {
       const pin = String(acct.pin || "").trim();
       const provider = String(acct.provider || "").trim().toLowerCase();
-      if (!pin) return;
-      const row = document.createElement("div");
-      row.className = "account-item";
-      const check = document.createElement("label");
-      check.className = "account-check";
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.dataset.slotPin = pin;
-      cb.checked = !restricted || slotSet.has(pin.toLowerCase()) || (provider !== "" && slotSet.has(provider));
-      check.appendChild(cb);
-      const name = document.createElement("span");
-      name.className = "account-name";
+      if (!pin || nextRows.has(pin)) return;
+
+      const row = existingRows.get(pin) || createNotchSlotRow(pin);
+      existingRows.delete(pin);
+      nextRows.set(pin, row);
+
+      const cb = row.querySelector("input[data-slot-pin]");
+      const name = row.querySelector(".account-name");
+      const checked = !restricted || slotSet.has(pin.toLowerCase()) || (provider !== "" && slotSet.has(provider));
+      setChecked(cb, checked);
       const title = acct.name || acct.provider || pin;
-      name.textContent = acct.provider && acct.name && acct.name.toLowerCase() !== String(acct.provider).toLowerCase() ? `${acct.name} · ${acct.provider}` : title;
-      check.appendChild(name);
-      row.appendChild(check);
-      notchSlotsEl.appendChild(row);
+      const labelText =
+        acct.provider && acct.name && acct.name.toLowerCase() !== String(acct.provider).toLowerCase()
+          ? `${acct.name} · ${acct.provider}`
+          : title;
+      setText(name, labelText);
+
+      if (notchSlotsEl.children[rowIndex] !== row) {
+        notchSlotsEl.insertBefore(row, notchSlotsEl.children[rowIndex] || null);
+      }
+      rowIndex++;
     });
+
+    for (const stale of existingRows.values()) {
+      stale.remove();
+    }
+
+    if (focusedPin) {
+      const targetRow = nextRows.get(focusedPin);
+      const targetCb = targetRow ? targetRow.querySelector("input[data-slot-pin]") : null;
+      if (targetCb && !targetCb.disabled && document.activeElement !== targetCb) {
+        targetCb.focus({ preventScroll: true });
+      }
+    }
   }
 
   function orderedAccounts() {
@@ -748,6 +822,77 @@
     });
   }
 
+  function createAccountRow(pin) {
+    const row = document.createElement("div");
+    row.className = "account-item";
+    row.dataset.pin = pin;
+
+    const check = document.createElement("label");
+    check.className = "account-check";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.addEventListener("change", () => {
+      const nextHidden = new Set(state.hiddenAccounts);
+      if (cb.checked) {
+        nextHidden.delete(pin);
+      } else {
+        nextHidden.add(pin);
+      }
+      state.hiddenAccounts = Array.from(nextHidden);
+      scheduleSave();
+    });
+
+    const name = document.createElement("span");
+    name.className = "account-name";
+
+    const kind = document.createElement("span");
+    kind.className = "badge";
+    kind.dataset.badge = "kind";
+
+    check.appendChild(cb);
+    check.appendChild(name);
+    check.appendChild(kind);
+
+    const pinEl = document.createElement("span");
+    pinEl.className = "account-pin";
+    pinEl.textContent = pin;
+
+    const actions = document.createElement("div");
+    actions.className = "order-actions";
+
+    const makeOrderBtn = (label, delta, dir) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "order-btn";
+      b.dataset.orderDir = dir;
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        const current = orderedAccounts();
+        const idx = current.findIndex((a) => a.pin === pin);
+        if (idx < 0) return;
+        const target = idx + delta;
+        if (target < 0 || target >= current.length) return;
+        const next = current.slice();
+        const tmp = next[idx];
+        next[idx] = next[target];
+        next[target] = tmp;
+        state.accountOrder = next.map((a) => a.pin);
+        renderAccounts();
+        scheduleSave();
+      });
+      return b;
+    };
+
+    actions.appendChild(makeOrderBtn("↑", -1, "up"));
+    actions.appendChild(makeOrderBtn("↓", 1, "down"));
+
+    row.appendChild(check);
+    row.appendChild(pinEl);
+    row.appendChild(actions);
+    return row;
+  }
+
   function renderAccounts() {
     const sig = [
       state.accountsFollow,
@@ -757,8 +902,21 @@
       i18n ? i18n.lang : "",
     ];
     if (sameSig(accountsSig, sig)) return;
-    accountsSig = sig;
-    accountsList.textContent = "";
+    accountsSig = clone(sig);
+
+    let focusContext = null;
+    const activeEl = document.activeElement;
+    if (activeEl && accountsList.contains(activeEl)) {
+      const activeRow = activeEl.closest(".account-item");
+      if (activeRow && activeRow.dataset.pin) {
+        if (activeEl.matches('input[type="checkbox"]')) {
+          focusContext = { pin: activeRow.dataset.pin, control: "checkbox" };
+        } else if (activeEl.dataset.orderDir === "up" || activeEl.dataset.orderDir === "down") {
+          focusContext = { pin: activeRow.dataset.pin, control: activeEl.dataset.orderDir };
+        }
+      }
+    }
+
     const hiddenSet = new Set(state.hiddenAccounts);
     const list = orderedAccounts();
     const following = state.accountsFollow;
@@ -768,92 +926,112 @@
     btnHideAll.disabled = following || !list.length || list.every((a) => hiddenSet.has(a.pin));
 
     if (!list.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty-accounts";
-      empty.textContent = t(
-        "No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle.",
+      let empty = accountsList.querySelector(":scope > .empty-accounts");
+      if (!empty) {
+        accountsList.textContent = "";
+        empty = document.createElement("div");
+        empty.className = "empty-accounts";
+        accountsList.appendChild(empty);
+      } else {
+        for (const child of Array.from(accountsList.children)) {
+          if (child !== empty) child.remove();
+        }
+      }
+      setText(
+        empty,
+        t("No accounts synced yet. Make sure Magpie and the HUD are running, then reopen this page to see every account toggle."),
       );
-      accountsList.appendChild(empty);
       return;
     }
 
+    const existingRows = new Map();
+    for (const child of Array.from(accountsList.children)) {
+      if (child.classList.contains("account-item") && child.dataset.pin) {
+        existingRows.set(child.dataset.pin, child);
+      } else {
+        child.remove();
+      }
+    }
+
+    const nextRows = new Map();
+    let rowIndex = 0;
+
     list.forEach((acct, idx) => {
-      const row = document.createElement("div");
-      row.className = "account-item";
+      if (nextRows.has(acct.pin)) return;
+      const row = existingRows.get(acct.pin) || createAccountRow(acct.pin);
+      existingRows.delete(acct.pin);
+      nextRows.set(acct.pin, row);
 
-      const check = document.createElement("label");
-      check.className = "account-check";
+      const check = row.querySelector(".account-check");
+      const cb = check.querySelector('input[type="checkbox"]');
+      const name = check.querySelector(".account-name");
+      const kind = check.querySelector('[data-badge="kind"]');
+      let planBadge = check.querySelector('[data-badge="plan"]');
+      const pinEl = row.querySelector(".account-pin");
+      const upBtn = row.querySelector('.order-btn[data-order-dir="up"]');
+      const downBtn = row.querySelector('.order-btn[data-order-dir="down"]');
 
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = !hiddenSet.has(acct.pin);
+      setChecked(cb, !hiddenSet.has(acct.pin));
       cb.disabled = following;
-      cb.addEventListener("change", () => {
-        const nextHidden = new Set(state.hiddenAccounts);
-        if (cb.checked) {
-          nextHidden.delete(acct.pin);
-        } else {
-          nextHidden.add(acct.pin);
-        }
-        state.hiddenAccounts = Array.from(nextHidden);
-        scheduleSave();
-      });
-
-      const name = document.createElement("span");
-      name.className = "account-name";
-      name.textContent = acct.name || acct.provider;
-
-      check.appendChild(cb);
-      check.appendChild(name);
+      const displayName = acct.name || acct.provider;
+      setText(name, displayName);
 
       if (acct.plan) {
-        const badge = document.createElement("span");
-        badge.className = "badge";
-        badge.textContent = acct.plan;
-        check.appendChild(badge);
+        if (!planBadge) {
+          planBadge = document.createElement("span");
+          planBadge.className = "badge";
+          planBadge.dataset.badge = "plan";
+          check.insertBefore(planBadge, kind);
+        }
+        setText(planBadge, acct.plan);
+      } else if (planBadge) {
+        planBadge.remove();
       }
 
-      const kind = document.createElement("span");
-      kind.className = "badge";
-      kind.textContent = acct.kind === "balance" ? t("Balance") : acct.kind === "plan" ? t("Plan") : t("Subscription");
-      check.appendChild(kind);
+      setText(kind, acct.kind === "balance" ? t("Balance") : acct.kind === "plan" ? t("Plan") : t("Subscription"));
+      setText(pinEl, acct.pin);
 
-      const pin = document.createElement("span");
-      pin.className = "account-pin";
-      pin.textContent = acct.pin;
+      upBtn.disabled = following || idx === 0;
+      const upLabel = t("Move up ") + displayName;
+      if (upBtn.getAttribute("aria-label") !== upLabel) upBtn.setAttribute("aria-label", upLabel);
 
-      const actions = document.createElement("div");
-      actions.className = "order-actions";
+      downBtn.disabled = following || idx === list.length - 1;
+      const downLabel = t("Move down ") + displayName;
+      if (downBtn.getAttribute("aria-label") !== downLabel) downBtn.setAttribute("aria-label", downLabel);
 
-      const makeOrderBtn = (label, delta, disabled) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "order-btn";
-        b.textContent = label;
-        b.disabled = following || disabled;
-        b.setAttribute("aria-label", (delta < 0 ? t("Move up ") : t("Move down ")) + (acct.name || acct.provider));
-        b.addEventListener("click", () => {
-          const next = list.slice();
-          const target = idx + delta;
-          if (target < 0 || target >= next.length) return;
-          const tmp = next[idx];
-          next[idx] = next[target];
-          next[target] = tmp;
-          state.accountOrder = next.map((a) => a.pin);
-          renderAccounts();
-          scheduleSave();
-        });
-        return b;
-      };
-
-      actions.appendChild(makeOrderBtn("↑", -1, idx === 0));
-      actions.appendChild(makeOrderBtn("↓", 1, idx === list.length - 1));
-
-      row.appendChild(check);
-      row.appendChild(pin);
-      row.appendChild(actions);
-      accountsList.appendChild(row);
+      if (accountsList.children[rowIndex] !== row) {
+        accountsList.insertBefore(row, accountsList.children[rowIndex] || null);
+      }
+      rowIndex++;
     });
+
+    for (const stale of existingRows.values()) {
+      stale.remove();
+    }
+
+    if (focusContext) {
+      const targetRow = nextRows.get(focusContext.pin);
+      if (targetRow) {
+        const cb = targetRow.querySelector('input[type="checkbox"]');
+        const upBtn = targetRow.querySelector('.order-btn[data-order-dir="up"]');
+        const downBtn = targetRow.querySelector('.order-btn[data-order-dir="down"]');
+        let targetEl = null;
+        if (focusContext.control === "checkbox") {
+          if (cb && !cb.disabled) targetEl = cb;
+        } else if (focusContext.control === "up") {
+          if (upBtn && !upBtn.disabled) targetEl = upBtn;
+          else if (downBtn && !downBtn.disabled) targetEl = downBtn;
+          else if (cb && !cb.disabled) targetEl = cb;
+        } else if (focusContext.control === "down") {
+          if (downBtn && !downBtn.disabled) targetEl = downBtn;
+          else if (upBtn && !upBtn.disabled) targetEl = upBtn;
+          else if (cb && !cb.disabled) targetEl = cb;
+        }
+        if (targetEl && document.activeElement !== targetEl) {
+          targetEl.focus({ preventScroll: true });
+        }
+      }
+    }
   }
 
   function scheduleSave() {
