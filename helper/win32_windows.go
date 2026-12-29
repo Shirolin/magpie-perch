@@ -27,6 +27,12 @@ var (
 	procGetDC               = user32DLL.NewProc("GetDC")
 	procReleaseDC           = user32DLL.NewProc("ReleaseDC")
 	procGetPixel            = gdi32DLL.NewProc("GetPixel")
+	procCreateCompatibleDC  = gdi32DLL.NewProc("CreateCompatibleDC")
+	procCreateDIBSection    = gdi32DLL.NewProc("CreateDIBSection")
+	procSelectObject        = gdi32DLL.NewProc("SelectObject")
+	procDeleteObject        = gdi32DLL.NewProc("DeleteObject")
+	procDeleteDC            = gdi32DLL.NewProc("DeleteDC")
+	procBitBlt              = gdi32DLL.NewProc("BitBlt")
 	procSystemParamInfoW    = user32DLL.NewProc("SystemParametersInfoW")
 	procMessageBeep         = user32DLL.NewProc("MessageBeep")
 	procCloseHandle         = kernel32DLL.NewProc("CloseHandle")
@@ -73,6 +79,8 @@ const (
 	monitorDefaultToNearest     = 2
 
 	activeBackdropSubclassID = 0x50455243 // 'PERC'
+
+	srccopy = 0x00CC0020
 )
 
 var (
@@ -367,6 +375,7 @@ func foregroundFullScreenProbe(fg, own uintptr) bool {
 
 // screenLuminanceAt samples one physical screen pixel and returns its perceived
 // luminance (0..255). It fails if the pixel cannot be read.
+// Retained for Windows benchmark comparison against the batched BitBlt sampler.
 func screenLuminanceAt(x, y int) (float64, bool) {
 	hdc, _, _ := procGetDC.Call(0)
 	if hdc == 0 {
@@ -381,6 +390,131 @@ func screenLuminanceAt(x, y int) (float64, bool) {
 	g := float64((v >> 8) & 0xFF)
 	b := float64((v >> 16) & 0xFF)
 	return 0.2126*r + 0.7152*g + 0.0722*b, true
+}
+
+type winBitmapInfoHeader struct {
+	Size          uint32
+	Width         int32
+	Height        int32
+	Planes        uint16
+	BitCount      uint16
+	Compression   uint32
+	SizeImage     uint32
+	XPelsPerMeter int32
+	YPelsPerMeter int32
+	ClrUsed       uint32
+	ClrImportant  uint32
+}
+
+type winBitmapInfo struct {
+	Header winBitmapInfoHeader
+	Colors [1]uint32
+}
+
+// winBackdropSampler reuses a small 32-bit top-down DIBSection sized to the
+// backdrop probe bounding box so all 8 sample points are captured in a single
+// desktop BitBlt off the UI main thread.
+type winBackdropSampler struct {
+	mu     sync.Mutex
+	dc     uintptr
+	hbmp   uintptr
+	oldBmp uintptr
+	bits   unsafe.Pointer
+	w, h   int
+}
+
+var sharedBackdropSampler winBackdropSampler
+
+func (s *winBackdropSampler) ensureLocked(w, h int) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	if s.dc != 0 && s.hbmp != 0 && s.bits != nil && s.w == w && s.h == h {
+		return true
+	}
+	s.releaseLocked()
+	dc, _, _ := procCreateCompatibleDC.Call(0)
+	if dc == 0 {
+		return false
+	}
+	bi := winBitmapInfo{
+		Header: winBitmapInfoHeader{
+			Size:        uint32(unsafe.Sizeof(winBitmapInfoHeader{})),
+			Width:       int32(w),
+			Height:      -int32(h), // top-down DIB
+			Planes:      1,
+			BitCount:    32,
+			Compression: 0, // BI_RGB
+		},
+	}
+	var bits unsafe.Pointer
+	hbmp, _, _ := procCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if hbmp == 0 || bits == nil {
+		procDeleteDC.Call(dc)
+		return false
+	}
+	old, _, _ := procSelectObject.Call(dc, hbmp)
+	s.dc, s.hbmp, s.bits, s.oldBmp = dc, hbmp, bits, old
+	s.w, s.h = w, h
+	return true
+}
+
+func (s *winBackdropSampler) releaseLocked() {
+	if s.dc != 0 {
+		if s.oldBmp != 0 {
+			procSelectObject.Call(s.dc, s.oldBmp)
+		}
+		procDeleteDC.Call(s.dc)
+	}
+	if s.hbmp != 0 {
+		procDeleteObject.Call(s.hbmp)
+	}
+	s.dc, s.hbmp, s.bits, s.oldBmp = 0, 0, nil, 0
+	s.w, s.h = 0, 0
+}
+
+func (s *winBackdropSampler) release() {
+	s.mu.Lock()
+	s.releaseLocked()
+	s.mu.Unlock()
+}
+
+func (s *winBackdropSampler) sample(pts [8]backdropPoint) (float64, bool) {
+	minX, minY, w, h, ok := backdropBoundingBox(pts[:])
+	if !ok {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ensureLocked(w, h) {
+		return 0, false
+	}
+	screenDC, _, _ := procGetDC.Call(0)
+	if screenDC == 0 {
+		return 0, false
+	}
+	defer procReleaseDC.Call(0, screenDC)
+	ret, _, _ := procBitBlt.Call(
+		s.dc, 0, 0, uintptr(w), uintptr(h),
+		screenDC, uintptr(minX), uintptr(minY),
+		srccopy,
+	)
+	if ret == 0 {
+		return 0, false
+	}
+	buf := unsafe.Slice((*byte)(s.bits), w*h*4)
+	return backdropLuminanceFromBGRA(buf, w, h, minX, minY, pts[:])
+}
+
+// sampleScreenBackdrop captures the bounding box of the 8 probe coordinates in
+// one desktop BitBlt and returns their average perceived luminance (0..255).
+func sampleScreenBackdrop(pts [8]backdropPoint) (float64, bool) {
+	return sharedBackdropSampler.sample(pts)
+}
+
+// resetBackdropSampler releases cached GDI handles for the backdrop sampler.
+func resetBackdropSampler() {
+	sharedBackdropSampler.release()
 }
 
 var (
