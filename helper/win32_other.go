@@ -128,6 +128,12 @@ func foregroundFullScreen(_ uintptr) bool { return false }
 // screenLuminanceAt is Windows-only; other platforms have no backdrop probe.
 func screenLuminanceAt(_, _ int) (float64, bool) { return 0, false }
 
+// sampleScreenBackdrop is Windows-only; other platforms have no backdrop probe.
+func sampleScreenBackdrop(_ [8]backdropPoint) (float64, bool) { return 0, false }
+
+// resetBackdropSampler is a no-op off Windows.
+func resetBackdropSampler() {}
+
 // systemAnimationsEnabled follows the desktop Reduce Motion preference.
 func systemAnimationsEnabled() bool {
 	return !mygo.Theme.Preferences().ReduceMotion

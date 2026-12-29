@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"math"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -14,65 +16,66 @@ import (
 
 // Notch mode geometry constants, matching the codenotch reference (DIPs).
 const (
-	notchVertW          = 360
-	notchLong           = 650
-	notchPillDepth      = 70.0
-	notchPillPad        = 18.0
-	notchPillGap        = 14.0
-	notchRing           = 44.0
-	notchCellH          = 68.0  // ring 44 + gap 6 + percentage line 18
-	notchPillMaxLen     = 510.0 // leaves room past the pill for the six-dot grip
-	notchFilletR        = 38.7
-	notchPillRadius     = 20.0
-	notchEdgeW          = 2.5
-	notchRestDepth      = 10.0
-	notchRestLen        = 79.0
-	notchRestRadius     = 6.0
-	notchWakeBand       = 34.0
-	notchTailGap        = 10.5
-	notchTailLen        = 28.2
-	notchFlatPad        = 18.0 // flat edges: pill end padding along the edge
-	notchFlatGap        = 14.0 // flat edges: gap between ring cells along the edge
-	notchFlatCellW      = 44.0 // flat edges: a cell claims the ring's width along the edge
-	notchFlatTop        = 12.0 // flat edges: pill padding above the cell stack (in depth)
-	notchFlatDepth      = 92.0 // flat edges: 12 padding each side + the 68-tall cell
-	notchCardW          = 246.0
-	notchCardPad        = 16.0
-	notchCardRadius     = 16.0
-	notchCardMargin     = 8.0
-	notchGripOffset     = 30.0  // rest grip centre beyond the pill body, along the edge
-	notchGripOutline    = 0.9   // contrasting halo around each dot, so the grip reads on any backdrop
-	notchGripHot        = 26.3  // codenotch gripHotZone 140px at its 0.376 scale
-	notchGripPitch      = 11.66 // dot centre to dot centre (31px at codenotch's 0.376 scale)
-	notchGripDotR       = 3.57  // gripDot 19px diameter at the same scale
-	notchGripGrow       = 0.3   // dots swell 30% under the pointer (hoverGrowth)
-	notchGripSqDot      = 0.7   // held dots squeeze to 0.7 size
-	notchGripSqPitch    = 0.82  // and 0.82 spacing
-	notchGripAnimDur    = 140 * time.Millisecond
-	notchGripPressDur   = 260 * time.Millisecond
-	notchGripReleaseDur = 340 * time.Millisecond
-	notchRingDepth      = 22.0 // ring centre offset from the cell top
-	notchPctShift       = 37.0 // percentage line centre below the ring centre
-	notchRingGlyph      = 20.0 // provider mark size inside the ring
-	notchTailHalf       = 16.36
-	notchDockMargin     = 24
-	notchDockApproach   = 4 // px closer to the edge needed when a drag starts inside the snap margin
-	notchEdgeSticky     = 40.0
-	notchFoldGrace      = 450 * time.Millisecond
-	notchHideDelay      = 250 * time.Millisecond
-	notchDragSlop       = 4.0
-	notchFoldDur        = 360 * time.Millisecond
-	notchCardGlideDur   = 300 * time.Millisecond
-	notchCellStagger    = 0.078 // 28ms of the 360ms fold per ring
-	notchCellFade       = 0.5   // 180ms of the 360ms fold
-	notchPressMin       = 380 * time.Millisecond
-	notchPressMax       = 6000 * time.Millisecond
-	notchTurnDur        = 950 * time.Millisecond
-	notchDragMaxStretch = 0.14
-	notchDragStretchSpd = 2600.0
-	notchPollInterval   = 12 * time.Millisecond
-	notchPressPulseDur  = 430 * time.Millisecond
-	notchResetAlertDur  = 8 * time.Second
+	notchVertW            = 360
+	notchLong             = 650
+	notchPillDepth        = 70.0
+	notchPillPad          = 18.0
+	notchPillGap          = 14.0
+	notchRing             = 44.0
+	notchCellH            = 68.0  // ring 44 + gap 6 + percentage line 18
+	notchPillMaxLen       = 510.0 // leaves room past the pill for the six-dot grip
+	notchFilletR          = 38.7
+	notchPillRadius       = 20.0
+	notchEdgeW            = 2.5
+	notchRestDepth        = 10.0
+	notchRestLen          = 79.0
+	notchRestRadius       = 6.0
+	notchWakeBand         = 34.0
+	notchTailGap          = 10.5
+	notchTailLen          = 28.2
+	notchFlatPad          = 18.0 // flat edges: pill end padding along the edge
+	notchFlatGap          = 14.0 // flat edges: gap between ring cells along the edge
+	notchFlatCellW        = 44.0 // flat edges: a cell claims the ring's width along the edge
+	notchFlatTop          = 12.0 // flat edges: pill padding above the cell stack (in depth)
+	notchFlatDepth        = 92.0 // flat edges: 12 padding each side + the 68-tall cell
+	notchCardW            = 246.0
+	notchCardPad          = 16.0
+	notchCardRadius       = 16.0
+	notchCardMargin       = 8.0
+	notchGripOffset       = 30.0  // rest grip centre beyond the pill body, along the edge
+	notchGripOutline      = 0.9   // contrasting halo around each dot, so the grip reads on any backdrop
+	notchGripHot          = 26.3  // codenotch gripHotZone 140px at its 0.376 scale
+	notchGripPitch        = 11.66 // dot centre to dot centre (31px at codenotch's 0.376 scale)
+	notchGripDotR         = 3.57  // gripDot 19px diameter at the same scale
+	notchGripGrow         = 0.3   // dots swell 30% under the pointer (hoverGrowth)
+	notchGripSqDot        = 0.7   // held dots squeeze to 0.7 size
+	notchGripSqPitch      = 0.82  // and 0.82 spacing
+	notchGripAnimDur      = 140 * time.Millisecond
+	notchGripPressDur     = 260 * time.Millisecond
+	notchGripReleaseDur   = 340 * time.Millisecond
+	notchRingDepth        = 22.0 // ring centre offset from the cell top
+	notchPctShift         = 37.0 // percentage line centre below the ring centre
+	notchRingGlyph        = 20.0 // provider mark size inside the ring
+	notchTailHalf         = 16.36
+	notchDockMargin       = 24
+	notchDockApproach     = 4 // px closer to the edge needed when a drag starts inside the snap margin
+	notchEdgeSticky       = 40.0
+	notchFoldGrace        = 450 * time.Millisecond
+	notchHideDelay        = 250 * time.Millisecond
+	notchDragSlop         = 4.0
+	notchFoldDur          = 360 * time.Millisecond
+	notchCardGlideDur     = 300 * time.Millisecond
+	notchCellStagger      = 0.078 // 28ms of the 360ms fold per ring
+	notchCellFade         = 0.5   // 180ms of the 360ms fold
+	notchPressMin         = 380 * time.Millisecond
+	notchPressMax         = 6000 * time.Millisecond
+	notchTurnDur          = 950 * time.Millisecond
+	notchDragMaxStretch   = 0.14
+	notchDragStretchSpd   = 2600.0
+	notchPollInterval     = 12 * time.Millisecond
+	notchIdlePollInterval = 75 * time.Millisecond
+	notchPressPulseDur    = 430 * time.Millisecond
+	notchResetAlertDur    = 8 * time.Second
 )
 
 // NotchSnapshot is the immutable state the notch view renders from.
@@ -268,6 +271,16 @@ type notchRuntime struct {
 	viewValid    bool
 	animSeq      uint64
 	animSig      *ui.Signal[uint64]
+
+	// Cached folded wake-band rectangle (base DIPs), invalidated on bounds, edge, scale, or reset-alert changes.
+	wakeBandValid    bool
+	wakeBandBounds   mygo.Rectangle
+	wakeBandEdge     string
+	wakeBandScale    float32
+	wakeBandW        int
+	wakeBandH        int
+	wakeBandHasAlert bool
+	wakeBandRect     mygo.Rectangle
 
 	baseValid bool
 	baseRev   uint64
@@ -596,46 +609,179 @@ func (rt *notchRuntime) advanceCellScales(n, hover int, pressed []bool, now time
 
 const notchBehindPoll = 500 * time.Millisecond
 
+// backdropPoint is a physical/screen coordinate sampled for the folded rest pill's contrast.
+type backdropPoint struct {
+	X, Y int
+}
+
+type backdropProbeJob struct {
+	pts       [8]backdropPoint
+	prevKnown bool
+	prevDark  bool
+}
+
 // notchBackdropIsDark decides the rest pill's contrast direction from the
 // average luminance of the strip sampled beside it.
 func notchBackdropIsDark(lum float64) bool { return lum < 128 }
 
-// sampleNotchBackdrop reads a thin strip of the screen beside the folded rest
-// pill (codenotch's backdrop probe) and records whether it is dark.
-func sampleNotchBackdrop(rt *notchRuntime, edge string, scale float64) bool {
-	if rt.win == nil || rt.win.IsDestroyed() {
-		return false
-	}
-	b := notchWindowBounds(rt.win)
+// notchBackdropSamplePoints computes the 8 screen sample coordinates beside the
+// folded rest pill (4 horizontal offsets x 2 depths {3, 7}) from cached window
+// bounds, edge, and scale without heap allocations.
+func notchBackdropSamplePoints(bounds mygo.Rectangle, edge string, scale float64) [8]backdropPoint {
 	w, h := NotchWindowSize(edge)
 	center := float32(notchLong) / 2
-	offs := []float32{
+	offs := [4]float32{
 		-(notchRestLen/2 + 10), -(notchRestLen/2 + 24),
 		notchRestLen/2 + 10, notchRestLen/2 + 24,
 	}
+	depths := [2]float32{3, 7}
 	sc := float32(scale)
 	if sc <= 0 {
 		sc = 1
 	}
-	var sum float64
-	n := 0
+	var pts [8]backdropPoint
+	idx := 0
 	for _, off := range offs {
-		for _, d := range []float32{3, 7} {
+		for _, d := range depths {
 			lx, ly := notchLocal(edge, w, h, d, center+off)
-			if lum, ok := screenLuminanceAt(b.X+int(math.Round(float64(lx*sc))), b.Y+int(math.Round(float64(ly*sc)))); ok {
-				sum += lum
-				n++
+			pts[idx] = backdropPoint{
+				X: bounds.X + int(math.Round(float64(lx*sc))),
+				Y: bounds.Y + int(math.Round(float64(ly*sc))),
 			}
+			idx++
 		}
 	}
+	return pts
+}
+
+// backdropBoundingBox returns the tight screen bounding box covering pts.
+func backdropBoundingBox(pts []backdropPoint) (minX, minY, w, h int, ok bool) {
+	if len(pts) == 0 {
+		return 0, 0, 0, 0, false
+	}
+	minX, maxX := pts[0].X, pts[0].X
+	minY, maxY := pts[0].Y, pts[0].Y
+	for _, pt := range pts[1:] {
+		if pt.X < minX {
+			minX = pt.X
+		}
+		if pt.X > maxX {
+			maxX = pt.X
+		}
+		if pt.Y < minY {
+			minY = pt.Y
+		}
+		if pt.Y > maxY {
+			maxY = pt.Y
+		}
+	}
+	return minX, minY, maxX - minX + 1, maxY - minY + 1, true
+}
+
+// backdropLuminanceFromBGRA computes the average perceived luminance (0..255)
+// of pts from a top-down 32-bit BGRA pixel buffer covering [minX, minY, w, h].
+func backdropLuminanceFromBGRA(buf []byte, w, h, minX, minY int, pts []backdropPoint) (float64, bool) {
+	if w <= 0 || h <= 0 || len(buf) < w*h*4 || len(pts) == 0 {
+		return 0, false
+	}
+	var sum float64
+	n := 0
+	for _, pt := range pts {
+		rx := pt.X - minX
+		ry := pt.Y - minY
+		if rx < 0 || rx >= w || ry < 0 || ry >= h {
+			continue
+		}
+		off := (ry*w + rx) * 4
+		b := float64(buf[off])
+		g := float64(buf[off+1])
+		r := float64(buf[off+2])
+		sum += 0.2126*r + 0.7152*g + 0.0722*b
+		n++
+	}
 	if n == 0 {
+		return 0, false
+	}
+	return sum / float64(n), true
+}
+
+// notchBackdropWorker runs at most one backdrop capture off the UI main thread
+// and posts a main-thread update only when BehindKnown or BehindDark changes.
+type notchBackdropWorker struct {
+	inFlight atomic.Bool
+	jobs     chan backdropProbeJob
+	probeFn  func([8]backdropPoint) (float64, bool)
+	postMain func(func())
+}
+
+func newNotchBackdropWorker() *notchBackdropWorker {
+	return &notchBackdropWorker{
+		jobs:     make(chan backdropProbeJob, 1),
+		probeFn:  sampleScreenBackdrop,
+		postMain: mygo.RunOnMain,
+	}
+}
+
+func (w *notchBackdropWorker) dispatch(job backdropProbeJob) bool {
+	if w == nil || !w.inFlight.CompareAndSwap(false, true) {
 		return false
 	}
-	dark := notchBackdropIsDark(sum / float64(n))
-	changed := !rt.BehindKnown || rt.BehindDark != dark
-	rt.BehindKnown = true
-	rt.BehindDark = dark
-	return changed
+	select {
+	case w.jobs <- job:
+		return true
+	default:
+		w.inFlight.Store(false)
+		return false
+	}
+}
+
+func (w *notchBackdropWorker) run(ctx context.Context, onChange func(dark bool)) {
+	defer resetBackdropSampler()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-w.jobs:
+			w.process(job, onChange)
+		}
+	}
+}
+
+func (w *notchBackdropWorker) process(job backdropProbeJob, onChange func(dark bool)) {
+	defer w.inFlight.Store(false)
+	probe := w.probeFn
+	if probe == nil {
+		probe = sampleScreenBackdrop
+	}
+	lum, ok := probe(job.pts)
+	if !ok {
+		return
+	}
+	dark := notchBackdropIsDark(lum)
+	if job.prevKnown && job.prevDark == dark {
+		return
+	}
+	post := w.postMain
+	if post == nil {
+		post = mygo.RunOnMain
+	}
+	post(func() {
+		if onChange != nil {
+			onChange(dark)
+		}
+	})
+}
+
+func (a *perchApp) dispatchNotchBackdropProbe(rt *notchRuntime, bounds mygo.Rectangle, edge string, scale float64) bool {
+	if rt == nil || a.backdropWorker == nil {
+		return false
+	}
+	job := backdropProbeJob{
+		pts:       notchBackdropSamplePoints(bounds, edge, scale),
+		prevKnown: rt.BehindKnown,
+		prevDark:  rt.BehindDark,
+	}
+	return a.backdropWorker.dispatch(job)
 }
 
 func clamp01f(v float32) float32 {
@@ -2236,6 +2382,33 @@ func (a *perchApp) applyNotch() {
 		rt.win.SetInputRegion(rects)
 		rt.lastInputKey = key
 	}
+	a.updateNotchPollInterval()
+}
+
+// foldedWakeBandRect returns the cached folded wake-band rectangle in base DIPs,
+// recomputing only when bounds, edge, scale, window size, or reset-alert state changes.
+func (rt *notchRuntime) foldedWakeBandRect(snap NotchSnapshot, bounds mygo.Rectangle) mygo.Rectangle {
+	hasAlert := snap.Alert != nil
+	if rt.wakeBandValid &&
+		rt.wakeBandBounds == bounds &&
+		rt.wakeBandEdge == snap.Edge &&
+		rt.wakeBandScale == snap.Scale &&
+		rt.wakeBandW == snap.Width &&
+		rt.wakeBandH == snap.Height &&
+		rt.wakeBandHasAlert == hasAlert {
+		return rt.wakeBandRect
+	}
+	center := float32(notchLong) / 2
+	r := notchLocalRect(snap.Edge, snap.Width, snap.Height, 0, float32(notchRestDepth+notchWakeBand), center-float32(notchRestLen/2+8), center+float32(notchRestLen/2+8))
+	rt.wakeBandRect = r
+	rt.wakeBandBounds = bounds
+	rt.wakeBandEdge = snap.Edge
+	rt.wakeBandScale = snap.Scale
+	rt.wakeBandW = snap.Width
+	rt.wakeBandH = snap.Height
+	rt.wakeBandHasAlert = hasAlert
+	rt.wakeBandValid = true
+	return r
 }
 
 // notchGripAlong gives the six-dot carry grip's centre along the edge, past
@@ -2818,25 +2991,105 @@ func (rt *notchRuntime) refreshProgress(provider string, now time.Time) (float32
 
 // --- cursor polling state machine (main thread) ---
 
-func (a *perchApp) startNotchPoller() {
-	go func() {
-		t := time.NewTicker(notchPollInterval)
-		defer t.Stop()
-		for {
-			select {
-			case <-a.ctx.Done():
-				return
-			case <-t.C:
-				if !a.isDocked() || a.quitting.Load() {
-					continue
+// notchPollIntervalFor chooses the active 12 ms cadence during animations,
+// dragging, landing, or active hover, and backs off to notchIdlePollInterval
+// when folded and stationary.
+func notchPollIntervalFor(rt *notchRuntime, docked, taskbarActive, hidden bool, show string, now time.Time) time.Duration {
+	if !docked || taskbarActive || rt == nil {
+		return notchIdlePollInterval
+	}
+	if rt.Dragging || rt.Landing {
+		return notchPollInterval
+	}
+	if (hidden || show == "hide") && rt.ResetAlert == nil {
+		return notchIdlePollInterval
+	}
+	if !rt.Folded || rt.ResetAlert != nil || rt.animating(now) {
+		return notchPollInterval
+	}
+	return notchIdlePollInterval
+}
+
+func (a *perchApp) currentNotchPollInterval() time.Duration {
+	d := time.Duration(a.notchPollDur.Load())
+	if d <= 0 {
+		return notchPollInterval
+	}
+	return d
+}
+
+func (a *perchApp) wakeNotchPoller() {
+	if a.notchPollWake == nil {
+		return
+	}
+	select {
+	case a.notchPollWake <- struct{}{}:
+	default:
+	}
+}
+
+func (a *perchApp) updateNotchPollInterval() {
+	a.mu.Lock()
+	docked := a.winState.Docked
+	hidden := a.winState.Hidden
+	show := EffectiveNotchShow(a.cfg, a.winState)
+	a.mu.Unlock()
+	next := notchPollIntervalFor(a.notch, docked, a.taskbarActive(), hidden, show, time.Now())
+	prev := time.Duration(a.notchPollDur.Swap(int64(next)))
+	if next < prev {
+		a.wakeNotchPoller()
+	}
+}
+
+func (a *perchApp) runNotchPoller(ctx context.Context, onTick func()) {
+	timer := time.NewTimer(a.currentNotchPollInterval())
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.notchPollWake:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
 				}
-				mygo.RunOnMain(a.notchTick)
 			}
+			timer.Reset(a.currentNotchPollInterval())
+		case <-timer.C:
+			if a.quitting.Load() {
+				return
+			}
+			if a.isDocked() {
+				onTick()
+			}
+			timer.Reset(a.currentNotchPollInterval())
 		}
-	}()
+	}
+}
+
+func (a *perchApp) startNotchPoller() {
+	if a.backdropWorker != nil {
+		go a.backdropWorker.run(a.ctx, func(dark bool) {
+			if a.quitting.Load() || a.notch == nil {
+				return
+			}
+			rt := a.notch
+			changed := !rt.BehindKnown || rt.BehindDark != dark
+			rt.BehindKnown = true
+			rt.BehindDark = dark
+			if changed && rt.Folded {
+				a.applyNotch()
+			}
+		})
+	}
+	go a.runNotchPoller(a.ctx, func() {
+		mygo.RunOnMain(a.notchTick)
+	})
 }
 
 func (a *perchApp) notchTick() {
+	defer a.updateNotchPollInterval()
 	rt := a.notch
 	if rt == nil || rt.win == nil || rt.win.IsDestroyed() || rt.Dragging {
 		if rt != nil && rt.Dragging {
@@ -2878,10 +3131,16 @@ func (a *perchApp) notchTick() {
 		rt.Notice = ""
 		rt.NoticeUntil = time.Time{}
 	}
-	behindChanged := false
-	if rt.Folded && (rt.behindAt.IsZero() || now.Sub(rt.behindAt) >= notchBehindPoll) {
+	// Work out which window area the cursor is in using local (depth, along) units.
+	// The window only moves in applyNotch, which records the placed DIP bounds;
+	// re-reading GetWindowRect every tick would add a syscall for stale info.
+	bounds := rt.lastBounds
+	if !rt.hasLastBnds {
+		bounds = notchWindowBounds(rt.win)
+	}
+	if rt.Folded && !hidden && show != "hide" && (rt.behindAt.IsZero() || now.Sub(rt.behindAt) >= notchBehindPoll) {
 		rt.behindAt = now
-		behindChanged = sampleNotchBackdrop(rt, edge, a.effectiveNotchScale())
+		a.dispatchNotchBackdropProbe(rt, bounds, edge, a.effectiveNotchScale())
 	}
 	// Fullscreen in front folds the notch as Show-on-hover would, at once.
 	rt.FullScreen = foregroundFullScreen(rt.win.NativeHandle())
@@ -2893,13 +3152,6 @@ func (a *perchApp) notchTick() {
 	cur := notchCursorScreenPoint()
 	curR := Rect2D{X: cur.X, Y: cur.Y, Width: 1, Height: 1}
 
-	// Work out which window area the cursor is in using local (depth, along) units.
-	// The window only moves in applyNotch, which records the placed DIP bounds;
-	// re-reading GetWindowRect every tick would add a syscall for stale info.
-	bounds := rt.lastBounds
-	if !rt.hasLastBnds {
-		bounds = notchWindowBounds(rt.win)
-	}
 	// While idle, the last painted snapshot already carries the hit-test
 	// geometry and cell count: reuse it instead of rebuilding every cell at
 	// the poll rate. Any actual hover/fold change below repaints through applyNotch.
@@ -2918,7 +3170,14 @@ func (a *perchApp) notchTick() {
 		rt.cardKey = ""
 	}
 	depth, along, inside := notchCursorLocalScaled(snap.Edge, bounds, cur, snap.Scale)
-	inHot := inside && pointInInputRectsScaled(notchInputRects(snap), curR, bounds, snap.Scale)
+	var inHot bool
+	if inside {
+		if snap.Folded {
+			inHot = pointInRectScaled(rt.foldedWakeBandRect(snap, bounds), curR, bounds, snap.Scale)
+		} else {
+			inHot = pointInInputRectsScaled(notchInputRects(snap), curR, bounds, snap.Scale)
+		}
+	}
 	if snap.Alert != nil && pointInWindowRect(notchResetAlertRect(snap), curR, bounds) {
 		inHot = false
 	}
@@ -2933,8 +3192,6 @@ func (a *perchApp) notchTick() {
 			a.applyNotch()
 		} else if !rt.FullScreen && show == "show" {
 			rt.setFolded(false, true, now)
-			a.applyNotch()
-		} else if behindChanged {
 			a.applyNotch()
 		}
 		return
@@ -3037,6 +3294,15 @@ func notchCursorLocalScaled(edge string, b mygo.Rectangle, cur mygo.Point, scale
 	relX := float32(cur.X-b.X) / scale
 	relY := float32(cur.Y-b.Y) / scale
 	return notchWindowPointLocal(edge, relX, relY, float32(b.Width)/scale, float32(b.Height)/scale)
+}
+
+func pointInRectScaled(r mygo.Rectangle, cur Rect2D, bounds mygo.Rectangle, scale float32) bool {
+	if scale <= 0 {
+		scale = 1
+	}
+	px := (float32(cur.X - bounds.X)) / scale
+	py := (float32(cur.Y - bounds.Y)) / scale
+	return px >= float32(r.X) && px < float32(r.X+r.Width) && py >= float32(r.Y) && py < float32(r.Y+r.Height)
 }
 
 func pointInInputRects(rects []mygo.Rectangle, cur Rect2D, bounds mygo.Rectangle) bool {

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo"
 )
 
 func benchTaskbarStripRuntime() (*taskbarRuntime, int, int) {
@@ -302,5 +304,42 @@ func BenchmarkTaskbarReassertVsApplyLayout(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			rt.reassertZOrder(msg)
 		}
+	})
+}
+
+func BenchmarkNotchBackdropProbe(b *testing.B) {
+	bounds := mygo.Rectangle{X: 1560, Y: 200, Width: notchVertW, Height: notchLong}
+	pts := notchBackdropSamplePoints(bounds, "right", 1.0)
+
+	b.Run("SequentialGetPixel_8pts", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink float64
+		for i := 0; i < b.N; i++ {
+			var sum float64
+			n := 0
+			for _, pt := range pts {
+				if lum, ok := screenLuminanceAt(pt.X, pt.Y); ok {
+					sum += lum
+					n++
+				}
+			}
+			if n > 0 {
+				sink = sum / float64(n)
+			}
+		}
+		_ = sink
+	})
+
+	b.Run("BatchedBitBlt_8pts", func(b *testing.B) {
+		var sampler winBackdropSampler
+		defer sampler.release()
+		b.ReportAllocs()
+		var sink float64
+		for i := 0; i < b.N; i++ {
+			if lum, ok := sampler.sample(pts); ok {
+				sink = lum
+			}
+		}
+		_ = sink
 	})
 }

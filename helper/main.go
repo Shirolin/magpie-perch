@@ -84,6 +84,9 @@ type perchApp struct {
 	cancel         context.CancelFunc
 	manualRefresh  chan struct{}
 	keptRefreshNow chan struct{}
+	notchPollDur   atomic.Int64
+	notchPollWake  chan struct{}
+	backdropWorker *notchBackdropWorker
 }
 
 func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int, styleFlag, barColorFlag, themeFlag string) *perchApp {
@@ -158,7 +161,10 @@ func newPerchApp(stateDir, configPath, logPath, fixturePath string, portFlag int
 		cancel:         cancel,
 		manualRefresh:  make(chan struct{}, 1),
 		keptRefreshNow: make(chan struct{}, 1),
+		notchPollWake:  make(chan struct{}, 1),
+		backdropWorker: newNotchBackdropWorker(),
 	}
+	a.notchPollDur.Store(int64(notchPollInterval))
 
 	a.modelSig = ui.NewSignalFunc(a.snapshotModelLocked(time.Now()), func(RenderModel, RenderModel) bool {
 		return false
@@ -1617,6 +1623,7 @@ func (a *perchApp) shutdown() {
 		return
 	}
 	a.cancel()
+	resetBackdropSampler()
 	a.history.Flush()
 	mygo.RunOnMain(func() {
 		a.stopTaskbar()
@@ -1684,6 +1691,7 @@ func main() {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		app.quitting.Store(true)
 		app.cancel()
+		resetBackdropSampler()
 		app.history.Flush()
 	})
 
@@ -1705,6 +1713,7 @@ func main() {
 		// Re-clamp window position whenever monitors are added/removed or DPI changes.
 		mygo.Screen.OnDisplaysChanged(func() {
 			notchInvalidateDisplays()
+			resetBackdropSampler()
 			if app.taskbarActive() {
 				return
 			}

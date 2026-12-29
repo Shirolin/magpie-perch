@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
 	"math"
+	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1079,5 +1083,375 @@ func TestNotchDisplayGeoMapsPixelsLikeMyGo(t *testing.T) {
 	}
 	if d, ok := notchNearestDisplayIn(gap, mygo.Point{X: 150, Y: 50}); !ok || d.Label != "left" {
 		t.Fatalf("nearest equidistant = %q ok=%v, want system order first", d.Label, ok)
+	}
+}
+
+func TestNotchBackdropSamplePointsAndBGRALuminance(t *testing.T) {
+	// Verify all four docked edges and multiple DPI/notch scales produce the exact
+	// 8 coordinates (4 horizontal offsets x 2 depths {3, 7}) and tight bounding boxes.
+	offs := []float32{
+		-(notchRestLen/2 + 10), -(notchRestLen/2 + 24),
+		notchRestLen/2 + 10, notchRestLen/2 + 24,
+	}
+	depths := []float32{3, 7}
+	for _, edge := range []string{"left", "right", "top", "bottom"} {
+		w, h := NotchWindowSize(edge)
+		for _, scale := range []float64{0.75, 1.0, 1.25} {
+			bounds := mygo.Rectangle{X: 120, Y: 80, Width: int(math.Round(float64(w) * scale)), Height: int(math.Round(float64(h) * scale))}
+			pts := notchBackdropSamplePoints(bounds, edge, scale)
+			center := float32(notchLong) / 2
+			idx := 0
+			for _, off := range offs {
+				for _, d := range depths {
+					lx, ly := notchLocal(edge, w, h, d, center+off)
+					wantX := bounds.X + int(math.Round(float64(lx*float32(scale))))
+					wantY := bounds.Y + int(math.Round(float64(ly*float32(scale))))
+					if pts[idx].X != wantX || pts[idx].Y != wantY {
+						t.Fatalf("%s@%v pt[%d] = (%d,%d), want (%d,%d)", edge, scale, idx, pts[idx].X, pts[idx].Y, wantX, wantY)
+					}
+					idx++
+				}
+			}
+			minX, minY, bw, bh, ok := backdropBoundingBox(pts[:])
+			if !ok || bw <= 0 || bh <= 0 {
+				t.Fatalf("%s@%v invalid bbox: (%d,%d %dx%d) ok=%v", edge, scale, minX, minY, bw, bh, ok)
+			}
+			for _, pt := range pts {
+				if pt.X < minX || pt.X >= minX+bw || pt.Y < minY || pt.Y >= minY+bh {
+					t.Fatalf("%s@%v point %+v outside bbox (%d,%d %dx%d)", edge, scale, pt, minX, minY, bw, bh)
+				}
+			}
+		}
+	}
+
+	// Verify BGRA luminance calculation and BehindDark threshold across dark, light,
+	// mixed, and boundary (lum = 127 vs lum = 128) synthetic pixel buffers.
+	bounds := mygo.Rectangle{X: 1560, Y: 200, Width: notchVertW, Height: notchLong}
+	pts := notchBackdropSamplePoints(bounds, "right", 1.0)
+	minX, minY, bw, bh, ok := backdropBoundingBox(pts[:])
+	if !ok {
+		t.Fatal("backdropBoundingBox failed")
+	}
+
+	makeSolidBGRA := func(r, g, b byte) []byte {
+		buf := make([]byte, bw*bh*4)
+		for i := 0; i < len(buf); i += 4 {
+			buf[i] = b
+			buf[i+1] = g
+			buf[i+2] = r
+			buf[i+3] = 255
+		}
+		return buf
+	}
+
+	cases := []struct {
+		name     string
+		r, g, b  byte
+		wantDark bool
+	}{
+		{"solid_black", 0, 0, 0, true},
+		{"solid_white", 255, 255, 255, false},
+		{"boundary_127_dark", 127, 127, 127, true},
+		{"boundary_128_light", 128, 128, 128, false},
+		{"pure_green_bright", 0, 200, 0, false}, // 0.7152*200 = 143.04 >= 128
+		{"pure_blue_dark", 0, 0, 255, true},     // 0.0722*255 = 18.41 < 128
+	}
+	for _, tc := range cases {
+		buf := makeSolidBGRA(tc.r, tc.g, tc.b)
+		lum, ok := backdropLuminanceFromBGRA(buf, bw, bh, minX, minY, pts[:])
+		if !ok {
+			t.Fatalf("%s: backdropLuminanceFromBGRA returned ok=false", tc.name)
+		}
+		wantLum := 0.2126*float64(tc.r) + 0.7152*float64(tc.g) + 0.0722*float64(tc.b)
+		if math.Abs(lum-wantLum) > 1e-6 {
+			t.Fatalf("%s: lum = %v, want %v", tc.name, lum, wantLum)
+		}
+		if gotDark := notchBackdropIsDark(lum); gotDark != tc.wantDark {
+			t.Fatalf("%s: notchBackdropIsDark(%v) = %v, want %v", tc.name, lum, gotDark, tc.wantDark)
+		}
+	}
+
+	// Mixed buffer: half points at 100, half at 156 => avg = 128 => light (not dark).
+	// Half points at 100, half at 154 => avg = 127 => dark.
+	buf := make([]byte, bw*bh*4)
+	for i, pt := range pts {
+		val := byte(100)
+		if i%2 == 1 {
+			val = 156
+		}
+		off := ((pt.Y-minY)*bw + (pt.X - minX)) * 4
+		buf[off], buf[off+1], buf[off+2], buf[off+3] = val, val, val, 255
+	}
+	lum, ok := backdropLuminanceFromBGRA(buf, bw, bh, minX, minY, pts[:])
+	if !ok || math.Abs(lum-128) > 1e-6 || notchBackdropIsDark(lum) {
+		t.Fatalf("mixed boundary 128: lum=%v ok=%v dark=%v, want 128/true/false", lum, ok, notchBackdropIsDark(lum))
+	}
+	for i, pt := range pts {
+		val := byte(100)
+		if i%2 == 1 {
+			val = 154
+		}
+		off := ((pt.Y-minY)*bw + (pt.X - minX)) * 4
+		buf[off], buf[off+1], buf[off+2], buf[off+3] = val, val, val, 255
+	}
+	lum, ok = backdropLuminanceFromBGRA(buf, bw, bh, minX, minY, pts[:])
+	if !ok || math.Abs(lum-127) > 1e-6 || !notchBackdropIsDark(lum) {
+		t.Fatalf("mixed boundary 127: lum=%v ok=%v dark=%v, want 127/true/true", lum, ok, notchBackdropIsDark(lum))
+	}
+}
+
+func TestNotchBackdropWorkerSingleFlightAndChangeOnlyPost(t *testing.T) {
+	started := make(chan struct{}, 4)
+	release := make(chan struct{})
+	var probeCalls atomic.Int32
+	var postCalls atomic.Int32
+	var currentLum atomic.Int64
+	currentLum.Store(40) // dark
+
+	w := newNotchBackdropWorker()
+	w.probeFn = func(_ [8]backdropPoint) (float64, bool) {
+		probeCalls.Add(1)
+		started <- struct{}{}
+		<-release
+		return float64(currentLum.Load()), true
+	}
+	w.postMain = func(fn func()) {
+		postCalls.Add(1)
+		fn()
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	doneCh := make(chan bool, 4)
+	go w.run(ctx, func(dark bool) {
+		doneCh <- dark
+	})
+
+	// First dispatch enters probe; second dispatch while in-flight must be dropped.
+	if !w.dispatch(backdropProbeJob{prevKnown: false, prevDark: false}) {
+		t.Fatal("first dispatch should succeed")
+	}
+	<-started
+	if w.dispatch(backdropProbeJob{prevKnown: false, prevDark: false}) {
+		t.Fatal("second dispatch while in-flight must be dropped (single-flight)")
+	}
+	release <- struct{}{}
+	if dark := <-doneCh; !dark {
+		t.Fatal("expected dark=true for lum=40")
+	}
+	if postCalls.Load() != 1 {
+		t.Fatalf("postCalls = %d, want 1 on initial unknown -> dark", postCalls.Load())
+	}
+
+	// Wait briefly for inFlight to reset, then dispatch with same dark result:
+	// postMain must NOT be invoked because BehindKnown && BehindDark == dark.
+	deadline := time.Now().Add(time.Second)
+	for !w.dispatch(backdropProbeJob{prevKnown: true, prevDark: true}) {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for worker to clear inFlight")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	<-started
+	release <- struct{}{}
+	// Give worker a moment to finish process(); verify postCalls stays 1.
+	deadline = time.Now().Add(time.Second)
+	for w.inFlight.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for second probe to complete")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if postCalls.Load() != 1 {
+		t.Fatalf("postCalls = %d, want 1 when BehindDark did not change", postCalls.Load())
+	}
+
+	// Flip luminance to light (200): postMain MUST be invoked.
+	currentLum.Store(200)
+	if !w.dispatch(backdropProbeJob{prevKnown: true, prevDark: true}) {
+		t.Fatal("third dispatch should succeed")
+	}
+	<-started
+	release <- struct{}{}
+	if dark := <-doneCh; dark {
+		t.Fatal("expected dark=false for lum=200")
+	}
+	if postCalls.Load() != 2 {
+		t.Fatalf("postCalls = %d, want 2 after dark -> light flip", postCalls.Load())
+	}
+	if probeCalls.Load() != 3 {
+		t.Fatalf("probeCalls = %d, want 3", probeCalls.Load())
+	}
+}
+
+func TestNotchFoldedWakeBandCacheAndZeroAllocs(t *testing.T) {
+	rt := &notchRuntime{Folded: true}
+	for _, edge := range []string{"left", "right", "top", "bottom"} {
+		w, h := NotchWindowSize(edge)
+		bounds := mygo.Rectangle{X: 100, Y: 50, Width: w, Height: h}
+		snap := NotchSnapshot{Edge: edge, Width: w, Height: h, Folded: true, Scale: 1.0}
+		got := rt.foldedWakeBandRect(snap, bounds)
+		want := notchInputRects(snap)[0]
+		if got != want {
+			t.Fatalf("%s cached wake band = %+v, want %+v", edge, got, want)
+		}
+	}
+
+	// Verify cache invalidates on bounds, edge, scale, and reset-alert changes.
+	w, h := NotchWindowSize("right")
+	bounds := mygo.Rectangle{X: 1560, Y: 200, Width: w, Height: h}
+	snap := NotchSnapshot{Edge: "right", Width: w, Height: h, Folded: true, Scale: 1.0}
+	r1 := rt.foldedWakeBandRect(snap, bounds)
+	if !rt.wakeBandValid {
+		t.Fatal("wakeBandValid should be true after first lookup")
+	}
+	// Edge change updates rect.
+	snapLeft := snap
+	snapLeft.Edge = "left"
+	rLeft := rt.foldedWakeBandRect(snapLeft, bounds)
+	if rLeft == r1 {
+		t.Fatal("wake band should change when edge switches from right to left")
+	}
+	// Scale change invalidates cache metadata.
+	snapScaled := snap
+	snapScaled.Scale = 1.25
+	_ = rt.foldedWakeBandRect(snapScaled, bounds)
+	if rt.wakeBandScale != 1.25 {
+		t.Fatalf("wakeBandScale = %v, want 1.25", rt.wakeBandScale)
+	}
+	// Reset alert toggle invalidates cache metadata.
+	snapAlert := snap
+	snapAlert.Alert = &notchResetAlert{Title: "Reset"}
+	_ = rt.foldedWakeBandRect(snapAlert, bounds)
+	if !rt.wakeBandHasAlert {
+		t.Fatal("wakeBandHasAlert should be true when Alert != nil")
+	}
+
+	// Measure baseline vs post-fix allocations for folded idle wake-band hit-testing.
+	_ = rt.foldedWakeBandRect(snap, bounds) // prime cache
+	cur := Rect2D{X: bounds.X + 10, Y: bounds.Y + 10, Width: 1, Height: 1}
+	baselineAllocs := testing.AllocsPerRun(200, func() {
+		_ = pointInInputRectsScaled(notchInputRects(snap), cur, bounds, snap.Scale)
+	})
+	postFixAllocs := testing.AllocsPerRun(200, func() {
+		_ = pointInRectScaled(rt.foldedWakeBandRect(snap, bounds), cur, bounds, snap.Scale)
+	})
+	samplePtsAllocs := testing.AllocsPerRun(200, func() {
+		_ = notchBackdropSamplePoints(bounds, snap.Edge, float64(snap.Scale))
+	})
+	t.Logf("folded idle hit-test allocs/run: baseline(notchInputRects)=%.1f, cached(foldedWakeBandRect)=%.1f, samplePoints=%.1f",
+		baselineAllocs, postFixAllocs, samplePtsAllocs)
+	if postFixAllocs != 0 {
+		t.Fatalf("cached folded wake-band hit-test allocated %.1f allocs/run, want 0", postFixAllocs)
+	}
+	if samplePtsAllocs != 0 {
+		t.Fatalf("notchBackdropSamplePoints allocated %.1f allocs/run, want 0", samplePtsAllocs)
+	}
+}
+
+func TestNotchAdaptivePollIntervalAndSimulatedWakeups(t *testing.T) {
+	now := time.Now()
+	rt := &notchRuntime{Folded: true}
+
+	// Stationary folded => backed-off interval (60ms..100ms, <= 16 Hz).
+	idleDur := notchPollIntervalFor(rt, true, false, false, "hover", now)
+	if idleDur < 60*time.Millisecond || idleDur > 100*time.Millisecond {
+		t.Fatalf("idle poll interval = %v, want within [60ms, 100ms]", idleDur)
+	}
+	if 1.0/idleDur.Seconds() > 16.0 {
+		t.Fatalf("idle poll rate = %.1f Hz, want <= 16 Hz", 1.0/idleDur.Seconds())
+	}
+
+	// Active states => 12 ms.
+	activeCases := []struct {
+		name string
+		mod  func(r *notchRuntime)
+	}{
+		{"unfolded_hover", func(r *notchRuntime) { r.Folded = false }},
+		{"dragging", func(r *notchRuntime) { r.Dragging = true }},
+		{"landing", func(r *notchRuntime) { r.Landing = true }},
+		{"fold_animating", func(r *notchRuntime) { r.foldStart = now }},
+		{"reset_alert", func(r *notchRuntime) { r.ResetAlert = &notchResetAlert{Until: now.Add(time.Second)} }},
+	}
+	for _, tc := range activeCases {
+		r := &notchRuntime{Folded: true}
+		tc.mod(r)
+		if got := notchPollIntervalFor(r, true, false, false, "hover", now); got != notchPollInterval {
+			t.Fatalf("%s poll interval = %v, want %v", tc.name, got, notchPollInterval)
+		}
+	}
+
+	// Simulated folded idle window: measure wakeups/sec and verify immediate return to 12 ms on wake.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app := &perchApp{
+		notch:         &notchRuntime{Folded: true},
+		winState:      WindowState{Docked: true},
+		notchPollWake: make(chan struct{}, 1),
+	}
+	app.notchPollDur.Store(int64(notchIdlePollInterval))
+
+	var idleTicks atomic.Int32
+	var activeTicks atomic.Int32
+	var phase atomic.Int32 // 0 = idle, 1 = active
+	tickCh := make(chan time.Time, 64)
+
+	go app.runNotchPoller(ctx, func() {
+		if phase.Load() == 0 {
+			idleTicks.Add(1)
+		} else {
+			activeTicks.Add(1)
+			select {
+			case tickCh <- time.Now():
+			default:
+			}
+		}
+	})
+
+	idleWindow := 400 * time.Millisecond
+	time.Sleep(idleWindow)
+	idleCount := idleTicks.Load()
+	idleHz := float64(idleCount) / idleWindow.Seconds()
+	baselineHz := 1.0 / notchPollInterval.Seconds()
+	t.Logf("simulated folded idle wakeups: baseline=%.1f Hz, post-fix=%.1f Hz (%d ticks in %v)",
+		baselineHz, idleHz, idleCount, idleWindow)
+	if idleHz > 20.0 {
+		t.Fatalf("simulated idle wakeup rate = %.1f Hz, expected <= 16 Hz (allowing scheduler jitter up to 20 Hz)", idleHz)
+	}
+
+	// Simulate wake-band entry / animation start: switch to 12 ms and wake poller immediately.
+	phase.Store(1)
+	wakeAt := time.Now()
+	app.notchPollDur.Store(int64(notchPollInterval))
+	app.wakeNotchPoller()
+
+	select {
+	case firstActive := <-tickCh:
+		latency := firstActive.Sub(wakeAt)
+		if latency > 50*time.Millisecond {
+			t.Fatalf("poller took %v to resume after wake, want immediate (<50ms)", latency)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("poller did not wake within 100ms")
+	}
+
+	// Confirm sustained active cadence is much faster than idle cadence.
+	time.Sleep(120 * time.Millisecond)
+	if activeTicks.Load() < 5 {
+		t.Fatalf("active ticks in ~120ms = %d, want >= 5 at 12ms cadence", activeTicks.Load())
+	}
+}
+
+func TestNotchTickRegressionNoSyncGetPixelOrFixedTicker(t *testing.T) {
+	srcBytes, err := os.ReadFile("notch.go")
+	if err != nil {
+		t.Fatalf("read notch.go: %v", err)
+	}
+	src := string(srcBytes)
+	if strings.Contains(src, "time.NewTicker(notchPollInterval)") {
+		t.Fatal("regression: startNotchPoller reintroduced fixed 12ms time.NewTicker(notchPollInterval)")
+	}
+	if strings.Contains(src, "screenLuminanceAt(") {
+		t.Fatal("regression: notch.go reintroduced synchronous screenLuminanceAt main-thread sampling")
 	}
 }
