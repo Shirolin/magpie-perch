@@ -76,6 +76,21 @@
         langToggle.textContent = isEn ? '中文' : 'EN';
       }
     }
+    const promoVideo = document.getElementById('promo-video');
+    if (promoVideo) {
+      const posterUrl = isEn ? promoVideo.dataset.enPoster : promoVideo.dataset.poster;
+      if (posterUrl) promoVideo.setAttribute('poster', posterUrl);
+      const stage = promoVideo.closest('[data-theater]');
+      if (promoVideo.getAttribute('src') && stage) {
+        let next = null;
+        if (stage.classList.contains('is-playing')) {
+          next = isEn ? promoVideo.dataset.enDemoSrc : promoVideo.dataset.demoSrc;
+        } else if (stage.classList.contains('is-previewing')) {
+          next = isEn ? promoVideo.dataset.enPreviewSrc : promoVideo.dataset.previewSrc;
+        }
+        if (next) { promoVideo.src = next; if (stage.classList.contains('is-playing') || stage.classList.contains('is-previewing')) promoVideo.play()?.catch(() => {}); }
+      }
+    }
     if (persist) {
       storageSet(LANG_KEY, currentLang);
       try {
@@ -219,11 +234,12 @@
     let hoverTimer = null;
     let isPreviewing = false;
     const clearHoverTimer = () => { if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; } };
+    const srcFor = (name) => (currentLang === 'en' && video.dataset['en' + name[0].toUpperCase() + name.slice(1) + 'Src']) || video.dataset[name + 'Src'];
 
     const startDemo = () => {
       clearHoverTimer();
       isPreviewing = false;
-      const demoSrc = video.dataset.demoSrc;
+      const demoSrc = srcFor('demo');
       if (!demoSrc) return;
       if (video.getAttribute('src') !== demoSrc) video.src = demoSrc;
       video.preload = 'auto';
@@ -249,7 +265,7 @@
           video.muted = true;
           video.loop = true;
           video.controls = false;
-          video.src = video.dataset.previewSrc;
+          video.src = srcFor('preview');
           theater.classList.add('is-previewing');
           video.play()?.catch(() => {});
         }, 220);
