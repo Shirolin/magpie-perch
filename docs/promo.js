@@ -70,6 +70,15 @@
     if (metaDesc) {
       metaDesc.setAttribute('content', isEn && root.dataset.descEn ? root.dataset.descEn : origDesc);
     }
+    const ogImage = document.querySelector('meta[property="og:image"]');
+    if (ogImage) {
+      if (ogImage.dataset.zh === undefined) ogImage.dataset.zh = ogImage.getAttribute('content') || '';
+      ogImage.setAttribute('content', isEn ? ogImage.dataset.ogEn || ogImage.dataset.zh : ogImage.dataset.zh);
+    }
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    const ogDesc = document.querySelector('meta[property="og:description"]');
+    if (ogTitle) { if (ogTitle.dataset.zh === undefined) ogTitle.dataset.zh = ogTitle.getAttribute('content') || ''; ogTitle.setAttribute('content', isEn && root.dataset.titleEn ? root.dataset.titleEn : ogTitle.dataset.zh); }
+    if (ogDesc) { if (ogDesc.dataset.zh === undefined) ogDesc.dataset.zh = ogDesc.getAttribute('content') || ''; ogDesc.setAttribute('content', isEn && root.dataset.descEn ? root.dataset.descEn : ogDesc.dataset.zh); }
     if (langToggle) {
       langToggle.setAttribute('aria-pressed', String(isEn));
       if (!langToggle.hasAttribute('data-en') && !langToggle.querySelector('[data-en]')) {
