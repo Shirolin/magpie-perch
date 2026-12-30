@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-CN"
+  data-theme="dark"
+  data-title-en="Magpie Perch — Native Desktop Quota HUD for Magpie"
+  data-desc-en="Keep every subscription, coding plan, and balance key in peripheral vision. Native non-activating quota HUD for Magpie with Glass, Rings, Numbers &amp; Tabs styles, edge notch, Windows taskbar strip, and reset calendar. Zero WebView, ~14.5 MB.">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>栖木 · Magpie Perch — 为 Magpie 打造的原生桌面额度悬浮窗</title>
+  <meta name="description" content="为 Magpie 打造的原生桌面额度悬浮窗。将每个订阅、Coding Plan 与余额 Key 的剩余额度常驻视线边缘——不抢焦点、零 WebView，支持四种 HUD 样式、贴边 Notch、Windows 任务栏条与周期日历。">
+  <link rel="canonical" href="https://shirolin.github.io/magpie-perch/">
+  <meta name="theme-color" content="#0F1117" id="meta-theme-color">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://shirolin.github.io/magpie-perch/">
+  <meta property="og:site_name" content="Magpie Perch">
+  <meta property="og:title" content="栖木 · Magpie Perch — 为 Magpie 打造的原生桌面额度悬浮窗">
+  <meta property="og:description" content="将每个订阅、Coding Plan 与余额 Key 的剩余额度常驻视线边缘——不抢焦点、零 WebView，支持四种 HUD 样式、贴边 Notch、Windows 任务栏条与周期日历。">
+  <meta property="og:image" content="https://shirolin.github.io/magpie-perch/promo/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Magpie Perch — Native Desktop Quota HUD for Magpie">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="栖木 · Magpie Perch — Native Desktop Quota HUD">
+  <meta name="twitter:description" content="Native non-activating quota HUD for Magpie. Glass, Rings, Numbers &amp; Tabs styles, edge notch, Windows taskbar strip, and reset calendar. Zero WebView.">
+  <meta name="twitter:image" content="https://shirolin.github.io/magpie-perch/promo/og-image.jpg">
+
+  <!-- Favicons -->
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="./promo/favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./promo/apple-touch-icon.png">
+
+  <!-- Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Magpie Perch",
+    "alternateName": "栖木",
+    "applicationCategory": "DeveloperApplication",
+    "softwareVersion": "0.4.4",
+    "operatingSystem": "Windows, macOS, Linux",
+    "license": "MIT",
+    "url": "https://shirolin.github.io/magpie-perch/",
+    "downloadUrl": "https://www.npmjs.com/package/magpie-perch",
+    "codeRepository": "https://github.com/Shirolin/magpie-perch",
+    "image": "https://shirolin.github.io/magpie-perch/promo/og-image.jpg",
+    "description": "Native desktop quota HUD for Magpie on Windows, macOS, and Linux — Glass, Rings, Numbers & Tabs styles, edge notch, taskbar strip, and reset calendar, zero WebView.",
+    "author": {
+      "@type": "Person",
+      "name": "Shirolin",
+      "url": "https://github.com/Shirolin"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <link rel="stylesheet" href="./promo.css">
+  <script src="./promo.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip" data-en="Skip to content">跳至正文</a>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="栖木 · Magpie Perch 首页" data-en-aria="Magpie Perch home">
+        <img class="brand-icon" src="./icon.svg" width="28" height="28" alt="Magpie Perch 图标" data-en-alt="Magpie Perch icon">
+        <span class="brand-name" data-i18n="brand.name" data-en="Magpie Perch">栖木 · Perch</span>
+        <span class="brand-ver">v0.4.4</span>
+      </a>
+
+      <nav class="topnav" aria-label="页面导航" data-en-aria="Primary navigation">
+        <a href="#why" data-i18n="nav.why" data-en="Why Perch">为什么用</a>
+        <a href="#theater" data-i18n="nav.film" data-en="45s Film">45s 短片</a>
+        <a href="#styles" data-i18n="nav.styles" data-en="Styles">四种样式</a>
+        <a href="#surfaces" data-i18n="nav.surfaces" data-en="Surfaces">贴边与任务栏</a>
+        <a href="#calendar" data-i18n="nav.calendar" data-en="Calendar">周期日历</a>
+        <a href="#install" data-i18n="nav.install" data-en="Install">安装</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" id="theme-toggle" class="tool-btn" aria-pressed="false" aria-label="切换明暗主题" data-en-aria="Toggle light and dark theme" title="切换明暗主题" data-en-title="Toggle light and dark theme">
+          <svg class="icon-sun" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="3.5"/>
+            <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15.6 12.2A6.2 6.2 0 0 1 7.8 4.4a6.2 6.2 0 1 0 7.8 7.8Z"/>
+          </svg>
+          <span class="tool-btn-label theme-label-dark" data-i18n="theme.toLight" data-en="Day">日光</span>
+          <span class="tool-btn-label theme-label-light" data-i18n="theme.toDark" data-en="Dark">暗夜</span>
+        </button>
+
+        <button type="button" id="lang-toggle" class="tool-btn" aria-pressed="false" aria-label="切换语言" data-en-aria="Switch language" title="切换中英文" data-en-title="Switch language">
+          <span class="mono-tag" data-i18n="nav.lang" data-en="中文">EN</span>
+        </button>
+
+        <a class="tool-btn tool-btn-gh" href="https://github.com/Shirolin/magpie-perch" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库" data-en-aria="GitHub repository">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M10 1.8a8.2 8.2 0 0 0-2.59 15.98c.41.08.56-.18.56-.4 0-.2-.01-.85-.01-1.54-2.07.38-2.6-.5-2.77-.97-.09-.24-.49-.97-.84-1.16-.28-.15-.69-.53-.01-.54.64-.01 1.1.59 1.25.84.73 1.23 1.9.88 2.37.67.07-.53.28-.88.52-1.08-1.83-.21-3.75-.92-3.75-4.08 0-.9.32-1.64.85-2.22-.08-.21-.37-1.05.08-2.18 0 0 .69-.22 2.26.85a7.8 7.8 0 0 1 4.12 0c1.57-1.07 2.26-.85 2.26-.85.45 1.13.16 1.97.08 2.18.53.58.85 1.31.85 2.22 0 3.17-1.93 3.87-3.76 4.08.29.25.55.74.55 1.5 0 1.08-.01 1.95-.01 2.22 0 .22.15.48.56.4A8.2 8.2 0 0 0 10 1.8Z"/>
+          </svg>
+          <span class="tool-btn-label">GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 1. Hero -->
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="mono-label" data-i18n="hero.eyebrow" data-en="00 // NATIVE MAGPIE QUOTA HUD">00 // MAGPIE 原生桌面额度悬浮窗</span>
+          </div>
+
+          <div class="hero-title-row">
+            <img class="hero-icon" src="./icon.svg" width="56" height="56" alt="Magpie Perch 图标" data-en-alt="Magpie Perch icon">
+            <h1 class="hero-title">
+              <span data-i18n="hero.titleMain" data-en="Magpie Perch">栖木 · Magpie Perch</span>
+            </h1>
+          </div>
+
+          <p class="hero-lead" data-i18n="hero.lead" data-en="Keep every subscription, coding plan, and balance key in peripheral vision — never steals focus, zero WebView. Switch freely between a floating HUD, an edge notch, a Windows taskbar strip, and a reset calendar.">
+            将每个订阅、Coding Plan 与余额 Key 的剩余额度常驻视线边缘——不抢焦点、零 WebView，支持自由悬浮窗、贴边 Notch、Windows 任务栏条与周期日历。
+          </p>
+
+          <ul class="fact-badges" aria-label="核心规格" data-en-aria="Key specifications">
+            <li class="fact-badge"><span class="badge-dot"></span><span>0 WebView</span></li>
+            <li class="fact-badge"><span>Go + Direct3D 11</span></li>
+            <li class="fact-badge"><span>~14.5 MB</span></li>
+            <li class="fact-badge"><span>Windows · macOS · Linux</span></li>
+          </ul>
+
+          <div class="cmd-box" aria-label="安装命令" data-en-aria="Install command">
+            <span class="cmd-prompt" aria-hidden="true">$</span>
+            <code class="cmd-code">magpie plugin add magpie-perch</code>
+            <button type="button" class="copy-btn" data-copy="magpie plugin add magpie-perch" aria-label="复制安装命令" data-en-aria="Copy install command">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
+                <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/>
+              </svg>
+              <span class="copy-label" data-i18n="copy.btn" data-en="Copy">复制</span>
+            </button>
+          </div>
+
+          <div class="hero-cta-row">
+            <a class="btn-primary" href="#theater">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M4.2 2.8a.8.8 0 0 1 1.2-.69l8.2 4.9a.8.8 0 0 1 0 1.38l-8.2 4.9a.8.8 0 0 1-1.2-.69V2.8Z"/>
+              </svg>
+              <span data-i18n="hero.watchCta" data-en="Watch 45s film">观看 45s 短片</span>
+            </a>
+            <a class="btn-ghost" href="#styles" data-i18n="hero.stylesCta" data-en="Explore 4 styles">浏览四种样式</a>
+            <a class="btn-ghost" href="https://www.npmjs.com/package/magpie-perch" target="_blank" rel="noopener noreferrer">npm</a>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-stage">
+            <div class="stage-grid" aria-hidden="true"></div>
+            <div class="stage-telemetry stage-telemetry-tl" aria-hidden="true">
+              <span>WS_EX_NOACTIVATE</span>
+              <span class="telemetry-sep">//</span>
+              <span>OPACITY 1.0</span>
+            </div>
+            <div class="stage-telemetry stage-telemetry-br" aria-hidden="true">
+              <span>127.0.0.1</span>
+              <span class="telemetry-sep">//</span>
+              <span>?kept=1</span>
+            </div>
+
+            <div class="hero-hud-float">
+              <figure class="hud-frame">
+                <img src="./screenshots/glass.png" width="328" height="587" alt="栖木玻璃卡片（Glass）悬浮窗实拍截图" data-en-alt="Magpie Perch Glass style floating HUD screenshot" decoding="async" fetchpriority="high">
+              </figure>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Why Perch -->
+    <section class="section reveal" id="why">
+      <div class="container">
+        <div class="section-head">
+          <p class="mono-label" data-i18n="why.eyebrow" data-en="01 // WHY PERCH">01 // 为什么用栖木</p>
+          <h2 class="section-title" data-i18n="why.title" data-en="Always in peripheral vision, never in your way">始终在视线边缘，从不打断输入</h2>
+          <p class="section-sub" data-i18n="why.sub" data-en="Built as a native non-activating desktop instrument rather than another browser window.">以原生桌面仪表盘的克制方式常驻屏幕，不抢焦点、不添负担、不造假数据。</p>
+        </div>
+
+        <div class="why-grid">
+          <article class="glass-card why-card">
+            <div class="card-index">01</div>
+            <h3 class="card-title" data-i18n="why.c1.title" data-en="Always visible, never steals focus">始终可见，绝不打断输入</h3>
+            <p class="card-body" data-i18n="why.c1.body" data-en="A native non-activating window — clicking, dragging, and opening the context menu never interrupt typing. Hidden from the taskbar, remembers its position, and clamps back on screen when displays change.">
+              原生非激活窗口，点击、拖动与打开右键菜单都不会抢走当前输入焦点；不占任务栏图标，位置自动记忆，多屏拔插或分辨率变化时自动归位。
+            </p>
+            <div class="card-meta">
+              <span class="meta-chip">WS_EX_NOACTIVATE</span>
+              <span class="meta-chip" data-i18n="why.c1.chip" data-en="Multi-monitor safe">多屏自动归位</span>
+            </div>
+          </article>
+
+          <article class="glass-card why-card">
+            <div class="card-index">02</div>
+            <h3 class="card-title" data-i18n="why.c2.title" data-en="Three surfaces, four styles">三种形态，四种样式</h3>
+            <p class="card-body" data-i18n="why.c2.body" data-en="Switch freely between Free HUD (Glass / Rings / Numbers / Tabs), Edge notch, and Windows Taskbar strip, plus a standalone Reset calendar for current-cycle timing.">
+              可在自由 HUD（玻璃卡片 / 紧凑圆环 / 极简微仪表 / 单账号卡）、贴边 Notch 与 Windows 任务栏条之间随时切换，还有独立的周期日历查看当月重置节奏。
+            </p>
+            <div class="card-meta">
+              <span class="meta-chip" data-i18n="why.c2.chip1" data-en="Free HUD">自由 HUD</span>
+              <span class="meta-chip" data-i18n="why.c2.chip2" data-en="Edge notch">贴边 Notch</span>
+              <span class="meta-chip" data-i18n="why.c2.chip3" data-en="Taskbar strip">任务栏条</span>
+            </div>
+          </article>
+
+          <article class="glass-card why-card">
+            <div class="card-index">03</div>
+            <h3 class="card-title" data-i18n="why.c3.title" data-en="Cache-only polling, quiet by default">只读缓存，不惊动服务商</h3>
+            <p class="card-body" data-i18n="why.c3.body" data-en="Background polling requests only Magpie's local cache (GET /v1/magpie/quotas?kept=1). Only a manual Refresh now triggers Magpie's per-provider refresh endpoint.">
+              后台自动轮询只读取 Magpie 本地缓存（GET /v1/magpie/quotas?kept=1）；仅在手动点「立即刷新」时，才按服务商触发 Magpie 的卡片刷新接口。
+            </p>
+            <div class="card-meta">
+              <span class="meta-chip">127.0.0.1</span>
+              <span class="meta-chip">?kept=1</span>
+            </div>
+          </article>
+
+          <article class="glass-card why-card why-card-evidence">
+            <div class="why-evidence-copy">
+              <div class="card-index">04</div>
+              <h3 class="card-title" data-i18n="why.c4.title" data-en="Honest edge states">如实呈现边界状态</h3>
+              <p class="card-body" data-i18n="why.c4.body" data-en="Errors show “Could not read quota / Unknown” instead of faking 0%; stale snapshots carry a “Stale” pill; $0.00 stays neutral; text, balance, unlimited, and credits windows render as they are.">
+                读取失败时显示「无法读取额度 / 未知」，绝不伪造 0%；过期缓存标注「旧数据」；$0.00 以中性色呈现；text / balance / unlimited / credits 窗口按原意展示。
+              </p>
+            </div>
+            <div class="offline-plinth">
+              <img src="./screenshots/offline.png" width="272" height="128" alt="Magpie 未运行时的离线回退卡片实拍" data-en-alt="Offline fallback card when Magpie is not running" loading="lazy" decoding="async">
+              <span class="plinth-caption" data-i18n="why.c4.caption" data-en="Actual offline card · gentle backoff reconnect">离线实拍 · 温和退避自动重连</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3A. 45s Film Theater -->
+    <section class="section reveal" id="theater">
+      <div class="container">
+        <div class="section-head">
+          <p class="mono-label" data-i18n="theater.eyebrow" data-en="02 // 45S PROMO FILM">02 // 45 秒宣传短片</p>
+          <h2 class="section-title" data-i18n="theater.title" data-en="See Perch in motion in 45 seconds">45 秒看完栖木的全部日常形态</h2>
+          <p class="section-sub" data-i18n="theater.sub" data-en="From Acrylic glass cards and edge-docked rings to the taskbar strip and reset calendar — loaded on demand.">
+            从毛玻璃卡片、贴边圆环到任务栏条与周期日历——按需加载，点击播放完整有声短片。
+          </p>
+        </div>
+
+        <div class="theater-shell">
+          <div class="theater-bar" aria-hidden="true">
+            <span class="theater-dots"><i></i><i></i><i></i></span>
+            <span class="mono-label">MAGPIE-PERCH // 1920×1080 · 60FPS · 00:45</span>
+          </div>
+
+          <div class="theater-stage" data-theater>
+            <video id="promo-video"
+              preload="none"
+              playsinline
+              poster="https://media.shirolin.site/projects/magpie-perch/poster.webp"
+              data-preview-src="https://media.shirolin.site/projects/magpie-perch/preview.mp4"
+              data-demo-src="https://media.shirolin.site/projects/magpie-perch/demo.mp4">
+            </video>
+
+            <div class="theater-overlay">
+              <button type="button" id="theater-play-btn" class="theater-play-btn" aria-label="播放 45 秒宣传短片" data-en-aria="Play 45-second promo film">
+                <span class="play-ring" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                    <path d="M7.5 5.2a1 1 0 0 1 1.5-.86l10.6 6.8a1 1 0 0 1 0 1.72L9 19.66a1 1 0 0 1-1.5-.86V5.2Z"/>
+                  </svg>
+                </span>
+                <span class="play-text" data-i18n="theater.play" data-en="Watch 45s film">看 45s 短片</span>
+              </button>
+              <p class="theater-hint" data-i18n="theater.hint" data-en="Hover for silent preview · Click for full film with audio">悬停静音预览 · 点击播放完整有声短片</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3B. Four HUD Styles -->
+    <section class="section reveal" id="styles">
+      <div class="container">
+        <div class="section-head">
+          <p class="mono-label" data-i18n="styles.eyebrow" data-en="03 // FOUR HUD STYLES">03 // 四种 HUD 样式</p>
+          <h2 class="section-title" data-i18n="styles.title" data-en="One quota stream, four visual densities">同一份额度数据，四种视线密度</h2>
+          <p class="section-sub" data-i18n="styles.sub" data-en="All screenshots are shown at or below native 1x resolution from sanitized fixture quotas.sample.json.">
+            所有界面均为 1x 原生像素实拍（基于脱敏样本 quotas.sample.json），可在右键菜单或设置页实时切换。
+          </p>
+        </div>
+
+        <div class="style-tabs" role="tablist" aria-label="四种 HUD 样式" data-en-aria="Four HUD styles">
+          <button type="button" class="style-tab is-active" role="tab" id="tab-glass" aria-controls="panel-glass" aria-selected="true" tabindex="0" data-style-tab="glass">
+            <span class="tab-code">01</span>
+            <span data-i18n="styles.tab.glass" data-en="Glass">玻璃卡片</span>
+          </button>
+          <button type="button" class="style-tab" role="tab" id="tab-rings" aria-controls="panel-rings" aria-selected="false" tabindex="-1" data-style-tab="rings">
+            <span class="tab-code">02</span>
+            <span data-i18n="styles.tab.rings" data-en="Rings">紧凑圆环</span>
+          </button>
+          <button type="button" class="style-tab" role="tab" id="tab-numbers" aria-controls="panel-numbers" aria-selected="false" tabindex="-1" data-style-tab="numbers">
+            <span class="tab-code">03</span>
+            <span data-i18n="styles.tab.numbers" data-en="Numbers">极简微仪表</span>
+          </button>
+          <button type="button" class="style-tab" role="tab" id="tab-tabs" aria-controls="panel-tabs" aria-selected="false" tabindex="-1" data-style-tab="tabs">
+            <span class="tab-code">04</span>
+            <span data-i18n="styles.tab.tabs" data-en="Tabs">单账号卡</span>
+          </button>
+        </div>
+
+        <div class="style-panels">
+          <!-- Glass Panel -->
+          <div class="style-panel is-active" role="tabpanel" id="panel-glass" aria-labelledby="tab-glass" data-style-panel="glass">
+            <div class="style-plinth">
+              <div class="stage-grid" aria-hidden="true"></div>
+              <img class="shot shot-glass" src="./screenshots/glass.png" width="328" height="587" alt="玻璃卡片（Glass）样式实拍截图" data-en-alt="Glass HUD style screenshot" loading="lazy" decoding="async">
+              <span class="shot-dim">328 × 587 px · 1:1</span>
+            </div>
+            <div class="style-info">
+              <p class="mono-label">STYLE 01 // GLASS</p>
+              <h3 class="style-name" data-i18n="styles.glass.title" data-en="Glass — Frosted Acrylic cards">玻璃卡片 · 实时毛玻璃默认形态</h3>
+              <p class="style-desc" data-i18n="styles.glass.desc" data-en="Win11 system Acrylic cards with pace-marked bars, reset countdowns, plan badges, and click-to-expand window details.">
+                Windows 11 系统级 Acrylic 毛玻璃卡片，带匀速步调刻度、重置倒计时与套餐徽章，点击任意卡片即可就地展开明细。
+              </p>
+              <ul class="style-points">
+                <li data-i18n="styles.glass.p1" data-en="Window Opacity stays at 1.0 while the background veil responds to 30%–100%, keeping true Acrylic intact.">窗口级 Opacity 恒定 1.0，仅调节背景着色层 30%–100% 不透明度，不降级 Acrylic。</li>
+                <li data-i18n="styles.glass.p2" data-en="Even-pace ticks, deficit gap tint, and projected time-to-empty hints right on each progress bar.">进度条自带匀速刻度、超支缺口与预计耗尽时间提示。</li>
+                <li data-i18n="styles.glass.p3" data-en="Unified teal or per-provider brand colors, with official Magpie logos cached locally.">支持统一青色或服务商品牌色，自动复用 Magpie 官方服务商图标。</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Rings Panel -->
+          <div class="style-panel" role="tabpanel" id="panel-rings" aria-labelledby="tab-rings" data-style-panel="rings" hidden>
+            <div class="style-plinth">
+              <div class="stage-grid" aria-hidden="true"></div>
+              <img class="shot shot-rings" src="./screenshots/rings.png" width="537" height="899" alt="紧凑圆环（Rings）样式实拍截图" data-en-alt="Rings HUD style screenshot" loading="lazy" decoding="async">
+              <span class="shot-dim">537 × 899 px · ≤ 1x</span>
+            </div>
+            <div class="style-info">
+              <p class="mono-label">STYLE 02 // RINGS</p>
+              <h3 class="style-name" data-i18n="styles.rings.title" data-en="Rings — Horizontal ring cards &amp; burn-down">紧凑圆环 · 步调结论与消耗曲线</h3>
+              <p class="style-desc" data-i18n="styles.rings.desc" data-en="Magpie-inspired horizontal ring cards combining circular quota gauges, pace verdicts, and an inline burn-down curve.">
+                Magpie 风格横向圆环卡，将主副窗口圆环、步调结论与内联消耗曲线浓缩在清晰的单卡布局中。
+              </p>
+              <ul class="style-points">
+                <li data-i18n="styles.rings.p1" data-en="Instant visual scan of multiple quota windows (e.g. 5h + 7d) side by side.">一眼对比 5h 与 7d 等多窗口余量，圆环色阶随警戒阈值实时变色。</li>
+                <li data-i18n="styles.rings.p2" data-en="Inline burn-down curve can be toggled in card view and stays visible when expanded.">内置消耗曲线可在高级设置中开关，点击展开详情时始终完整可见。</li>
+                <li data-i18n="styles.rings.p3" data-en="Click any card to expand full pace breakdown without stealing keyboard focus.">点击展开步调明细与重置时刻，全程不打断当前窗口输入焦点。</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Numbers Panel -->
+          <div class="style-panel" role="tabpanel" id="panel-numbers" aria-labelledby="tab-numbers" data-style-panel="numbers" hidden>
+            <div class="style-plinth">
+              <div class="stage-grid" aria-hidden="true"></div>
+              <img class="shot shot-numbers" src="./screenshots/numbers.png" width="288" height="279" alt="极简微仪表（Numbers）样式实拍截图" data-en-alt="Numbers HUD style screenshot" loading="lazy" decoding="async">
+              <span class="shot-dim">288 × 279 px · 1:1</span>
+            </div>
+            <div class="style-info">
+              <p class="mono-label">STYLE 03 // NUMBERS</p>
+              <h3 class="style-name" data-i18n="styles.numbers.title" data-en="Numbers — Ultra-compact single-row list">极简微仪表 · 超紧凑单行读数</h3>
+              <p class="style-desc" data-i18n="styles.numbers.desc" data-en="Maximum information in minimal screen area: one crisp row per account with micro window labels and 2 px pace underlines.">
+                把桌面占用压到极致：每账号一行高对比读数，附微周期标与 2px 步调底线，适合小屏或高密度编码环境。
+              </p>
+              <ul class="style-points">
+                <li data-i18n="styles.numbers.p1" data-en="Compact 288 px footprint fits effortlessly beside an IDE sidebar or terminal.">仅约 288 px 宽，轻松贴靠在编辑器侧栏或终端角落。</li>
+                <li data-i18n="styles.numbers.p2" data-en="2 px pace underline surfaces tight windows at a glance without heavy bars.">2px 步调底线在不增加视觉噪点的前提下直观提示紧绷窗口。</li>
+                <li data-i18n="styles.numbers.p3" data-en="Supports sorting by tightest quota and switching between remaining / used percentages.">支持按额度紧张程度置顶排序，一键切换剩余或已用百分比口径。</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Tabs Panel -->
+          <div class="style-panel" role="tabpanel" id="panel-tabs" aria-labelledby="tab-tabs" data-style-panel="tabs" hidden>
+            <div class="style-plinth">
+              <div class="stage-grid" aria-hidden="true"></div>
+              <img class="shot shot-tabs" src="./screenshots/tabs.png" width="504" height="714" alt="单账号卡（Tabs）样式实拍截图" data-en-alt="Tabs HUD style screenshot" loading="lazy" decoding="async">
+              <span class="shot-dim">504 × 714 px · ≤ 1x</span>
+            </div>
+            <div class="style-info">
+              <p class="mono-label">STYLE 04 // TABS</p>
+              <h3 class="style-name" data-i18n="styles.tabs.title" data-en="Tabs — Focused single-account card">单账号卡 · 顶部 Tab 专注视图</h3>
+              <p class="style-desc" data-i18n="styles.tabs.desc" data-en="CodexBar-style top account tabs paired with one spacious, uncrowded card at a time.">
+                类似 CodexBar 的顶部账号切换 Tab，一次专注查看一张舒展完整的账号卡片，账号再多也不拉长窗口。
+              </p>
+              <ul class="style-points">
+                <li data-i18n="styles.tabs.p1" data-en="Fixed, predictable window height even when tracking many providers and accounts.">无论接入多少服务商与账号，悬浮窗高度始终克制可控。</li>
+                <li data-i18n="styles.tabs.p2" data-en="Click any top tab to switch accounts immediately without losing editor focus.">点击顶部 Tab 即刻切换账号，同样保持非激活不抢焦点。</li>
+                <li data-i18n="styles.tabs.p3" data-en="Full room for window bars, reset clock times, and pace breakdown.">为每个窗口的进度条、具体重置时刻与步调明细留足呼吸空间。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Edge Notch + Windows Taskbar Strip -->
+    <section class="section reveal" id="surfaces">
+      <div class="container">
+        <div class="section-head">
+          <p class="mono-label" data-i18n="surfaces.eyebrow" data-en="04 // DOCKED SURFACES">04 // 贴边 Notch 与任务栏条</p>
+          <h2 class="section-title" data-i18n="surfaces.title" data-en="Tuck into the screen edge or taskbar">退居屏幕边缘，需要时一悬即现</h2>
+          <p class="section-sub" data-i18n="surfaces.sub" data-en="When you want even less footprint than a floating card, dock Perch into an edge pill or a native Windows taskbar ring strip.">
+            想要比悬浮窗更轻的存在感？把栖木吸附到屏幕任意一边，或直接停靠进 Windows 任务栏空档。
+          </p>
+        </div>
+
+        <div class="surfaces-grid">
+          <!-- Edge Notch Card -->
+          <article class="glass-card surface-card">
+            <div class="surface-mockup mockup-notch" aria-hidden="true">
+              <div class="mockup-screen">
+                <div class="mockup-code-lines">
+                  <span></span><span class="short"></span><span></span><span class="mid"></span><span class="short"></span>
+                </div>
+
+                <!-- Hover-expanded detail popover -->
+                <div class="notch-popover">
+                  <div class="popover-head">
+                    <span class="popover-brand">ChatGPT · Plus</span>
+                    <span class="popover-reset">↻ 2h15m</span>
+                  </div>
+                  <div class="popover-metric">
+                    <span>5h</span>
+                    <div class="mini-bar"><i style="width:74%"></i></div>
+                    <span class="mono-num">74%</span>
+                  </div>
+                  <div class="popover-metric">
+                    <span>7d</span>
+                    <div class="mini-bar mini-bar-warn"><i style="width:42%"></i></div>
+                    <span class="mono-num">42%</span>
+                  </div>
+                </div>
+
+                <!-- Docked right-edge pill -->
+                <div class="notch-pill">
+                  <span class="notch-grip"></span>
+                  <svg class="notch-ring" viewBox="0 0 32 32" width="26" height="26">
+                    <circle cx="16" cy="16" r="13" fill="none" stroke="var(--ring-track)" stroke-width="2"/>
+                    <circle cx="16" cy="16" r="13" fill="none" stroke="var(--info)" stroke-width="2" stroke-dasharray="58 82" stroke-linecap="round" transform="rotate(-90 16 16)"/>
+                    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--ring-track)" stroke-width="2.6"/>
+                    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-dasharray="44 60" stroke-linecap="round" transform="rotate(-90 16 16)"/>
+                  </svg>
+                  <svg class="notch-ring" viewBox="0 0 32 32" width="26" height="26">
+                    <circle cx="16" cy="16" r="13" fill="none" stroke="var(--ring-track)" stroke-width="2"/>
+                    <circle cx="16" cy="16" r="13" fill="none" stroke="var(--warn)" stroke-width="2" stroke-dasharray="36 82" stroke-linecap="round" transform="rotate(-90 16 16)"/>
+                    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--ring-track)" stroke-width="2.6"/>
+                    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--warn)" stroke-width="2.6" stroke-dasharray="28 60" stroke-linecap="round" transform="rotate(-90 16 16)"/>
+                  </svg>
+                  <svg class="notch-ring" viewBox="0 0 32 32" width="26" height="26">
+                    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--ring-track)" stroke-width="2.6"/>
+                    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--ok)" stroke-width="2.6" stroke-dasharray="51 60" stroke-linecap="round" transform="rotate(-90 16 16)"/>
+                  </svg>
+                </div>
+              </div>
+              <span class="mockup-tag">EDGE NOTCH // 4-EDGE SNAP</span>
+            </div>
+
+            <div class="surface-copy">
+              <h3 class="card-title" data-i18n="surfaces.notch.title" data-en="Edge Notch">贴边 Notch</h3>
+              <p class="card-body" data-i18n="surfaces.notch.desc" data-en="Drag the HUD to any screen edge to collapse it into a thin ring pill — one ring per account, with optional inner/outer weekly rings.">
+                将悬浮窗拖到屏幕边缘即可自动收起为贴边圆环胶囊：每账号一圈额度，支持内/外侧周额度副环与 50%–125% 缩放。
+              </p>
+              <ul class="compact-list">
+                <li data-i18n="surfaces.notch.p1" data-en="Hover any ring to expand its detail card; click a ring to refresh just that provider.">悬停圆环展开该账号详情卡，点击圆环单独刷新该服务商。</li>
+                <li data-i18n="surfaces.notch.p2" data-en="Alt+drag the pill or drag the grip dot to move across all four edges, remembered per edge and monitor.">Alt+拖动胶囊或拖动远端圆点可在四边间自由换边，并按边与显示器分别记忆位置。</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Windows Taskbar Strip Card -->
+          <article class="glass-card surface-card">
+            <div class="surface-mockup mockup-taskbar" aria-hidden="true">
+              <div class="mockup-desktop-bg">
+                <div class="taskbar-tooltip">
+                  <span class="tooltip-dot"></span>
+                  <span class="mono-num">Claude · 5h 82%</span>
+                  <span class="tooltip-sep">·</span>
+                  <span class="mono-num">↻ 3h40m</span>
+                </div>
+              </div>
+
+              <div class="win-taskbar">
+                <div class="tb-group tb-left">
+                  <span class="tb-perch-strip">
+                    <svg viewBox="0 0 24 24" width="18" height="18">
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--ring-track)" stroke-width="2.4"/>
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="43 54" stroke-linecap="round" transform="rotate(-90 12 12)"/>
+                    </svg>
+                    <svg viewBox="0 0 24 24" width="18" height="18">
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--ring-track)" stroke-width="2.4"/>
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--info)" stroke-width="2.4" stroke-dasharray="36 54" stroke-linecap="round" transform="rotate(-90 12 12)"/>
+                    </svg>
+                    <svg viewBox="0 0 24 24" width="18" height="18">
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--ring-track)" stroke-width="2.4"/>
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--warn)" stroke-width="2.4" stroke-dasharray="22 54" stroke-linecap="round" transform="rotate(-90 12 12)"/>
+                    </svg>
+                  </span>
+                </div>
+
+                <div class="tb-group tb-center">
+                  <span class="tb-win-icon"></span>
+                  <span class="tb-app-icon"></span>
+                  <span class="tb-app-icon tb-app-active"></span>
+                  <span class="tb-app-icon"></span>
+                </div>
+
+                <div class="tb-group tb-right">
+                  <span class="tb-clock">14:32</span>
+                </div>
+              </div>
+              <span class="mockup-tag">WINDOWS TASKBAR // LEFT OR RIGHT GAP</span>
+            </div>
+
+            <div class="surface-copy">
+              <h3 class="card-title" data-i18n="surfaces.taskbar.title" data-en="Windows Taskbar Strip">Windows 任务栏条</h3>
+              <p class="card-body" data-i18n="surfaces.taskbar.desc" data-en="Docks a native quota-ring strip directly into a free gap on the left or right of the Windows taskbar buttons.">
+                将原生额度圆环条直接停靠在 Windows 任务栏按钮左侧或右侧空档，不遮挡任何工作区内容。
+              </p>
+              <ul class="compact-list">
+                <li data-i18n="surfaces.taskbar.p1" data-en="Automatically hides the free HUD and edge notch while active so nothing duplicates.">启用期间自动隐藏自由 HUD 与贴边 Notch，桌面零重复元素。</li>
+                <li data-i18n="surfaces.taskbar.p2" data-en="Hover any ring for full account details and click to refresh that provider on demand.">悬停圆环弹出详情卡，点击即刻单刷对应服务商。</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Reset Calendar -->
+    <section class="section reveal" id="calendar">
+      <div class="container">
+        <div class="section-head">
+          <p class="mono-label" data-i18n="calendar.eyebrow" data-en="05 // RESET CALENDAR">05 // 周期日历</p>
+          <h2 class="section-title" data-i18n="calendar.title" data-en="Every cycle reset on one month grid">把各订阅的重置节奏摊在一张月历上</h2>
+          <p class="section-sub" data-i18n="calendar.sub" data-en="Open from the tray or context menu to inspect current billing cycles, reset timestamps, pace colors, and live forecasts — computed on the fly with zero stored history.">
+            从托盘或右键菜单随时呼出月历，集中查看当前周期覆盖日期、重置时刻、步调配色与实时预测；仅基于当前状态计算，不保存历史数据。
+          </p>
+        </div>
+
+        <figure class="calendar-frame">
+          <img src="./screenshots/calendar.png" width="1860" height="1269" alt="栖木周期日历（Calendar）月历视图实拍截图" data-en-alt="Magpie Perch Reset Calendar month view screenshot" loading="lazy" decoding="async">
+        </figure>
+
+        <div class="calendar-specs">
+          <div class="spec-item">
+            <span class="spec-k" data-i18n="calendar.s1.k" data-en="Covered days">覆盖日期</span>
+            <p class="spec-v" data-i18n="calendar.s1.v" data-en="Highlights each active subscription cycle across the month grid.">直观标注每个订阅当前周期在当月覆盖的起止日期。</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k" data-i18n="calendar.s2.k" data-en="Reset timestamps">重置时刻</span>
+            <p class="spec-v" data-i18n="calendar.s2.v" data-en="Shows exact reset moments so you can plan heavy runs before rollover.">聚合展示精确重置时刻，重度任务前后心中有数。</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k" data-i18n="calendar.s3.k" data-en="Pace colors">步调配色</span>
+            <p class="spec-v" data-i18n="calendar.s3.v" data-en="Color-codes healthy, warning, and tight cycles using your threshold.">按当前消耗步调区分正常、警戒与紧张色阶。</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k" data-i18n="calendar.s4.k" data-en="Stateless forecast">无历史预测</span>
+            <p class="spec-v" data-i18n="calendar.s4.v" data-en="Estimates projected run-out day or remaining quota at reset from live state only.">即时估算预计耗尽日或重置时剩余，不存任何历史记录。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Native Architecture & Install -->
+    <section class="section reveal" id="install">
+      <div class="container">
+        <div class="section-head">
+          <p class="mono-label" data-i18n="install.eyebrow" data-en="06 // NATIVE ENGINEERING &amp; INSTALL">06 // 原生实现与安装</p>
+          <h2 class="section-title" data-i18n="install.title" data-en="Pure native binary, one command to install">零 WebView 原生实现，一条命令装进 Magpie</h2>
+          <p class="section-sub" data-i18n="install.sub" data-en="Windows ships a prebuilt single executable inside the npm package; macOS and Linux helpers download from GitHub Releases with SHA256SUMS verification on first run.">
+            Windows 随 npm 包内置预编译单 exe，全程零外网请求；macOS 与 Linux 首次启动自动从 GitHub Releases 下载并校验 SHA256SUMS。
+          </p>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <span class="metric-val">0 WebView</span>
+            <span class="metric-label" data-i18n="metrics.m1" data-en="No Electron, no WebView2, pure native UI">无 Electron、无 WebView2，纯原生界面</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-val">~14.5 MB</span>
+            <span class="metric-label" data-i18n="metrics.m2" data-en="Single Windows exe (CGO_ENABLED=0, D3D11)">Windows 单 exe，零外部 DLL 依赖</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-val">100% 127.0.0.1</span>
+            <span class="metric-label" data-i18n="metrics.m3" data-en="Loopback-only polling, zero telemetry or credentials">仅本机回环，零遥测、零凭据留存</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-val">stdin EOF</span>
+            <span class="metric-label" data-i18n="metrics.m4" data-en="Exits in tens of milliseconds, zero orphan processes">毫秒级优雅退出，绝不留孤儿进程</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-val">Go 1.27 + MyGo</span>
+            <span class="metric-label" data-i18n="metrics.m5" data-en="Windows D3D11, macOS, and Linux GTK 4 (X11)">跨 Windows、macOS 与 Linux（X11 / XWayland）</span>
+          </div>
+        </div>
+
+        <div class="install-grid">
+          <article class="glass-card install-card">
+            <div class="install-head">
+              <span class="install-tag install-tag-rec" data-i18n="install.npm.tag" data-en="RECOMMENDED · NPM">推荐 · NPM</span>
+              <h3 class="card-title" data-i18n="install.npm.title" data-en="Install from npm">从 npm 安装</h3>
+            </div>
+            <div class="cmd-box">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code class="cmd-code">magpie plugin add magpie-perch</code>
+              <button type="button" class="copy-btn" data-copy="magpie plugin add magpie-perch" aria-label="复制 npm 安装命令" data-en-aria="Copy npm install command">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
+                  <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/>
+                </svg>
+                <span class="copy-label" data-i18n="copy.btn" data-en="Copy">复制</span>
+              </button>
+            </div>
+            <p class="install-note" data-i18n="install.npm.note" data-en="Also discoverable inside Magpie under Plugins → Discover. Update anytime with magpie plugin update.">
+              也可直接在 Magpie 的 Plugins → Discover 中搜索安装；后续执行 magpie plugin update 即可更新。
+            </p>
+          </article>
+
+          <article class="glass-card install-card">
+            <div class="install-head">
+              <span class="install-tag" data-i18n="install.gh.tag" data-en="GITHUB SOURCE">GITHUB 源</span>
+              <h3 class="card-title" data-i18n="install.gh.title" data-en="Install from GitHub">从 GitHub 安装</h3>
+            </div>
+            <div class="cmd-box">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code class="cmd-code">magpie plugin add github:Shirolin/magpie-perch</code>
+              <button type="button" class="copy-btn" data-copy="magpie plugin add github:Shirolin/magpie-perch" aria-label="复制 GitHub 安装命令" data-en-aria="Copy GitHub install command">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
+                  <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/>
+                </svg>
+                <span class="copy-label" data-i18n="copy.btn" data-en="Copy">复制</span>
+              </button>
+            </div>
+            <p class="install-note" data-i18n="install.gh.note" data-en="Also listed under Plugins → Discover → Unofficial, on GitHub. Package has zero postinstall scripts.">
+              同样可在 Plugins → Discover → Unofficial, on GitHub 中找到；package.json 不含任何 postinstall 生命周期脚本。
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 7. Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./icon.svg" width="22" height="22" alt="Magpie Perch 图标" data-en-alt="Magpie Perch icon">
+        <span data-i18n="footer.brand" data-en="Magpie Perch · Native Desktop Quota HUD">栖木 · Magpie Perch</span>
+      </div>
+
+      <nav class="footer-links" aria-label="页脚链接" data-en-aria="Footer links">
+        <a href="https://www.npmjs.com/package/magpie-perch" target="_blank" rel="noopener noreferrer">npm</a>
+        <a href="https://github.com/Shirolin/magpie-perch" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Shirolin/magpie-perch/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        <a href="https://github.com/Shirolin" target="_blank" rel="noopener noreferrer">Shirolin</a>
+        <a href="https://usemagpie.ai" target="_blank" rel="noopener noreferrer">Magpie</a>
+      </nav>
+
+      <p class="footer-note" data-i18n="footer.note" data-en="Screenshots captured from sanitized fixture fixtures/quotas.sample.json · Zero external trackers.">
+        截图基于脱敏样本 fixtures/quotas.sample.json 生成 · 零外部追踪
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
